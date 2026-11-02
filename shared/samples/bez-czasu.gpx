@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="TrailRider sample" xmlns="http://www.topografix.com/GPX/1/1">
+  <trk>
+    <trkseg>
+      <trkpt lat="52.300000" lon="20.650000"></trkpt>
+      <trkpt lat="52.304812" lon="20.649353"></trkpt>
+      <trkpt lat="52.309500" lon="20.647427"></trkpt>
+      <trkpt lat="52.313942" lon="20.644273"></trkpt>
+      <trkpt lat="52.318022" lon="20.639972"></trkpt>
+      <trkpt lat="52.321636" lon="20.634636"></trkpt>
+      <trkpt lat="52.324690" lon="20.628403"></trkpt>
+      <trkpt lat="52.327104" lon="20.621435"></trkpt>
+      <trkpt lat="52.328816" lon="20.613911"></trkpt>
+      <trkpt lat="52.329781" lon="20.606027"></trkpt>
+      <trkpt lat="52.329976" lon="20.597987"></trkpt>
+      <trkpt lat="52.329394" lon="20.589999"></trkpt>
+      <trkpt lat="52.328050" lon="20.582270"></trkpt>
+      <trkpt lat="52.325981" lon="20.575000"></trkpt>
+      <trkpt lat="52.323238" lon="20.568378"></trkpt>
+      <trkpt lat="52.319894" lon="20.562574"></trkpt>
+      <trkpt lat="52.316034" lon="20.557740"></trkpt>
+      <trkpt lat="52.311759" lon="20.554001"></trkpt>
+      <trkpt lat="52.307179" lon="20.551453"></trkpt>
+      <trkpt lat="52.302414" lon="20.550162"></trkpt>
+      <trkpt lat="52.297586" lon="20.550162"></trkpt>
+      <trkpt lat="52.292821" lon="20.551453"></trkpt>
+      <trkpt lat="52.288241" lon="20.554001"></trkpt>
+      <trkpt lat="52.283966" lon="20.557740"></trkpt>
+      <trkpt lat="52.280106" lon="20.562574"></trkpt>
+      <trkpt lat="52.276762" lon="20.568378"></trkpt>
+      <trkpt lat="52.274019" lon="20.575000"></trkpt>
+      <trkpt lat="52.271950" lon="20.582270"></trkpt>
+      <trkpt lat="52.270606" lon="20.589999"></trkpt>
+      <trkpt lat="52.270024" lon="20.597987"></trkpt>
+      <trkpt lat="52.270219" lon="20.606027"></trkpt>
+      <trkpt lat="52.271184" lon="20.613911"></trkpt>
+      <trkpt lat="52.272896" lon="20.621435"></trkpt>
+      <trkpt lat="52.275310" lon="20.628403"></trkpt>
+      <trkpt lat="52.278364" lon="20.634636"></trkpt>
+      <trkpt lat="52.281978" lon="20.639972"></trkpt>
+      <trkpt lat="52.286058" lon="20.644273"></trkpt>
+      <trkpt lat="52.290500" lon="20.647427"></trkpt>
+      <trkpt lat="52.295188" lon="20.649353"></trkpt>
+      <trkpt lat="52.300000" lon="20.650000"></trkpt>
+    </trkseg>
+  </trk>
+</gpx>
