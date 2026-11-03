@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Figure Sheet</title>
+<style>
+  html body, html { background: #eef1f5; color: #1a1a19; margin: 0; height: auto; overflow: visible; }
+  html body { font: 13px/1.4 system-ui, -apple-system, sans-serif; padding: 16px; }
+  h1, h2 { color: #1a1a19; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  h2 { font-size: 14px; margin: 20px 0 6px; }
+  p { margin: 0 0 8px; color: #55544f; max-width: 70ch; }
+  table { border-collapse: collapse; }
+  th { font-weight: 600; font-size: 12px; color: #55544f; padding: 4px 8px; text-align: left; white-space: nowrap; }
+  td { padding: 3px; vertical-align: top; }
+  td canvas { display: block; outline: 1px solid #d5dae2; }
+  .zoom canvas { image-rendering: pixelated; }
+</style>
+</head>
+<body>
+<h1>Figure sheet</h1>
+<p>The skier in every pose, from every camera. Sizes on the page are CSS pixels; each picture is drawn at 2× like a phone or Retina screen.</p>
+<div id="sheet"></div>
+<script type="module" src="/src/animation/sheet.ts"></script>
+</body>
+</html>

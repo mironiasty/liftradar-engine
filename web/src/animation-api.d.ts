@@ -1,0 +1,77 @@
+// What the app sees of the animation engine (src/animation). The app imports it as '@animation'
+// (tsconfig paths and the Vite alias point there): TypeScript checks the app against this file
+// alone, and src/animation/player.ts is checked against it in tsconfig.animation.json.
+
+export type Activity = 'ski' | 'board' | 'bike' | 'run';
+
+/**
+ * A route as evenly timed samples, as src/prepare.ts builds it from a GPX file: vec4 (x, y, km/h,
+ * state) per sample in `samples` (state 0 moving, 1 on a lift, -1 a recording gap), and the
+ * altitude of each in `altitude`. x and y are mercator metres from `origin`.
+ */
+export interface DayMeta {
+  /** Local date of the start, YYYY-MM-DD. */
+  date: string;
+  /** A bike ride or a run: one long run on the street map, with no lifts. None for skiing. */
+  kind?: 'road' | 'mountain' | 'run';
+  /** True when the file has no elevation: a ski route is then one long run. */
+  one_run?: boolean;
+  /** Lifts, riders and trees against the mountain, instead of the engine's default. */
+  figure_scale?: number;
+  /** The local clock's offset from UTC, in seconds. */
+  utc_offset_s: number;
+  /** Mercator 0..1 of local (0, 0). */
+  origin: [number, number];
+  /** Local units per mercator unit. */
+  unit_m: number;
+  sample_s: number;
+  samples: number;
+  /** One activity per recording: its first sample, how many, and its local time of day in seconds. */
+  activities: { offset: number; count: number; start_tod: number }[];
+}
+
+export interface Day {
+  meta: DayMeta;
+  samples: Float32Array;
+  altitude: Float32Array;
+}
+
+/** Played at a multiple of real time, or fitted into a set length. */
+export type PlayerPace = { kind: 'speed'; factor: number } | { kind: 'fixed'; seconds: number };
+
+/** What the preview is doing: loading, playing, or why it can't. */
+export type PlayerStatus =
+  | 'terrain'
+  | 'map'
+  | 'ready'
+  | { error: 'webgpu' | 'tiles' | 'no-runs' | 'failed'; detail?: string };
+
+export interface PlayerFrame {
+  /** Seconds into the animation, and its whole length. */
+  clipS: number;
+  totalS: number;
+  /** How much of the route is behind the rider, 0 to 1. */
+  doneFraction: number;
+  playing: boolean;
+}
+
+export interface PlayerOptions {
+  activity: Activity;
+  pace: PlayerPace;
+  onStatus(status: PlayerStatus): void;
+  onFrame(frame: PlayerFrame): void;
+}
+
+export interface Player {
+  setPace(pace: PlayerPace): void;
+  play(): void;
+  pause(): void;
+  readonly playing: boolean;
+  /** Jump to a point of the animation, 0 to 1. */
+  seek(fraction: number): void;
+  /** Stops drawing and frees the GPU. The canvas can't be used again. */
+  destroy(): void;
+}
+
+/** Starts the live preview on `canvas`. It loads the terrain first, reporting through `onStatus`. */
+export function createPlayer(canvas: HTMLCanvasElement, day: Day, options: PlayerOptions): Player;

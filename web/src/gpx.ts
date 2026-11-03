@@ -10,16 +10,21 @@ export interface GpxTrack {
   descentM: number | null;
   /** Null when the file doesn't name a recognised activity. */
   activity: Activity | null;
+  /** Every point, in the file's order, for the animation. */
+  points: TrackPoint[];
 }
 
 export class GpxError extends Error {}
 
-interface Point {
+export interface TrackPoint {
   lat: number;
   lon: number;
+  /** Metres, null when the point has none. */
   ele: number | null;
+  /** Unix seconds, null when the point has none. */
   time: number | null;
 }
+type Point = TrackPoint;
 
 const EARTH_RADIUS_M = 6_371_000;
 /** Ignores GPS elevation noise smaller than this when summing descent. */
@@ -50,6 +55,7 @@ export function parseGpx(text: string, fileName: string): GpxTrack {
     durationS: duration(points),
     descentM: descent(points),
     activity: detectActivity(type),
+    points,
   };
 }
 
