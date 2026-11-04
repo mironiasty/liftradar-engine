@@ -165,6 +165,8 @@ function figureFor(activity: PlayerOptions["activity"], kind: DayMeta["kind"]): 
 
 async function start(canvas: HTMLCanvasElement, day: Day, options: PlayerOptions, control: Control) {
   if (!navigator.gpu) throw new PlayerError("webgpu");
+  // A browser can have WebGPU but no GPU it will use (a blocklisted driver, an emulator).
+  if (!(await navigator.gpu.requestAdapter())) throw new PlayerError("webgpu", "no adapter");
   const { meta } = day;
   const DATE = meta.date;
   const s = new Float32Array(day.samples); // a copy: gaps inside runs get bridged
