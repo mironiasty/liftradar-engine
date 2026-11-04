@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Figure Lab</title>
+<style>
+  html, html body { background: #d6e0ed; }
+  .row label { display: flex; justify-content: space-between; color: var(--ink-secondary); font-size: 12px; }
+  .row input[type="range"] { width: 100%; }
+  .seg[data-control="view"] { flex-wrap: wrap; }
+</style>
+</head>
+<body>
+<canvas id="scene" class="layer scene"></canvas>
+<div class="status" id="status"></div>
+<aside class="panel">
+  <h1>Figure lab</h1>
+  <p class="sub">Change look.ts, skierMesh.ts, liftModel.ts or toonFigures.ts and save. Props are the trees and houses, flat on the left, solid on the right. Drag to turn, scroll to zoom. The sliders only pose the figures. <a href="figures-fantasy.html">Fantasy</a> has each model's counterpart in the same place.</p>
+  <div id="sliders"></div>
+  <div class="row">
+    <span class="label">Look at</span>
+    <div class="seg" data-control="view">
+      <button aria-pressed="true" data-value="whole">All</button>
+      <button aria-pressed="false" data-value="skiers">Skiers</button>
+      <button aria-pressed="false" data-value="sports">Sports</button>
+      <button aria-pressed="false" data-value="props">Props</button>
+      <button aria-pressed="false" data-value="station">Station</button>
+      <button aria-pressed="false" data-value="pylon">Pylon</button>
+      <button aria-pressed="false" data-value="chair">Chair</button>
+      <button aria-pressed="false" data-value="middle">Middle</button>
+    </div>
+  </div>
+  <div class="row">
+    <span class="label">Background</span>
+    <div class="seg" data-control="ground">
+      <button aria-pressed="false" data-value="snow">Snow</button>
+      <button aria-pressed="true" data-value="sky">Sky</button>
+      <button aria-pressed="false" data-value="rock">Rock</button>
+    </div>
+  </div>
+</aside>
+<script type="module" src="/src/animation/lab.ts"></script>
+</body>
+</html>

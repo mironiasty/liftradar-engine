@@ -1,6 +1,6 @@
 // Takes a picture of a page in your installed Chrome, with WebGPU, for design rounds.
 //   npm run shot                                              the figure sheet, to shots/sheet.png
-//   npm run shot -- "dev/figures.html?speed=60" shots/lab.png --size 1400x900 --wait 3000
+//   npm run shot -- "dev/figures-cartoon.html?speed=60" shots/lab.png --size 1400x900 --wait 3000
 //   npm run shot -- "/" shots/home.png --wait 15000          the app itself
 // Starts its own dev server, so nothing else needs to run. A page that sets its title to
 // "... ready" is pictured then; any other after --wait milliseconds (default 20000).

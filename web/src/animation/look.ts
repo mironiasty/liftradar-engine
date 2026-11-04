@@ -1,7 +1,7 @@
 // How the day looks: the place to change colors (hex) and proportions. The solid shapes are in
 // liftModel.ts (the lift) and the figure files (skierMesh.ts, cyclistMesh.ts and the rest, on
 // rig.ts and parts.ts); the flat ones in toonFigures.ts (trees, houses, the marker). `npm run dev`
-// shows changes at once on /figures.html, /sheet.html and the real scene. Afterwards run
+// shows changes at once on /figures-cartoon.html, /figures-fantasy.html, /sheet.html and the real scene. Afterwards run
 // `npm run build` and generate.py again for the finished pages.
 
 export const LOOK = {
@@ -82,6 +82,64 @@ export const LOOK = {
     treelineM: 1900,
     sizePx: 12,
     clearancePx: 10, // kept this far from your runs and lifts
+  },
+
+  // The fantasy map (terrainLayer.ts, the frame's finish in createTargets): the land drawn like a map in
+  // an old book, on parchment, shaded with brown ink and hatching, with contour lines, the whole
+  // frame toned warm, grained like paper and darkened toward its edges.
+  fantasyMap: {
+    paper: "#f3e7c9",
+    paperStain: "#dcc497", // soft blotches of age across the paper
+    lowland: "#d9d29c", // a touch of olive below the treeline
+    rock: "#a9875c",
+    ink: "#4b3321", // ridges, contours, hatching
+    shade: "#b59067", // what the paper turns to in shadow
+    sky: "#d8c39a", // the paper beyond the land
+    water: "#a8bca8",
+    waterDeep: "#8ea79a",
+    forest: "#c2bf86", // the ride map's woods
+    contourM: 50, // between contour lines; every fifth is bolder
+    trail: ["#e0703a", "#d4552d", "#c23d24", "#ab2a1e", "#931d19", "#7a1414"], // slow to fast, vermilion to crimson ink
+    trailOutline: "#f4e8cc",
+    rope: "#7d6343",
+  },
+
+  // The fantasy world's models (fantasyModel.ts): an old, lived-in countryside of thatch, timber
+  // and stone, with the canvas's muted purple on the castle's roofs.
+  fantasy: {
+    thatch: "#c9a254",
+    thatchDark: "#a07b3a",
+    plaster: "#eee2c6",
+    timber: "#5c3f2c",
+    stone: "#a39d92",
+    stoneDark: "#77736c",
+    slate: "#6b5a8e", // the castle's roofs
+    banner: "#9e2b25",
+    lamp: "#f6c25e", // lit windows
+    leaf: "#4f7d35",
+    leafDark: "#3b6128",
+    fir: "#2e5a46",
+    birch: "#ece7dc",
+    birchMark: "#3b3a37",
+    birchLeaf: "#93b84c",
+    deadWood: "#6e5c4d",
+    moss: "#73903e",
+    sail: "#e6d9bb",
+    rope: "#8f7350", // the rope lift's rope and lashings
+    // The fantasy figures: the same people, dressed for it (DRESS in parts.ts).
+    tunic: "#8a4a32", // where a figure's own color isn't given
+    hood: "#55604a",
+    trousers: "#5a4636",
+    boot: "#3d2a1f",
+    glove: "#6b4a32",
+    woodSki: "#a5713f",
+    staff: "#8a6239",
+    eye: "#1d2436",
+    horse: "#8b5a36", // a bay, under the road riders
+    pony: "#c9b08c", // a dun, sturdier, under the mountain riders
+    mane: "#3a2a20",
+    saddle: "#6e3b26",
+    meadow: "#9cbf62",
   },
 
   colors: {

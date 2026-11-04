@@ -1,4 +1,4 @@
-// Page helpers for the developer pages (dev/figures.html, dev/sheet.html), not the app.
+// Page helpers for the developer pages (dev/figures-cartoon.html, dev/figures-fantasy.html, dev/sheet.html), not the app.
 
 import "./dev.css";
 

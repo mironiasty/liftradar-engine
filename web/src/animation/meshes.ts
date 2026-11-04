@@ -2,15 +2,16 @@
 // and a thin white halo, like the sprites in toonFigures.ts. Both outlines are the model's back
 // faces, pushed out along the normals; the halo goes first and leaves no depth, so the model covers
 // all of it but its outer edge. Each mesh has its own list of instances, each 2 vec4: position +
-// yaw, pitch + stretch.
+// yaw, pitch + stretch + size.
 
 import tgpu, { type TgpuRoot } from "typegpu";
 import * as d from "typegpu/data";
 import * as std from "typegpu/std";
 import { hexToVec3 } from "./common.ts";
 import { LOOK } from "./look.ts";
-import { MESH_FLOATS, cableLoop, chair, middleStation, pylon, riddenChair, station, type Mesh } from "./liftModel.ts";
-import type { FigureFrame, Pylon, Stage, Station, Vec3 } from "./stage.ts";
+import { MESH_FLOATS, PROP_SIZE, cableLoop, chair, houses, middleStation, pine, pylon, riddenChair, snowyPine, station, type Mesh } from "./liftModel.ts";
+import type { FigureFrame, Pine, Pylon, Stage, Station, Vec3 } from "./stage.ts";
+import { cage, cottages, fir, ropeLoop, ropeMiddleStation, ropeStation, ropeTower, riddenCage, snowyFir } from "./fantasyModel.ts";
 import { SAMPLES } from "./terrainLayer.ts";
 
 const FLOATS = 8;
@@ -28,9 +29,10 @@ const MeshParams = d.struct({
   count: d.u32, // instances; the outline pipelines tell ink from halo by indices from here on
 });
 
-type Instance = { at: Vec3; yaw: number; pitch?: number; stretch?: number };
+export type Instance = { at: Vec3; yaw: number; pitch?: number; stretch?: number; size?: number };
 
-function createMeshLayer(root: TgpuRoot, mesh: Mesh, capacity: number, unit: number, depthFormat: GPUTextureFormat) {
+/** `unit` is world metres per model unit, or how to find it on each frame. */
+export function createMeshLayer(root: TgpuRoot, mesh: Mesh, capacity: number, unit: number | (() => number), depthFormat: GPUTextureFormat) {
   const data = new Float32Array(Math.max(1, capacity) * FLOATS);
   const vertices = root.createBuffer(d.arrayOf(d.vec4f, mesh.data.length / 4)).$usage("storage");
   vertices.write(mesh.data.buffer as ArrayBuffer);
@@ -56,7 +58,7 @@ function createMeshLayer(root: TgpuRoot, mesh: Mesh, capacity: number, unit: num
     const two = instanceData.$[instance * 2 + 1];
     const position = vertexData.$[vertex * stride];
     const outward = vertexData.$[vertex * stride + 3].xyz;
-    const local = d.vec3f(position.x, position.y - position.w * two.y, position.z).add(outward.mul(grow));
+    const local = d.vec3f(position.x, position.y - position.w * two.y, position.z).add(outward.mul(grow)).mul(two.z);
     const world = one.xyz.add(turn(local, one.w, two.x).mul(params.$.unit));
     return params.$.viewProj.mul(d.vec4f(world, 1));
   };
@@ -120,13 +122,13 @@ function createMeshLayer(root: TgpuRoot, mesh: Mesh, capacity: number, unit: num
 
   return {
     clear() { count = 0; },
-    add({ at, yaw, pitch = 0, stretch = 0 }: Instance) {
-      if (count * FLOATS < data.length) data.set([...at, yaw, pitch, stretch, 0, 0], count++ * FLOATS);
+    add({ at, yaw, pitch = 0, stretch = 0, size = 1 }: Instance) {
+      if (count * FLOATS < data.length) data.set([...at, yaw, pitch, stretch, size, 0], count++ * FLOATS);
     },
     upload() { instances.write(data.buffer as ArrayBuffer); },
     draw(frame: FigureFrame, color: GPUTextureView, depth: GPUTextureView) {
       if (count === 0) return;
-      params.write({ viewProj: frame.viewProj, sunDir: frame.sunDir, sunColor: frame.sunColor, unit, count });
+      params.write({ viewProj: frame.viewProj, sunDir: frame.sunDir, sunColor: frame.sunColor, unit: typeof unit === "number" ? unit : unit(), count });
       for (const [pipeline, first] of [[halo, count], [body, 0], [outline, 0]] as const) {
         pipeline
           .withColorAttachment({ view: color, loadOp: "load", storeOp: "store" })
@@ -137,9 +139,21 @@ function createMeshLayer(root: TgpuRoot, mesh: Mesh, capacity: number, unit: num
   };
 }
 
+/** The parts a lift is built from, all to the same measurements (LOOK.lift3d). */
+export type LiftKit = {
+  pylon: Mesh; station: Mesh; middleStation: Mesh; chair: Mesh; riddenChair: Mesh;
+  cable(points: Vec3[]): Mesh;
+};
+/** The steel chairlift of the ski days. */
+export const STEEL_LIFT: LiftKit = { pylon, station, middleStation, chair, riddenChair, cable: points => cableLoop(points) };
+/** The fantasy world's rope lift, with cages for chairs. */
+export const ROPE_LIFT: LiftKit = {
+  pylon: ropeTower, station: ropeStation, middleStation: ropeMiddleStation, chair: cage, riddenChair: riddenCage, cable: ropeLoop,
+};
+
 /** The lift as solid models, `unit` world metres per model unit. Skiers are not part of it. */
 export function createLiftStage(pylons: Pylon[], stations: Station[], chairCount: number, unit: number,
-                                cable: Vec3[] = [], riders = 1): Stage {
+                                cable: Vec3[] = [], riders = 1, kit: LiftKit = STEEL_LIFT): Stage {
   const empty: Instance[] = [], ridden: Instance[] = [];
 
   return {
@@ -148,21 +162,21 @@ export function createLiftStage(pylons: Pylon[], stations: Station[], chairCount
     skier() {},
     layers(root, depthFormat) {
       const fixed = [
-        createMeshLayer(root, pylon, pylons.length, unit, depthFormat),
-        createMeshLayer(root, station, stations.length, unit, depthFormat),
-        createMeshLayer(root, middleStation, stations.length, unit, depthFormat),
+        createMeshLayer(root, kit.pylon, pylons.length, unit, depthFormat),
+        createMeshLayer(root, kit.station, stations.length, unit, depthFormat),
+        createMeshLayer(root, kit.middleStation, stations.length, unit, depthFormat),
       ];
       const [pylonLayer, stationLayer, middleLayer] = fixed;
       pylons.forEach(({ foot, top, yaw }) => pylonLayer.add({ at: top, yaw, stretch: (top[1] - foot[1]) / unit - LOOK.lift3d.cableHeight }));
       stations.forEach(({ at, yaw, pitch, middle }) => (middle ? middleLayer : stationLayer).add({ at, yaw, pitch }));
       if (cable.length) {
-        const cableLayer = createMeshLayer(root, cableLoop(cable), 1, unit, depthFormat);
+        const cableLayer = createMeshLayer(root, kit.cable(cable), 1, unit, depthFormat);
         cableLayer.add({ at: [0, 0, 0], yaw: 0 });
         fixed.push(cableLayer);
       }
       fixed.forEach(layer => layer.upload());
-      const chairLayer = createMeshLayer(root, chair, chairCount, unit, depthFormat);
-      const riddenLayer = createMeshLayer(root, riddenChair, riders, unit, depthFormat);
+      const chairLayer = createMeshLayer(root, kit.chair, chairCount, unit, depthFormat);
+      const riddenLayer = createMeshLayer(root, kit.riddenChair, riders, unit, depthFormat);
       return {
         drawFixed: (frame, color, depth) => fixed.forEach(layer => layer.draw(frame, color, depth)),
         drawTrees: () => {},
@@ -194,6 +208,46 @@ export function withLift(toon: Stage, lift: Stage): Stage {
           liftLayers.drawMoving(frame, color, depth);
           toonLayers.drawMoving(frame, color, depth);
         },
+      };
+    },
+  };
+}
+
+/** The solid trees and houses of a world, each PROP_SIZE tall: a tree with snow and one without, and a house for each roof. */
+export type PropKit = { snowyTree: Mesh; tree: Mesh; houses: Mesh[] };
+export const CARTOON_PROPS: PropKit = { snowyTree: snowyPine, tree: pine, houses };
+/** The fantasy world's: firs for pines, a cottage for each house, its thatch for the roof's color. */
+export const FANTASY_PROPS: PropKit = { snowyTree: snowyFir, tree: fir, houses: cottages };
+
+/**
+ * Trees and houses as solid models, in place of the flat ones (createToonStage in sprites.ts): the
+ * same `pines`, bare on a ride, snowy otherwise. `unit` gives world metres per figure unit: the
+ * flat ones keep their size in pixels, so the caller works out what matches them in the wide view.
+ */
+export function createSolidPropStage(pines: Pine[], unit: () => number, ride = false, kit: PropKit = CARTOON_PROPS): Stage {
+  // Each turned its own way, the same on every load.
+  const turn = ([x, , z]: Vec3) => (Math.sin(x * 12.9898 + z * 78.233) * 43758.5453 % 1) * Math.PI * 2;
+  const trees = pines.filter(p => !p.house), built = pines.filter(p => p.house);
+  const roofOf = (shade = 0) => (shade < 0.4 ? 0 : shade < 0.75 ? 1 : 2);
+  return {
+    clear() {},
+    chair() {},
+    skier() {},
+    layers(root, depthFormat) {
+      const treeLayer = createMeshLayer(root, ride ? kit.tree : kit.snowyTree, trees.length, unit, depthFormat);
+      trees.forEach(({ foot, size }) => treeLayer.add({ at: foot, yaw: turn(foot), size: size / PROP_SIZE }));
+      const houseLayers = kit.houses.map((mesh, roof) => {
+        const mine = built.filter(p => roofOf(p.shade) === roof);
+        const layer = createMeshLayer(root, mesh, mine.length, unit, depthFormat);
+        mine.forEach(({ foot, size }) => layer.add({ at: foot, yaw: turn(foot), size: size / PROP_SIZE }));
+        return layer;
+      });
+      const layers = [treeLayer, ...houseLayers];
+      layers.forEach(layer => layer.upload());
+      return {
+        drawFixed: () => {},
+        drawTrees: (frame, color, depth) => layers.forEach(layer => layer.draw(frame, color, depth)),
+        drawMoving: () => {},
       };
     },
   };

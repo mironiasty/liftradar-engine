@@ -55,9 +55,19 @@ export interface PlayerFrame {
   playing: boolean;
 }
 
+/** How the world looks: the cartoon one, or the fantasy map, with its own lift, figures and props. */
+export type MapStyle = 'cartoon' | 'fantasy';
+
+/** Trees and houses: solid models, or the older flat cartoons facing the camera. */
+export type PropLook = 'flat' | 'solid';
+
 export interface PlayerOptions {
   activity: Activity;
   pace: PlayerPace;
+  /** Solid unless asked. Flat ones are cartoon only. */
+  props?: PropLook;
+  /** Cartoon unless asked. */
+  map?: MapStyle;
   onStatus(status: PlayerStatus): void;
   onFrame(frame: PlayerFrame): void;
 }
@@ -76,6 +86,8 @@ export interface Player {
 export interface RecorderOptions {
   activity: Activity;
   pace: PlayerPace;
+  props?: PropLook;
+  map?: MapStyle;
   /** The video's size in pixels. */
   width: number;
   height: number;
@@ -89,6 +101,8 @@ export interface Recorder {
    * times from 0 upwards, the canvas then holds the frame until the next call.
    */
   draw(seconds: number): PlayerFrame;
+  /** Resolves once the GPU has finished drawing every frame asked for so far. */
+  settled(): Promise<void>;
   /** Frees the GPU. The canvas can't be used again. */
   destroy(): void;
 }

@@ -8,8 +8,9 @@ import type { Player, PlayerFrame, PlayerOptions, PlayerPace, Recorder, createPl
 import { SPEED_STOPS, STATE_LIFT, autoResize, projection, rgb, type Day, type DayMeta } from "./common.ts";
 import { cyclist, mountainBiker } from "./cyclistMesh.ts";
 import { LOOK } from "./look.ts";
-import { createLiftStage, withLift } from "./meshes.ts";
-import { cameraMatrices, createOrbit, projectToScreen } from "./orbit.ts";
+import { FANTASY_PROPS, ROPE_LIFT, createLiftStage, createSolidPropStage, withLift } from "./meshes.ts";
+import { FANTASY_FIGURE } from "./horseMesh.ts";
+import { FOVY, cameraMatrices, createOrbit, projectToScreen } from "./orbit.ts";
 import { withFigures, type Figure } from "./rig.ts";
 import { STATE_HIDDEN, bridgeGaps, splitRuns } from "./runs.ts";
 import { runner } from "./runnerMesh.ts";
@@ -159,6 +160,7 @@ export const createRecorder: typeof CreateRecorder = (canvas, day, options) => {
   const size: [number, number] = [options.width / RECORD_SCALE, options.height / RECORD_SCALE];
   let next: ((now: number) => void) | null = null;
   let latest: PlayerFrame | null = null;
+  let gpu: { settled(): Promise<void> } | null = null;
   let destroyed = false;
   const cleanups: (() => void)[] = [];
 
@@ -169,6 +171,7 @@ export const createRecorder: typeof CreateRecorder = (canvas, day, options) => {
     destroyed: () => destroyed,
     onCleanup: (cleanup: () => void) => cleanups.push(cleanup),
     schedule: (frame: (now: number) => void) => { next = frame; },
+    onScene: scene => { gpu = scene; },
     startAt: 0,
     size: () => size,
     watchSize: (onResize: () => void) => {
@@ -191,6 +194,7 @@ export const createRecorder: typeof CreateRecorder = (canvas, day, options) => {
       frame(seconds * 1000);
       return latest!;
     },
+    settled: () => gpu?.settled() ?? Promise.resolve(),
     destroy() {
       destroyed = true;
       cleanups.splice(0).forEach(cleanup => cleanup());
@@ -212,6 +216,8 @@ type Control = {
   size(): readonly [number, number];
   /** Keeps the canvas's pixels matched to the view's size, calling `onResize` on each change. */
   watchSize(onResize: () => void): () => void;
+  /** Hears of the scene once it exists. */
+  onScene?(scene: { settled(): Promise<void> }): void;
 };
 
 /** The figure for a sport, and for a bike ride the kind of bike. */
@@ -305,12 +311,21 @@ async function start(canvas: HTMLCanvasElement, day: Day, options: PlayerOptions
   const viewYaw = Math.atan2(downhill[0], downhill[1]);
   const pines = mapLand ? scatterProps(grid, points, mapLand, groundScale, pxM, viewYaw)
     : scatterPines(grid, points, lifts.paths, groundScale, pxM, viewYaw);
-  // Solid figures among flat trees; on the snow, the solid lift too.
-  const figure = figureFor(options.activity, ride);
+  // Solid figures among the trees and houses; on the snow, the lift too. The fantasy map swaps each
+  // for its counterpart: the hooded figure or the horse, firs and cottages, the rope lift.
+  const fantasy = options.map === "fantasy";
+  const cartoonFigure = figureFor(options.activity, ride);
+  const figure = fantasy ? FANTASY_FIGURE.get(cartoonFigure) ?? cartoonFigure : cartoonFigure;
   const riderUnit = ride ? Math.min(pxM, LOOK.rides.riderMaxM) : pxM;
+  // Solid props as big as the flat ones in the wide view, where flat ones are their size in pixels
+  // (times the figure scale) and solid ones are seen from the wide view's distance: set by fitWide.
+  let solidPropM = pxM;
+  const propStage = (pines: Pine[], unit: number, bare: boolean) =>
+    options.props === "flat" && !fantasy ? createToonStage(pines, unit, bare)
+      : createSolidPropStage(pines, () => solidPropM, bare, fantasy ? FANTASY_PROPS : undefined);
   const stage: Stage = withFigures(ride
-    ? createToonStage(pines, pxM, true)
-    : withLift(createToonStage(pines, pxM, false), createLiftStage(lifts.pylons, lifts.stations, lifts.chairs.length, pxM, [], 1)),
+    ? propStage(pines, pxM, true)
+    : withLift(propStage(pines, pxM, false), createLiftStage(lifts.pylons, lifts.stations, lifts.chairs.length, pxM, [], 1, fantasy ? ROPE_LIFT : undefined)),
   figure, runs.length + 1, riderUnit, jackets);
   const placeOf = (t: number): Vec3 => {
     const run = runAt(t);
@@ -350,9 +365,10 @@ async function start(canvas: HTMLCanvasElement, day: Day, options: PlayerOptions
   // How a figure crouches: skiers and cyclists at speed, a runner's stride lengthens sooner.
   const crouchAt = ride === "run" ? (kmh: number) => Math.min(1, kmh / 18) : (kmh: number) => Math.min(1, Math.max(0, (kmh - 20) / 40)) * 0.75;
   const longestRun = Math.max(...runs.map(r => r.count));
-  const scene = await createDayScene(canvas, points, packed, stage, 1, ride ? "street" : "snow");
+  const scene = await createDayScene(canvas, points, packed, stage, 1, ride ? "street" : "snow", fantasy ? "fantasy" : "cartoon");
   if (control.destroyed()) { scene.destroy(); return; }
   control.onCleanup(scene.destroy);
+  control.onScene?.(scene);
   scene.setTerrain(grid.heights, gridN, mapLand?.image);
   scene.setCables(lifts.cables);
   let swayTime = 0;
@@ -386,6 +402,7 @@ async function start(canvas: HTMLCanvasElement, day: Day, options: PlayerOptions
       view.distance *= reach / FIT_REACH;
     }
     wideView.distance = wideDistance = view.distance;
+    solidPropM = (figureScale * wideDistance * Math.tan(FOVY / 2) * 2) / h;
   };
   control.onCleanup(control.watchSize(fitWide));
   fitWide();

@@ -1,4 +1,4 @@
-// The 3D lift, built from solid shapes in code. Coordinates are model units: one is a pixel of the
+// The 3D lift, and solid trees and houses, built from solid shapes in code. Coordinates are model units: one is a pixel of the
 // wide view, like every cartoon size, with x to the model's right, y up, z forward (the way it
 // travels). Shapes are closed and may overlap.
 
@@ -10,12 +10,15 @@ export const MESH_FLOATS = 16; // per vertex: position + stretch, normal, color,
 
 export type Mesh = { data: Float32Array; count: number }; // `count` vertices, three per triangle
 
-type Color = keyof typeof PALETTE;
-type Vec = readonly [number, number, number];
-type Corner = readonly [Vec, Vec]; // a position and its normal
+export type Color = keyof typeof PALETTE;
+export type Vec = readonly [number, number, number];
+export type Corner = readonly [Vec, Vec]; // a position and its normal
 
 const PALETTE = {
-  ...LOOK.colors, ...LOOK.skierLook, ...LOOK.sports, snow: "#fafcff", seat: LOOK.chair.seat,
+  ...LOOK.colors, ...LOOK.skierLook, ...LOOK.sports, ...LOOK.fantasy, snow: "#fafcff", seat: LOOK.chair.seat,
+  pine: LOOK.toon.pine, pineShade: LOOK.toon.pineShade, trunk: LOOK.toon.trunk,
+  // The houses' other roofs, as the flat houses have them (toonFigures.ts).
+  roofOrange: "#e0803f", roofBrown: "#995c47",
 };
 
 const add = (a: Vec, b: Vec): Vec => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
@@ -25,7 +28,7 @@ const cross = (a: Vec, b: Vec): Vec => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] -
 const unit = (a: Vec): Vec => times(a, 1 / (Math.hypot(...a) || 1));
 
 /** Everything a model is drawn with. */
-function shapes(emit: (corners: Corner[], color: Color, thickness: number) => void) {
+export function shapes(emit: (corners: Corner[], color: Color, thickness: number) => void) {
   const quad = (out: Corner[], a: Corner, b: Corner, c: Corner, d: Corner) => out.push(a, b, c, a, c, d);
 
   /** A box between two opposite corners, with its edges rounded by `corner`, leaning back by `tilt` radians. */
@@ -142,7 +145,7 @@ function shapes(emit: (corners: Corner[], color: Color, thickness: number) => vo
 }
 
 export type Shapes = ReturnType<typeof shapes>;
-type Emit = Parameters<typeof shapes>[0];
+export type Emit = Parameters<typeof shapes>[0];
 
 /**
  * Writes shapes into `floats`. Vertices below `stretchBelow` move down with an instance's stretch.
@@ -165,7 +168,7 @@ function emitter(floats: number[], stretchBelow = -Infinity, ink = 1, bone = 0, 
 }
 
 /** Puts a model's shapes into a mesh. */
-function build(draw: (s: Shapes, emit: Emit) => void, stretchBelow = -Infinity, ink = 1): Mesh {
+export function build(draw: (s: Shapes, emit: Emit) => void, stretchBelow = -Infinity, ink = 1): Mesh {
   const floats: number[] = [];
   const emit = emitter(floats, stretchBelow, ink);
   draw(shapes(emit), emit);
@@ -228,15 +231,23 @@ function drawRider(at: (offset: Vec) => Shapes) {
 
 export const chair = build(drawChair);
 
-/** One mesh with its chair, so the rider's outline doesn't cross the seat. */
-export const riddenChair = build((s, emit) => {
-  drawChair(s);
-  // The rider is drawn at chair scale, and brought down to the size of the skier on the slope.
-  const pivot: Vec = [SEAT_X, SEAT_Y, -1.5];
-  const small = (p: Vec) => add(pivot, times(sub(p, pivot), RIDER_SCALE));
-  drawRider(offset => shapes((corners, color, thickness) =>
-    emit(corners.map(([p, n]) => [small(add(p, offset)), n]), color, thickness * RIDER_SCALE)));
-});
+/**
+ * One mesh with a carrier and you on it, so the rider's outline doesn't cross the seat. A carrier
+ * has its grip on the cable at the origin and a seat whose top is SEAT_Y, with room at SEAT_X.
+ */
+export function buildRidden(drawCarrier: (s: Shapes, emit: Emit) => void): Mesh {
+  return build((s, emit) => {
+    drawCarrier(s, emit);
+    // The rider is drawn at chair scale, and brought down to the size of the skier on the slope.
+    const pivot: Vec = [SEAT_X, SEAT_Y, -1.5];
+    const small = (p: Vec) => add(pivot, times(sub(p, pivot), RIDER_SCALE));
+    drawRider(offset => shapes((corners, color, thickness) =>
+      emit(corners.map(([p, n]) => [small(add(p, offset)), n]), color, thickness * RIDER_SCALE)));
+  });
+}
+export { SEAT_X, SEAT_Y };
+
+export const riddenChair = buildRidden(drawChair);
 
 /**
  * A pylon with the middle of its crossarm under the cables at the origin, `cableHeight` above the
@@ -262,7 +273,7 @@ export const pylon = build(({ box, ball, lathe, pipe, rod, wheel }) => {
 }, -cableHeight + 3.5);
 
 /** A loading deck from z0 to z1, with a rail along each side. */
-function drawDeck({ box, pipe, rod }: Shapes, z0: number, z1: number, base: Color = "concrete", top: Color = "deck", rail: Color = "tower") {
+export function drawDeck({ box, pipe, rod }: Shapes, z0: number, z1: number, base: Color = "concrete", top: Color = "deck", rail: Color = "tower") {
   box([-15.5, -3, z0 - 1], [15.5, 0.2, z1 + 1], base, 1);
   box([-14.8, 0, z0], [14.8, 1.4, z1], top, 0.6);
   const posts = Math.round((z1 - z0 - 4) / 6.5);
@@ -355,8 +366,53 @@ export const middleStation = build(shapes => {
 });
 
 /** A cable through the points, which go round in a closed loop. */
-export function cableLoop(points: Vec[]): Mesh {
+export function cableLoop(points: Vec[], color: Color = "wheel", r = 0.42): Mesh {
   return build(({ rod }) => {
-    points.forEach((p, i) => rod(p, points[(i + 1) % points.length], 0.42, "wheel", 0.42, 6));
+    points.forEach((p, i) => rod(p, points[(i + 1) % points.length], r, color, r, 6));
   }, -Infinity, 0);
 }
+
+/*
+ * Trees and houses, solid, in place of the flat ones (sprites.ts): the same shapes, so the two can be
+ * compared. Each is PROP_SIZE units tall with its foot at the origin; an instance's size scales it.
+ * The foot goes a little into the ground, so a prop on a slope doesn't float on its low side.
+ */
+export const PROP_SIZE = 12;
+const SINK = 2.5;
+
+/** A pine, as toonFigures.ts draws it: a trunk under three tiers, snow on the top two if `snowy`. */
+function drawPine({ lathe, rod }: Shapes, snowy: boolean) {
+  const size = PROP_SIZE, w = size * 0.34, sides = 8;
+  rod([0, -SINK, 0], [0, size * 0.24, 0], size * 0.05, "trunk", size * 0.05, 6);
+  const tiers = [
+    { top: 0.66, height: 0.52, half: w, color: "pineShade" },
+    { top: 0.84, height: 0.42, half: w * 0.78, color: "pine" },
+    { top: 1, height: 0.34, half: w * 0.56, color: "pine" },
+  ] as const;
+  for (const { top, height, half, color } of tiers) {
+    const [bottom, peak] = [(top - height) * size, top * size];
+    lathe([0, bottom, 0], [0, 1, 0], [[0, 0], [half, 0], [0, peak - bottom]], color, sides);
+  }
+  if (!snowy) return;
+  // A cap on each of the top two tiers, a little wider than the tier where it sits.
+  for (const [{ top, height, half }, from] of [[tiers[2], 0.84], [tiers[1], 0.56]] as const) {
+    const [peak, bottom] = [top * size, (top - height) * size];
+    const y = from * size, r = (half * (peak - y)) / (peak - bottom) * 1.06;
+    lathe([0, y, 0], [0, 1, 0], [[0, 0], [r, 0], [0, peak - y + 0.25]], "snow", sides);
+  }
+}
+
+/** A house, as toonFigures.ts draws it: white walls, a window and a door at the front, a pitched roof. */
+function drawHouse({ box, prism }: Shapes, roof: Color) {
+  const size = PROP_SIZE, w = size * 0.36, depth = size * 0.3, wall = size * 0.48;
+  box([-w, -SINK, -depth], [w, wall, depth], "wall", size * 0.03);
+  box([-w * 0.35 - size * 0.08, size * 0.17, depth - 0.3], [-w * 0.35 + size * 0.08, size * 0.35, depth + 0.3], "window", 0.2);
+  box([w * 0.42 - size * 0.08, 0, depth - 0.3], [w * 0.42 + size * 0.08, size * 0.3, depth + 0.3], "deck", 0.2);
+  // The roof: its ridge runs front to back, so the front shows the gable, as the flat house does.
+  prism([[-w * 1.4, wall - 0.4], [w * 1.4, wall - 0.4], [0, size * 0.92]], -depth - 0.8, depth + 0.8, roof);
+}
+
+export const pine = build(s => drawPine(s, false));
+export const snowyPine = build(s => drawPine(s, true));
+/** The three roof colors of the flat houses, by their `shade`: under 0.4, under 0.75, the rest. */
+export const houses = (["roof", "roofOrange", "roofBrown"] as const).map(roof => build(s => drawHouse(s, roof)));

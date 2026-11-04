@@ -1,19 +1,23 @@
 // The figure lab: the lift running, skiers lined up past it, the other sports (snowboarders, a road
-// cyclist, a mountain biker, a runner), and a row of the flat figures (trees and houses), posed
-// with sliders.
-// It uses the same stages as the scene.
+// cyclist, a mountain biker, a runner), and a row of trees and houses, flat then solid, posed
+// with sliders. It uses the same stages as the scene.
+// One lab for both worlds, so each model stands where its counterpart does: dev/figures-cartoon.html,
+// and dev/figures-fantasy.html (<body data-world="fantasy">), where every model is swapped for its
+// fantasy one: the rope lift for the steel one (ROPE_LIFT), each figure for FANTASY_FIGURE's, the
+// solid props for FANTASY_PROPS. The flat props have no fantasy counterpart, so that row is empty.
 
 import tgpu from "typegpu";
 import * as d from "typegpu/data";
 import { autoResize, rgb } from "./common.ts";
 import { requireWebGPU, segmented, setStatus } from "./dev.ts";
 import { LOOK } from "./look.ts";
-import { createLiftStage, withLift } from "./meshes.ts";
+import { CARTOON_PROPS, FANTASY_PROPS, ROPE_LIFT, STEEL_LIFT, createLiftStage, createSolidPropStage, withLift } from "./meshes.ts";
+import { FANTASY_FIGURE } from "./horseMesh.ts";
 import { createOrbit, cameraMatrices } from "./orbit.ts";
 import { cyclist, mountainBiker } from "./cyclistMesh.ts";
-import { withFigures } from "./rig.ts";
+import { withFigures, type Figure } from "./rig.ts";
 import { runner } from "./runnerMesh.ts";
-import { withMeshSkiers } from "./skierMesh.ts";
+import { skier } from "./skierMesh.ts";
 import { snowboarder } from "./snowboarderMesh.ts";
 import { createToonStage } from "./sprites.ts";
 import type { Pine, Pylon, Station, Vec3 } from "./stage.ts";
@@ -40,13 +44,16 @@ const LIFT_FOOT_DROP = 14; // the far pylon stands this much lower, to show a to
 const SKIERS_Z = 125; // the line-up of skiers, past the top station, toward the camera
 const SKIER_CROUCH = [0, 0.5, 1]; // the first three skiers; the last takes the sliders' speed
 const SPORTS_Z = 170; // the other sports, in front of the skiers
-const PROPS_Z = 240; // the row of flat figures, well in front of those
+const PROPS_Z = 240; // the row of trees and houses, well in front of those: flat ones, then solid
+const FANTASY = document.body.dataset.world === "fantasy";
+/** A figure as this page's world has it. */
+const inWorld = (figure: Figure) => (FANTASY ? FANTASY_FIGURE.get(figure)! : figure);
 const prop = (x: number): Vec3 => [x, 0, PROPS_Z];
 const VIEWS: Record<string, { target: [number, number, number]; distance: number; yaw: number; pitch: number }> = {
-  whole: { target: [-15, 14, 95], distance: 480, yaw: 1.0, pitch: 0.3 },
+  whole: { target: [20, 14, 110], distance: 420, yaw: 0.8, pitch: 0.3 },
   skiers: { target: [0, 8, SKIERS_Z], distance: 120, yaw: 0.9, pitch: 0.25 },
   sports: { target: [0, 8, SPORTS_Z], distance: 120, yaw: 0.7, pitch: 0.25 },
-  props: { target: [-5, 10, PROPS_Z], distance: 150, yaw: 0.45, pitch: 0.3 },
+  props: { target: [55, 10, PROPS_Z], distance: 240, yaw: 0.25, pitch: 0.26 },
   station: { target: [0, 14, -86], distance: 150, yaw: 0.75, pitch: 0.28 },
   pylon: { target: [0, 16, -25], distance: 80, yaw: 0.9, pitch: 0.1 },
   chair: { target: [0, 14, 0], distance: 62, yaw: 0.8, pitch: 0.16 },
@@ -121,15 +128,22 @@ async function main() {
     { foot: prop(-40), size: 16 }, { foot: prop(-28), size: 22 },
     { foot: prop(-10), size: 16, house: true, shade: 0 }, { foot: prop(6), size: 16, house: true, shade: 1 },
   ];
-  const stage = withMeshSkiers(withLift(createToonStage(snowy, 1), createLiftStage(towers, ends, chairs, 1, loop.cable, 1)),
-                               SKIER_CROUCH.length + 1, 1);
+  const lift = createLiftStage(towers, ends, chairs, 1, loop.cable, 1, FANTASY ? ROPE_LIFT : STEEL_LIFT);
+  const stage = withFigures(withLift(createToonStage(FANTASY ? [] : snowy, 1), lift), inWorld(skier), SKIER_CROUCH.length + 1, 1);
   const empty = () => createToonStage([], 1);
-  const boarders = withFigures(empty(), snowboarder, 2, 1);
+  const boarders = withFigures(empty(), inWorld(snowboarder), 2, 1);
   // In the jackets they wear on bike-ride pages.
-  const cyclists = withFigures(empty(), cyclist, 1, 1, [rgb(LOOK.rides.road.jacket)]);
-  const bikers = withFigures(empty(), mountainBiker, 1, 1, [rgb(LOOK.rides.mountain.jacket)]);
-  const runners = withFigures(empty(), runner, 1, 1);
-  const bare = createToonStage([{ foot: prop(26), size: 20 }], 1, true);
+  const cyclists = withFigures(empty(), inWorld(cyclist), 1, 1, [rgb(LOOK.rides.road.jacket)]);
+  const bikers = withFigures(empty(), inWorld(mountainBiker), 1, 1, [rgb(LOOK.rides.mountain.jacket)]);
+  const runners = withFigures(empty(), inWorld(runner), 1, 1);
+  const bare = createToonStage(FANTASY ? [] : [{ foot: prop(26), size: 20 }], 1, true);
+  // The same row again as solid models, to the right: snowy trees, a house with each roof, a bare tree.
+  const kit = FANTASY ? FANTASY_PROPS : CARTOON_PROPS;
+  const solid = createSolidPropStage([
+    { foot: prop(46), size: 16 }, { foot: prop(60), size: 22 },
+    ...[0, 0.5, 1].map((shade, k) => ({ foot: prop(82 + k * 24), size: 16, house: true, shade })),
+  ], () => 1, false, kit);
+  const solidBare = createSolidPropStage([{ foot: prop(152), size: 20 }], () => 1, true, kit);
   const clearPass = root.createRenderPipeline({
     vertex: tgpu.vertexFn({ in: { vertexIndex: d.builtin.vertexIndex }, out: { pos: d.builtin.position } })(() => {
       "use gpu";
@@ -142,7 +156,7 @@ async function main() {
     depthStencil: { format: DEPTH_FORMAT, depthWriteEnabled: true, depthCompare: "always" },
     multisample: { count: SAMPLES },
   });
-  const stages = [stage, boarders, cyclists, bikers, runners, bare];
+  const stages = [stage, boarders, cyclists, bikers, runners, bare, solid, solidBare];
   const layers = stages.map(s => s.layers(root, DEPTH_FORMAT));
 
   let background = BACKGROUNDS.sky;

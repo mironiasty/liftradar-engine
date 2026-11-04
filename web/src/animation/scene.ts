@@ -12,6 +12,7 @@ import { LOOK } from "./look.ts";
 import { createPointerLayer, type Pointer } from "./pointer.ts";
 import { SAMPLES, TRACKS_FORMAT, TerrainParams, type Ground, createTargets, createTerrainLayer, createTerrainTracks } from "./terrainLayer.ts";
 import type { Stage } from "./stage.ts";
+import type { MapStyle } from "../animation-api";
 
 export const Run = d.struct({ offset: d.u32, count: d.u32, start: d.f32 }); // start: seconds after the first run
 
@@ -44,12 +45,17 @@ export const TrackParams = d.struct({
 
 /** `points` holds vec4 (world x, y, z, km/h) per sample, already lifted slightly above the ground. */
 export async function createDayScene(canvas: HTMLCanvasElement, points: Float32Array, runs: d.Infer<typeof Run>[],
-                                     stage: Stage, people: number, ground: Ground) {
+                                     stage: Stage, people: number, ground: Ground, map: MapStyle = "cartoon") {
   const root = await tgpu.init();
   const context = root.configureContext({ canvas, alphaMode: "opaque" });
-  const targets = createTargets(root, canvas, context, DEPTH_FORMAT);
+  const fantasy = map === "fantasy";
+  // The fantasy map tones the finished frame like an old page; the cartoon one shows it as drawn.
+  const targets = createTargets(root, canvas, context, DEPTH_FORMAT, map);
   const tracks = createTerrainTracks(root, TRACKS_SIZE);
-  const terrain = createTerrainLayer(root, DEPTH_FORMAT, tracks, ground);
+  const terrain = createTerrainLayer(root, DEPTH_FORMAT, tracks, ground, map);
+  // Trails in the map's ink: red-brown on parchment, outlined in paper rather than white.
+  const trailColors = fantasy ? LOOK.fantasyMap.trail : LOOK.trail.speedColors;
+  const TRAIL_OUTLINE = fantasy ? hexToVec3(LOOK.fantasyMap.trailOutline) : d.vec3f(1, 1, 1);
 
   const RUN_COUNT = d.u32(runs.length);
   const figures = stage.layers(root, DEPTH_FORMAT);
@@ -60,7 +66,7 @@ export async function createDayScene(canvas: HTMLCanvasElement, points: Float32A
   const samples = pointBuffer.as("readonly");
   const runData = root.createReadonly(d.arrayOf(Run, runs.length), runs);
   const params = root.createUniform(Params);
-  const speedRamp = root.createUniform(d.arrayOf(d.vec4f, SPEED_STOPS.length), speedRampData(LOOK.trail.speedColors));
+  const speedRamp = root.createUniform(d.arrayOf(d.vec4f, SPEED_STOPS.length), speedRampData(trailColors));
 
   /** Interpolated (x, y, z, km/h) at a fractional sample index of a run. */
   const sampleAt = (run: number, f: number) => {
@@ -145,7 +151,7 @@ export async function createDayScene(canvas: HTMLCanvasElement, points: Float32A
         const offset = d.vec2f(-dir.y, dir.x).mul(halfWidth * cx * 2).div(params.$.viewPx);
         pos = d.vec4f(c.xy.add(offset.mul(c.w)), c.z, c.w);
         const fade = std.max(std.pow(1 - age, params.$.fadePower), params.$.minAlpha) * 0.9;
-        color = d.vec4f(std.select(speedColor(s0.w), d.vec3f(1, 1, 1), outline), fade);
+        color = d.vec4f(std.select(speedColor(s0.w), TRAIL_OUTLINE, outline), fade);
       }
     }
 
@@ -175,7 +181,7 @@ export async function createDayScene(canvas: HTMLCanvasElement, points: Float32A
   });
 
   // Lift cables, as thin lines in the scene.
-  const liftColor = hexToVec3(LOOK.lift.cable);
+  const liftColor = hexToVec3(fantasy ? LOOK.fantasyMap.rope : LOOK.lift.cable);
   let cables: { draw: (color: GPUTextureView, depth: GPUTextureView) => void } | null = null;
 
   /** `segments` holds two vec4 (x, y, z, 0) per straight piece of cable. */
@@ -323,6 +329,8 @@ export async function createDayScene(canvas: HTMLCanvasElement, points: Float32A
   return {
     /** Frees the GPU: the scene can't draw again. */
     destroy: () => root.destroy(),
+    /** Resolves once the GPU has finished everything asked of it so far. */
+    settled: () => root.device.queue.onSubmittedWorkDone(),
     setTerrain: terrain.set,
     setCables,
     render(value: d.Infer<typeof Params>, land: d.Infer<typeof TerrainParams>, scale: number, showLifts: boolean,

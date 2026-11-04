@@ -5,6 +5,7 @@
 // edge), left foot forward.
 
 import { buildParts } from "./liftModel.ts";
+import { DRESS, type Dress } from "./parts.ts";
 import {
   FOREARM, SHIN, THIGH, TORSO, UPPER_ARM, about, add, aim, apply, head, heightOf, hips, joint, limb, mul, pitchBy,
   rollBy, sides, times, torso, unit, yawBy, type Figure, type FigurePose, type M4, type V3,
@@ -23,25 +24,28 @@ const BONES = 11;
 
 type Part = Parameters<typeof buildParts>[0][number];
 
-const mesh = buildParts([
+const meshFor = (dress: Dress) => {
+  const c = DRESS[dress];
+  return buildParts([
   // A twin-tip board, both ends turned up, with a boot in its binding at each foot.
   { bone: B.board, draw: ({ box }) => {
-    box([-1.8, 0, -7.6], [1.8, 0.6, 7.6], "board", 0.3);
-    box([-1.8, 0.1, 7.1], [1.8, 0.6, 10], "board", 0.3, 0.35);
-    box([-1.8, 0.1, -10], [1.8, 0.6, -7.1], "board", 0.3, -0.35);
-    for (const z of [-STANCE, STANCE]) box([-2, 0.6, z - 1.25], [2.1, 2.9, z + 1.25], "gear", 0.9);
+    box([-1.8, 0, -7.6], [1.8, 0.6, 7.6], c.board, 0.3);
+    box([-1.8, 0.1, 7.1], [1.8, 0.6, 10], c.board, 0.3, 0.35);
+    box([-1.8, 0.1, -10], [1.8, 0.6, -7.1], c.board, 0.3, -0.35);
+    for (const z of [-STANCE, STANCE]) box([-2, 0.6, z - 1.25], [2.1, 2.9, z + 1.25], c.boot, 0.9);
   } },
   ...sides.flatMap(([, k]): Part[] => [
-    { bone: B[`thigh${k}`], draw: limb(THIGH, 1.6, 1.4, "leg") },
-    { bone: B[`shin${k}`], draw: limb(SHIN, 1.4, 1.3, "leg") },
+    { bone: B[`thigh${k}`], draw: limb(THIGH, 1.6, 1.4, c.leg) },
+    { bone: B[`shin${k}`], draw: limb(SHIN, 1.4, 1.3, c.leg) },
     { bone: B[`upperArm${k}`], tint: true, draw: s => { s.ball([0, 0, 0], 1.15, "torso"); limb(UPPER_ARM, 1.05, 1, "torso")(s); } },
     { bone: B[`forearm${k}`], tint: true, draw: ({ rod }) => rod([0, 0, 0], [0, FOREARM - 0.3, 0], 1, "torso", 0.95) },
-    { bone: B[`forearm${k}`], draw: ({ ball }) => ball([0, FOREARM, 0], 1.15, "gear") },
+    { bone: B[`forearm${k}`], draw: ({ ball }) => ball([0, FOREARM, 0], 1.15, c.glove) },
   ]),
-  { bone: B.torso, draw: hips },
+  { bone: B.torso, draw: s => hips(s, c.leg) },
   { bone: B.torso, tint: true, draw: torso },
-  { bone: B.head, draw: head("helmet") },
+  { bone: B.head, draw: head(dress === "fantasy" ? "hood" : "helmet") },
 ]);
+};
 
 /**
  * The board lies on the slope and the rider stands upright over it, sitting back toward the heel
@@ -84,5 +88,7 @@ function pose({ crouch: c, lean, turn, slope }: FigurePose, out: Float32Array, a
   bones.forEach((bone, i) => out.set(mul(roll, bone), at + i * 16));
 }
 
-export const snowboarder: Figure = { mesh, bones: BONES, pose, height: 0 };
+export const snowboarder: Figure = { mesh: meshFor("modern"), bones: BONES, pose, height: 0 };
 snowboarder.height = heightOf(snowboarder, B.head);
+/** The same snowboarder, part for part, dressed for the fantasy world: a hood, a wooden board. */
+export const fantasySnowboarder: Figure = { ...snowboarder, mesh: meshFor("fantasy") };

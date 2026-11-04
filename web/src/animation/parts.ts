@@ -13,7 +13,7 @@ export const limb = (length: number, r0: number, r1: number, color: Parameters<S
 };
 
 /** The hips, in shorts or trousers. Drawn with the torso's bone, from the hip. */
-export const hips = ({ ball }: Shapes) => ball([0, 0, -0.2], 2.8, "leg");
+export const hips = ({ ball }: Shapes, color: Parameters<Shapes["ball"]>[2] = "leg") => ball([0, 0, -0.2], 2.8, color);
 
 /** The torso, in the figure's jacket or shirt (a tint part), from the hip. */
 export const torso = ({ rod, ball }: Shapes) => {
@@ -22,15 +22,39 @@ export const torso = ({ rod, ball }: Shapes) => {
 };
 
 /**
+ * What a figure's parts are made of, in each world. The fantasy figures are the same figures with
+ * the same parts, each swapped for its counterpart here, and nothing added: the mapping stays one
+ * to one. Heads go the same way, every helmet or headband becoming the hood (head("hood")).
+ */
+export const DRESS = {
+  modern: { ski: "ski", boot: "gear", leg: "leg", shin: "skin", glove: "gear", pole: "pole", basket: "gear", shoe: "shoe", board: "board" },
+  fantasy: { ski: "woodSki", boot: "boot", leg: "trousers", shin: "trousers", glove: "glove", pole: "staff", basket: "glove", shoe: "boot", board: "woodSki" },
+} as const;
+export type Dress = keyof typeof DRESS;
+
+/**
  * A round face from the neck, with blue lenses in a dark frame. `helmet`: a ski helmet that comes
  * down at the back, so from behind it hides the face. `bike`: a bike helmet with a white stripe and
  * slim glasses. `band`: dark hair under a pink headband, with slim glasses. `fullFace`: a mountain
  * biker's helmet round the whole head, with a chin guard, a peak, and big goggles in the opening.
+ * `hood`: the fantasy figures' hood, deep, pointed at the back, its rim round the face, with eyes
+ * where the lenses were.
  */
-export const head = (kind: "helmet" | "bike" | "band" | "fullFace") => ({ ball, box, rod, lathe }: Shapes) => {
+export const head = (kind: "helmet" | "bike" | "band" | "fullFace" | "hood") => ({ ball, box, rod, lathe }: Shapes) => {
   rod([0, -0.5, 0], [0, 2, 0.2], 1.2, "skin");
   const [y, z] = [4.2, 0.6];
   ball([0, y, z], 3, "skin");
+  if (kind === "hood") {
+    lathe([0, -0.6, -0.2], [0, 1, 0], [[0, 0], [3.4, 0], [3.1, 1.4], [0, 1.4]], "hood", 14); // the cowl round the neck
+    ball([0, y + 0.35, z - 0.7], 3.6, "hood", Math.PI * 0.72, 14);
+    rod([0, y + 2.4, z - 2.4], [0, y + 1.2, z - 5], 1.5, "hood", 0.3, 8); // the point, hanging back
+    for (const side of [-1, 1]) {
+      box([side * 2.75 - 0.4, y - 2.6, z + 0.2], [side * 2.75 + 0.4, y + 2.2, z + 2.4], "hood", 0.4); // the rim round the face
+      ball([side * 1.05, y + 0.1, z + 2.75], 0.42, "eye", Math.PI, 8);
+    }
+    box([-2.75, y + 1.9, z + 0.4], [2.75, y + 2.7, z + 2.6], "hood", 0.4);
+    return;
+  }
   if (kind === "helmet") {
     ball([0, y + 0.2, z - 0.4], 3.45, "helmet", Math.PI * 0.68);
     box([-2.4, y - 1.5, z + 1.8], [2.4, y + 0.2, z + 3.45], "gear", 0.6);

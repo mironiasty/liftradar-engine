@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Props Bench</title>
+<style>
+  html, body { background: #eef1f5; color: #1a1a19; margin: 0; }
+  body { font: 13px/1.4 system-ui, -apple-system, sans-serif; padding: 16px; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  h2 { font-size: 14px; margin: 20px 0 6px; }
+  p { margin: 0 0 8px; color: #55544f; max-width: 80ch; }
+  table { border-collapse: collapse; background: #fff; }
+  th, td { padding: 5px 10px; border-bottom: 1px solid #e2e6ec; text-align: right; font-variant-numeric: tabular-nums; }
+  th:first-child, td:first-child, th:nth-child(2), td:nth-child(2) { text-align: left; }
+  th { font-weight: 600; font-size: 12px; color: #55544f; }
+  .shots { display: grid; grid-template-columns: repeat(2, minmax(0, 640px)); gap: 8px; }
+  .shots figure { margin: 0; }
+  .shots canvas { width: 100%; display: block; outline: 1px solid #d5dae2; }
+  figcaption { font-size: 12px; color: #55544f; padding: 2px 0 6px; }
+  #status { margin: 8px 0; font-weight: 600; }
+</style>
+</head>
+<body>
+<h1>Flat vs solid trees and houses</h1>
+<p>Each case renders the same 30 s animation (900 frames at 30 fps) at 1920×1080, as a video export
+does, once with the flat props (sprites) and once with the solid ones (meshes), twice in turn. Each
+frame's time runs from asking for it until the GPU has finished it. The first 30 frames are left
+out, while shaders compile.</p>
+<div id="status">Starting…</div>
+<div id="gpu"></div>
+<h2>Frame times</h2>
+<table id="results"><thead><tr><th>Case</th><th>Props</th><th>Run</th><th>Median ms</th><th>p95 ms</th><th>Worst ms</th><th>Mean ms</th><th>Frames/s</th><th>900 frames, s</th></tr></thead><tbody></tbody></table>
+<h2>The same frames</h2>
+<div id="shots" class="shots"></div>
+<script type="module" src="/src/bench.ts"></script>
+</body>
+</html>
