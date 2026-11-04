@@ -4,7 +4,7 @@
 // at a multiple of real time, or fitted into a set length, where the camera is planned ahead.
 
 import * as d from "typegpu/data";
-import type { Player, PlayerOptions, PlayerPace, createPlayer as CreatePlayer } from "../animation-api";
+import type { Player, PlayerFrame, PlayerOptions, PlayerPace, Recorder, createPlayer as CreatePlayer, createRecorder as CreateRecorder } from "../animation-api";
 import { SPEED_STOPS, STATE_LIFT, autoResize, projection, rgb, type Day, type DayMeta } from "./common.ts";
 import { cyclist, mountainBiker } from "./cyclistMesh.ts";
 import { LOOK } from "./look.ts";
@@ -125,6 +125,9 @@ export const createPlayer: typeof CreatePlayer = (canvas, day, options) => {
     destroyed: () => destroyed,
     onCleanup: (cleanup: () => void) => cleanups.push(cleanup),
     schedule: (frame: (now: number) => void) => { frameId = requestAnimationFrame(frame); },
+    startAt: performance.now(),
+    size: () => [canvas.clientWidth, canvas.clientHeight],
+    watchSize: (onResize: () => void) => autoResize(canvas, onResize),
   }).catch(err => {
     if (destroyed) return;
     console.error(err);
@@ -146,6 +149,56 @@ export const createPlayer: typeof CreatePlayer = (canvas, day, options) => {
   return player;
 };
 
+/**
+ * Draws the animation frame by frame for a video, as fast as the caller asks for frames: the same
+ * frames the preview would show, at a fixed size, on a clock that only moves with `draw`.
+ */
+export const createRecorder: typeof CreateRecorder = (canvas, day, options) => {
+  // Laid out at half the video's pixels, as the preview is on a 2× screen, so figures, lines and
+  // the framing look as they do there.
+  const size: [number, number] = [options.width / RECORD_SCALE, options.height / RECORD_SCALE];
+  let next: ((now: number) => void) | null = null;
+  let latest: PlayerFrame | null = null;
+  let destroyed = false;
+  const cleanups: (() => void)[] = [];
+
+  start(canvas, day, { ...options, onFrame: frame => { latest = frame; } }, {
+    pace: () => options.pace,
+    playing: () => true,
+    takeSeek: () => null,
+    destroyed: () => destroyed,
+    onCleanup: (cleanup: () => void) => cleanups.push(cleanup),
+    schedule: (frame: (now: number) => void) => { next = frame; },
+    startAt: 0,
+    size: () => size,
+    watchSize: (onResize: () => void) => {
+      canvas.width = options.width;
+      canvas.height = options.height;
+      onResize();
+      return () => {};
+    },
+  }).catch(err => {
+    if (destroyed) return;
+    console.error(err);
+    options.onStatus(err instanceof PlayerError ? { error: err.code, detail: err.detail } : { error: "failed", detail: String(err?.message ?? err) });
+  });
+
+  return {
+    draw(seconds) {
+      const frame = next;
+      if (!frame) throw new Error("the recorder is not ready");
+      next = null;
+      frame(seconds * 1000);
+      return latest!;
+    },
+    destroy() {
+      destroyed = true;
+      cleanups.splice(0).forEach(cleanup => cleanup());
+    },
+  } satisfies Recorder;
+};
+const RECORD_SCALE = 2;
+
 type Control = {
   pace(): PlayerPace;
   playing(): boolean;
@@ -153,6 +206,12 @@ type Control = {
   destroyed(): boolean;
   onCleanup(cleanup: () => void): void;
   schedule(frame: (now: number) => void): void;
+  /** The clock's reading when the animation starts, in ms. */
+  startAt: number;
+  /** The view's size in CSS pixels. */
+  size(): readonly [number, number];
+  /** Keeps the canvas's pixels matched to the view's size, calling `onResize` on each change. */
+  watchSize(onResize: () => void): () => void;
 };
 
 /** The figure for a sport, and for a bike ride the kind of bike. */
@@ -311,7 +370,7 @@ async function start(canvas: HTMLCanvasElement, day: Day, options: PlayerOptions
   const duration = lastEnd + LEAD_S;
   for (let t = 0; t < duration; t += FIT_TRACK_S) framed.push(onGround(track(t)));
   const fitWide = () => {
-    const w = canvas.clientWidth, h = canvas.clientHeight;
+    const [w, h] = control.size();
     if (w === 0 || h === 0) return;
     const half = [(w - 32) / w, (h - 32) / h]; // in clip units, 16 px in from each edge
     const view = { ...wideView };
@@ -328,7 +387,7 @@ async function start(canvas: HTMLCanvasElement, day: Day, options: PlayerOptions
     }
     wideView.distance = wideDistance = view.distance;
   };
-  control.onCleanup(autoResize(canvas, fitWide));
+  control.onCleanup(control.watchSize(fitWide));
   fitWide();
   const { cam } = createOrbit(canvas, { target: [...wideView.target], yaw: 0, pitch: FOLLOW_PITCH, distance: (wideDistance * figureScale) / LOOK.toon.followZoom }, { wheel: false });
   options.onStatus("ready");
@@ -392,7 +451,7 @@ async function start(canvas: HTMLCanvasElement, day: Day, options: PlayerOptions
   let time = 0; // replay seconds since dayStart
   let settled = 0; // how far the view has glided into the planned shot
   let followed: { target: [number, number, number]; yaw: number } | null = null;
-  let last = performance.now();
+  let last = control.startAt;
   const frame = (now: number) => {
     if (control.destroyed()) return;
     const dt = Math.min((now - last) / 1000, 0.1);
@@ -416,7 +475,7 @@ async function start(canvas: HTMLCanvasElement, day: Day, options: PlayerOptions
     rate = quick ? quick.rateAt(t) : factor;
     const sun = sunAt(dayStart + t);
 
-    const w = canvas.clientWidth, h = canvas.clientHeight;
+    const [w, h] = control.size();
     let view = cam;
     if (quick && pace.kind === "fixed") {
       const clip = quick.clipAt(t);

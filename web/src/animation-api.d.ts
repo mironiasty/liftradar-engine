@@ -73,5 +73,28 @@ export interface Player {
   destroy(): void;
 }
 
+export interface RecorderOptions {
+  activity: Activity;
+  pace: PlayerPace;
+  /** The video's size in pixels. */
+  width: number;
+  height: number;
+  /** Loading and errors, as for the preview; 'ready' once `draw` can be called. */
+  onStatus(status: PlayerStatus): void;
+}
+
+export interface Recorder {
+  /**
+   * Draws the frame `seconds` into the animation on the canvas and says where it is. Call it with
+   * times from 0 upwards, the canvas then holds the frame until the next call.
+   */
+  draw(seconds: number): PlayerFrame;
+  /** Frees the GPU. The canvas can't be used again. */
+  destroy(): void;
+}
+
+/** Draws the animation frame by frame on `canvas`, for a video. It loads the terrain first. */
+export function createRecorder(canvas: HTMLCanvasElement, day: Day, options: RecorderOptions): Recorder;
+
 /** Starts the live preview on `canvas`. It loads the terrain first, reporting through `onStatus`. */
 export function createPlayer(canvas: HTMLCanvasElement, day: Day, options: PlayerOptions): Player;
