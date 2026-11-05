@@ -68,12 +68,16 @@ export interface PlayerOptions {
   props?: PropLook;
   /** Cartoon unless asked. */
   map?: MapStyle;
+  /** How close the 30 s / 45 s camera comes (an experiment); unset values keep the planned shots. */
+  shot?: ShotTuning;
   onStatus(status: PlayerStatus): void;
   onFrame(frame: PlayerFrame): void;
 }
 
 export interface Player {
   setPace(pace: PlayerPace): void;
+  /** Another 30 s / 45 s camera, without reloading anything. */
+  setShot(shot: ShotTuning): void;
   play(): void;
   pause(): void;
   readonly playing: boolean;
@@ -83,11 +87,23 @@ export interface Player {
   destroy(): void;
 }
 
+/**
+ * The 30 s / 45 s camera stands back as far as the larger of two needs: the part of the day's own
+ * distance (`zoom` times it, 1 as planned), and keeping where you are `reachS` seconds either way
+ * within `frame` of its distance from the middle of the picture.
+ */
+export interface ShotTuning {
+  zoom?: number;
+  reachS?: number;
+  frame?: number;
+}
+
 export interface RecorderOptions {
   activity: Activity;
   pace: PlayerPace;
   props?: PropLook;
   map?: MapStyle;
+  shot?: ShotTuning;
   /** The video's size in pixels. */
   width: number;
   height: number;

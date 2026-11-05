@@ -4,7 +4,7 @@
 // at a multiple of real time, or fitted into a set length, where the camera is planned ahead.
 
 import * as d from "typegpu/data";
-import type { Player, PlayerFrame, PlayerOptions, PlayerPace, Recorder, createPlayer as CreatePlayer, createRecorder as CreateRecorder } from "../animation-api";
+import type { Player, PlayerFrame, PlayerOptions, PlayerPace, Recorder, ShotTuning, createPlayer as CreatePlayer, createRecorder as CreateRecorder } from "../animation-api";
 import { SPEED_STOPS, STATE_LIFT, autoResize, projection, rgb, type Day, type DayMeta } from "./common.ts";
 import { cyclist, mountainBiker } from "./cyclistMesh.ts";
 import { LOOK } from "./look.ts";
@@ -113,6 +113,7 @@ class PlayerError extends Error {
 
 export const createPlayer: typeof CreatePlayer = (canvas, day, options) => {
   let pace: PlayerPace = options.pace;
+  let shot: ShotTuning = options.shot ?? {};
   let playing = true;
   let seekTo: number | null = null;
   let destroyed = false;
@@ -121,6 +122,7 @@ export const createPlayer: typeof CreatePlayer = (canvas, day, options) => {
 
   start(canvas, day, options, {
     pace: () => pace,
+    shot: () => shot,
     playing: () => playing,
     takeSeek: () => { const f = seekTo; seekTo = null; return f; },
     destroyed: () => destroyed,
@@ -137,6 +139,7 @@ export const createPlayer: typeof CreatePlayer = (canvas, day, options) => {
 
   const player: Player = {
     setPace(next) { pace = next; },
+    setShot(next) { shot = next; },
     play() { playing = true; },
     pause() { playing = false; },
     get playing() { return playing; },
@@ -205,6 +208,8 @@ const RECORD_SCALE = 2;
 
 type Control = {
   pace(): PlayerPace;
+  /** The 30 s / 45 s camera's tuning; the recorder's stays as given. */
+  shot?(): ShotTuning;
   playing(): boolean;
   takeSeek(): number | null;
   destroyed(): boolean;
@@ -448,8 +453,9 @@ async function start(canvas: HTMLCanvasElement, day: Day, options: PlayerOptions
   };
   const shots = new Map<string, Shot>();
   const shotOf = (seconds: number, aspect: number) => {
-    const key = `${seconds}:${aspect.toFixed(2)}`;
-    if (!shots.has(key)) shots.set(key, buildShot(fitted(seconds), placeOf, partOfDay, wideView.yaw, aspect, FOLLOW_PITCH));
+    const tuning = control.shot?.() ?? options.shot ?? {};
+    const key = `${seconds}:${aspect.toFixed(2)}:${tuning.zoom}:${tuning.reachS}:${tuning.frame}`;
+    if (!shots.has(key)) shots.set(key, buildShot(fitted(seconds), placeOf, partOfDay, wideView.yaw, aspect, FOLLOW_PITCH, tuning));
     return shots.get(key)!;
   };
   // How far along the route you are, for the distance shown beside the preview.
@@ -990,7 +996,8 @@ function blurred(values: number[], seconds: number) {
  * round each time you turn from a run to a lift.
  */
 function buildShot(pace: Pace, placeAt: (t: number) => Vec3, partAt: (t: number) => keyof typeof QUICK_S,
-                   wideYaw: number, aspect: number, pitch: number) {
+                   wideYaw: number, aspect: number, pitch: number, tuning: ShotTuning = {}) {
+  const { zoom: zoomBy = 1, reachS = SHOT_REACH_S, frame = SHOT_FRAME } = tuning;
   const count = Math.ceil(pace.total * SHOT_FPS) + 1;
   const places = Array.from({ length: count }, (_, k) => placeAt(pace.timeAt(k / SHOT_FPS)));
   const target = [0, 1, 2].map(axis => blurred(places.map(p => p[axis]), SHOT_MOVE_S));
@@ -1012,7 +1019,7 @@ function buildShot(pace: Pace, placeAt: (t: number) => Vec3, partAt: (t: number)
   for (let k = 1; k < count; k++) offsets[k] = Math.min(offsets[k - 1] + most, Math.max(offsets[k - 1] - most, offsets[k]));
   for (let k = count - 2; k >= 0; k--) offsets[k] = Math.min(offsets[k + 1] + most, Math.max(offsets[k + 1] - most, offsets[k]));
   const yaws = blurred(offsets, SHOT_MOVE_S).map(offset => wideYaw + offset);
-  const reachSteps = Math.round(SHOT_REACH_S * SHOT_FPS);
+  const reachSteps = Math.round(reachS * SHOT_FPS);
   const reach = places.map((_, k) => {
     const [sin, cos] = [Math.sin(yaws[k]), Math.cos(yaws[k])];
     let far = 0;
@@ -1022,10 +1029,10 @@ function buildShot(pace: Pace, placeAt: (t: number) => Vec3, partAt: (t: number)
       const upDown = Math.abs(x * sin + z * cos) * Math.sin(pitch) + Math.abs(y) * Math.cos(pitch);
       far = Math.max(far, across, upDown);
     }
-    return far / SHOT_FRAME;
+    return far / frame;
   });
   const smoothReach = blurred(reach, SHOT_MOVE_S);
-  const zoom = blurred(Array.from({ length: count }, (_, k) => SHOT_ZOOM[partAt(pace.timeAt(k / SHOT_FPS))]), SHOT_MOVE_S);
+  const zoom = blurred(Array.from({ length: count }, (_, k) => SHOT_ZOOM[partAt(pace.timeAt(k / SHOT_FPS))] * zoomBy), SHOT_MOVE_S);
   return {
     at(clip: number) {
       const f = Math.min(count - 1, Math.max(0, clip * SHOT_FPS));
