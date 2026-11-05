@@ -127,7 +127,7 @@ function climbed(points: Fix[]): number {
 /** The local date and time of day of a moment, by this browser's clock. */
 function local(t: number): { date: string; tod: number; offset: number } {
   const when = new Date(t * 1000);
-  const offset = -when.getTimezoneOffset() * 60;
+  const offset = -when.getTimezoneOffset() * 60 || 0; // UTC itself is 0, not -0
   const shifted = new Date((t + offset) * 1000);
   return { date: shifted.toISOString().slice(0, 10), tod: (((t + offset) % 86_400) + 86_400) % 86_400, offset };
 }

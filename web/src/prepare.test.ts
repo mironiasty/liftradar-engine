@@ -41,7 +41,7 @@ describe('prepare', () => {
   it('dates the route by the local clock', () => {
     const day = prepare(sample('kasprowy-zjazd.gpx'), 'ski');
     const start = Date.parse('2026-02-14T09:10:00Z');
-    expect(day.meta.utc_offset_s).toBe(-new Date(start).getTimezoneOffset() * 60);
+    expect(day.meta.utc_offset_s).toBe(-new Date(start).getTimezoneOffset() * 60 || 0);
     expect(day.meta.activities[0]!.start_tod).toBe((9 * 3600 + 10 * 60 + day.meta.utc_offset_s + 86_400) % 86_400);
   });
 
