@@ -16,8 +16,16 @@
 <div class="status" id="status"></div>
 <aside class="panel">
   <h1>Figure lab</h1>
-  <p class="sub">Change look.ts, skierMesh.ts, liftModel.ts or toonFigures.ts and save. Props are the trees and houses, flat on the left, solid on the right. Drag to turn, scroll to zoom. The sliders only pose the figures. <a href="figures-fantasy.html">Fantasy</a> has each model's counterpart in the same place.</p>
+  <p class="sub">Change look.ts, skierMesh.ts, liftModel.ts (the chair, gondola and T-bar) or toonFigures.ts and save. Props are the trees and houses, flat on the left, solid on the right. Drag to turn, scroll to zoom. The sliders only pose the figures. <a href="figures-fantasy.html">Fantasy</a> has each model's counterpart in the same place.</p>
   <div id="sliders"></div>
+  <div class="row">
+    <span class="label">Lift</span>
+    <div class="seg" data-control="lift">
+      <button aria-pressed="true" data-value="chair">Chair</button>
+      <button aria-pressed="false" data-value="gondola">Gondola</button>
+      <button aria-pressed="false" data-value="tbar">T-bar</button>
+    </div>
+  </div>
   <div class="row">
     <span class="label">Look at</span>
     <div class="seg" data-control="view">

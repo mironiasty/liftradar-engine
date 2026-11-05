@@ -9,9 +9,15 @@ import * as d from "typegpu/data";
 import * as std from "typegpu/std";
 import { hexToVec3 } from "./common.ts";
 import { LOOK } from "./look.ts";
-import { MESH_FLOATS, PROP_SIZE, cableLoop, chair, houses, middleStation, pine, pylon, riddenChair, snowyPine, station, type Mesh } from "./liftModel.ts";
+import {
+  MESH_FLOATS, PROP_SIZE, cableLoop, chair, gondola, gondolaPylon, houses, middleStation, pine, pylon, riddenChair, riddenGondola,
+  riddenTBar, snowyPine, station, tBar, tBarPylon, type Mesh,
+} from "./liftModel.ts";
 import type { FigureFrame, Pine, Pylon, Stage, Station, Vec3 } from "./stage.ts";
-import { cage, cottages, fir, ropeLoop, ropeMiddleStation, ropeStation, ropeTower, riddenCage, snowyFir } from "./fantasyModel.ts";
+import {
+  cottages, fir, ropeCabin, ropeChair, ropeLoop, ropeMiddleStation, ropePost, ropeStation, ropeTBar, ropeTower,
+  riddenRopeCabin, riddenRopeChair, riddenRopeTBar, snowyFir, stonePier,
+} from "./fantasyModel.ts";
 import { SAMPLES } from "./terrainLayer.ts";
 
 const FLOATS = 8;
@@ -146,9 +152,26 @@ export type LiftKit = {
 };
 /** The steel chairlift of the ski days. */
 export const STEEL_LIFT: LiftKit = { pylon, station, middleStation, chair, riddenChair, cable: points => cableLoop(points) };
-/** The fantasy world's rope lift, with cages for chairs. */
-export const ROPE_LIFT: LiftKit = {
-  pylon: ropeTower, station: ropeStation, middleStation: ropeMiddleStation, chair: cage, riddenChair: riddenCage, cable: ropeLoop,
+
+const steelCable = (points: Vec3[]) => cableLoop(points);
+/** The gondola: cabins, on heavier pylons. */
+export const GONDOLA_LIFT: LiftKit = { pylon: gondolaPylon, station, middleStation, chair: gondola, riddenChair: riddenGondola, cable: steelCable };
+/** The T-bar: bars wound in going back, pulled out to the snow with you on them, on slim pylons. */
+export const T_BAR_LIFT: LiftKit = { pylon: tBarPylon, station, middleStation, chair: tBar, riddenChair: riddenTBar, cable: steelCable };
+/** The rope lift with swing benches, the chairlift's counterpart. */
+export const ROPE_CHAIR_LIFT: LiftKit = {
+  pylon: ropeTower, station: ropeStation, middleStation: ropeMiddleStation, chair: ropeChair, riddenChair: riddenRopeChair, cable: ropeLoop,
+};
+/** The rope lift with cabins on stone piers, the gondola's counterpart. */
+export const ROPE_GONDOLA_LIFT: LiftKit = { ...ROPE_CHAIR_LIFT, pylon: stonePier, chair: ropeCabin, riddenChair: riddenRopeCabin };
+/** The rope lift with wooden T-bars on single posts, the T-bar's counterpart. */
+export const ROPE_T_BAR_LIFT: LiftKit = { ...ROPE_CHAIR_LIFT, pylon: ropePost, chair: ropeTBar, riddenChair: riddenRopeTBar };
+
+export type LiftType = "chair" | "gondola" | "tbar";
+/** Each kind of lift in each world, the one a counterpart of the other. */
+export const LIFT_KITS: Record<"cartoon" | "fantasy", Record<LiftType, LiftKit>> = {
+  cartoon: { chair: STEEL_LIFT, gondola: GONDOLA_LIFT, tbar: T_BAR_LIFT },
+  fantasy: { chair: ROPE_CHAIR_LIFT, gondola: ROPE_GONDOLA_LIFT, tbar: ROPE_T_BAR_LIFT },
 };
 
 /** The lift as solid models, `unit` world metres per model unit. Skiers are not part of it. */
@@ -158,7 +181,7 @@ export function createLiftStage(pylons: Pylon[], stations: Station[], chairCount
 
   return {
     clear() { empty.length = 0; ridden.length = 0; },
-    chair({ at, yaw, pitch, occupied }) { (occupied ? ridden : empty).push({ at, yaw, pitch }); },
+    chair({ at, yaw, pitch, occupied, stretch }) { (occupied ? ridden : empty).push({ at, yaw, pitch, stretch }); },
     skier() {},
     layers(root, depthFormat) {
       const fixed = [

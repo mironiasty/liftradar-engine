@@ -16,8 +16,16 @@
 <div class="status" id="status"></div>
 <aside class="panel">
   <h1>Fantasy figure lab</h1>
-  <p class="sub">The <a href="figures-cartoon.html">cartoon lab</a> with every model swapped for its fantasy counterpart, in the same place: the rope lift (fantasyModel.ts), hooded figures on horses (horseMesh.ts, DRESS in parts.ts), firs and cottages. Flat props have no counterpart, so their row is empty. Drag to turn, scroll to zoom.</p>
+  <p class="sub">The <a href="figures-cartoon.html">cartoon lab</a> with every model swapped for its fantasy counterpart, in the same place: the rope lift with swing benches, cabins or T-bars (fantasyModel.ts), hooded figures on horses (horseMesh.ts, DRESS in parts.ts), firs and cottages. Flat props have no counterpart, so their row is empty. Drag to turn, scroll to zoom.</p>
   <div id="sliders"></div>
+  <div class="row">
+    <span class="label">Lift</span>
+    <div class="seg" data-control="lift">
+      <button aria-pressed="true" data-value="chair">Chair</button>
+      <button aria-pressed="false" data-value="gondola">Gondola</button>
+      <button aria-pressed="false" data-value="tbar">T-bar</button>
+    </div>
+  </div>
   <div class="row">
     <span class="label">Look at</span>
     <div class="seg" data-control="view">

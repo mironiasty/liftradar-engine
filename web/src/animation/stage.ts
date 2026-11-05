@@ -17,7 +17,8 @@ export type FigureFrame = {
 
 export type Stage = {
   clear(): void; // forget the moving figures, before placing this frame's
-  chair(place: { at: Vec3; yaw: number; pitch: number; occupied: boolean }): void;
+  // stretch: how much further down a T-bar reaches, in model units, to where the snow is.
+  chair(place: { at: Vec3; yaw: number; pitch: number; occupied: boolean; stretch?: number }): void;
   // yaw: the skis (or board, bike, feet); body: the upper body, which turns less; day: which of a
   // trip's days; phase: where a pedalling or running figure is in its cycle, in radians.
   skier(place: { at: Vec3; yaw: number; body: number; pitch: number; lean: number; crouch: number; tint: Vec3; day?: number; phase?: number }): void;

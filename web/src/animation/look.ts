@@ -171,6 +171,13 @@ export const LOOK = {
     seat: "#3875db",
   },
 
+  // The other kinds of lift (liftModel.ts): the gondola's cabin and the T-bar.
+  lifts: {
+    cabin: "#e8483f",
+    glass: "#a9d8f2",
+    tbar: "#f2a31b",
+  },
+
   // The other sports' figures (snowboarderMesh.ts, cyclistMesh.ts, runnerMesh.ts), after the
   // trailrider app's icons. They share the skier's face, outfit and gloves.
   sports: {

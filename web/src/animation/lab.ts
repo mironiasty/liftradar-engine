@@ -3,15 +3,16 @@
 // with sliders. It uses the same stages as the scene.
 // One lab for both worlds, so each model stands where its counterpart does: dev/figures-cartoon.html,
 // and dev/figures-fantasy.html (<body data-world="fantasy">), where every model is swapped for its
-// fantasy one: the rope lift for the steel one (ROPE_LIFT), each figure for FANTASY_FIGURE's, the
+// fantasy one: the rope lift for the steel one (LIFT_KITS), each figure for FANTASY_FIGURE's, the
 // solid props for FANTASY_PROPS. The flat props have no fantasy counterpart, so that row is empty.
+// ?lift= picks the kind of lift (LIFT_KITS): chair, gondola or tbar.
 
 import tgpu from "typegpu";
 import * as d from "typegpu/data";
 import { autoResize, rgb } from "./common.ts";
 import { requireWebGPU, segmented, setStatus } from "./dev.ts";
 import { LOOK } from "./look.ts";
-import { CARTOON_PROPS, FANTASY_PROPS, ROPE_LIFT, STEEL_LIFT, createLiftStage, createSolidPropStage, withLift } from "./meshes.ts";
+import { CARTOON_PROPS, FANTASY_PROPS, LIFT_KITS, createLiftStage, createSolidPropStage, withLift, type LiftType } from "./meshes.ts";
 import { FANTASY_FIGURE } from "./horseMesh.ts";
 import { createOrbit, cameraMatrices } from "./orbit.ts";
 import { cyclist, mountainBiker } from "./cyclistMesh.ts";
@@ -48,6 +49,8 @@ const PROPS_Z = 240; // the row of trees and houses, well in front of those: fla
 const FANTASY = document.body.dataset.world === "fantasy";
 /** A figure as this page's world has it. */
 const inWorld = (figure: Figure) => (FANTASY ? FANTASY_FIGURE.get(figure)! : figure);
+const LIFT = new URLSearchParams(location.search).get("lift") ?? "chair";
+const KIT = LIFT_KITS[FANTASY ? "fantasy" : "cartoon"][LIFT as LiftType] ?? LIFT_KITS.cartoon.chair;
 const prop = (x: number): Vec3 => [x, 0, PROPS_Z];
 const VIEWS: Record<string, { target: [number, number, number]; distance: number; yaw: number; pitch: number }> = {
   whole: { target: [20, 14, 110], distance: 420, yaw: 0.8, pitch: 0.3 },
@@ -128,7 +131,7 @@ async function main() {
     { foot: prop(-40), size: 16 }, { foot: prop(-28), size: 22 },
     { foot: prop(-10), size: 16, house: true, shade: 0 }, { foot: prop(6), size: 16, house: true, shade: 1 },
   ];
-  const lift = createLiftStage(towers, ends, chairs, 1, loop.cable, 1, FANTASY ? ROPE_LIFT : STEEL_LIFT);
+  const lift = createLiftStage(towers, ends, chairs, 1, loop.cable, 1, KIT);
   const stage = withFigures(withLift(createToonStage(FANTASY ? [] : snowy, 1), lift), inWorld(skier), SKIER_CROUCH.length + 1, 1);
   const empty = () => createToonStage([], 1);
   const boarders = withFigures(empty(), inWorld(snowboarder), 2, 1);
@@ -161,6 +164,14 @@ async function main() {
 
   let background = BACKGROUNDS.sky;
   segmented("ground", value => { background = BACKGROUNDS[value]; });
+
+  // The meshes are laid out once, so another kind of lift is another page load.
+  document.querySelectorAll('.seg[data-control="lift"] button').forEach(b =>
+    b.setAttribute("aria-pressed", String((b as HTMLElement).dataset.value === LIFT)));
+  segmented("lift", value => {
+    query.set("lift", value);
+    location.search = `?${query}`;
+  });
 
   let view = VIEWS[query.get("view") ?? ""] ? query.get("view")! : "whole";
   const camera = (name: string) => ({ ...VIEWS[name], target: [...VIEWS[name].target] as [number, number, number] });

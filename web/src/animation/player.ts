@@ -8,7 +8,7 @@ import type { Player, PlayerFrame, PlayerOptions, PlayerPace, Recorder, ShotTuni
 import { SPEED_STOPS, STATE_LIFT, autoResize, projection, rgb, type Day, type DayMeta } from "./common.ts";
 import { cyclist, mountainBiker } from "./cyclistMesh.ts";
 import { LOOK } from "./look.ts";
-import { FANTASY_PROPS, ROPE_LIFT, createLiftStage, createSolidPropStage, withLift } from "./meshes.ts";
+import { FANTASY_PROPS, ROPE_CHAIR_LIFT, createLiftStage, createSolidPropStage, withLift } from "./meshes.ts";
 import { FANTASY_FIGURE } from "./horseMesh.ts";
 import { FOVY, cameraMatrices, createOrbit, projectToScreen } from "./orbit.ts";
 import { withFigures, type Figure } from "./rig.ts";
@@ -330,7 +330,7 @@ async function start(canvas: HTMLCanvasElement, day: Day, options: PlayerOptions
       : createSolidPropStage(pines, () => solidPropM, bare, fantasy ? FANTASY_PROPS : undefined);
   const stage: Stage = withFigures(ride
     ? propStage(pines, pxM, true)
-    : withLift(propStage(pines, pxM, false), createLiftStage(lifts.pylons, lifts.stations, lifts.chairs.length, pxM, [], 1, fantasy ? ROPE_LIFT : undefined)),
+    : withLift(propStage(pines, pxM, false), createLiftStage(lifts.pylons, lifts.stations, lifts.chairs.length, pxM, [], 1, fantasy ? ROPE_CHAIR_LIFT : undefined)),
   figure, runs.length + 1, riderUnit, jackets);
   const placeOf = (t: number): Vec3 => {
     const run = runAt(t);

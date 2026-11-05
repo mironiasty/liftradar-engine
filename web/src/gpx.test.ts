@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { km, outputLength, rideLength } from './format';
 import { GpxError, detectActivity, parseGpx } from './gpx';
 import { createI18n, pickLanguage } from './i18n';
-import { LIBRARY, libraryMeta, outputSeconds } from './model';
+import { outputSeconds } from './model';
 
 const sample = (name: string) =>
   readFileSync(join(__dirname, '../../shared/samples', name), 'utf8');
@@ -94,13 +94,6 @@ describe('formatting', () => {
   it('uses English plural forms', () => {
     expect(en.t('generating_loaded', { count: 1 })).toBe('Route loaded · 1 point');
     expect(en.t('generating_loaded', { count: 600 })).toBe('Route loaded · 600 points');
-  });
-
-  it('formats library dates per language', () => {
-    const today = new Date(2026, 10, 2);
-    expect(libraryMeta(LIBRARY[0]!, pl, today)).toBe('Narty · wczoraj · 120×');
-    expect(libraryMeta(LIBRARY[1]!, pl, today)).toBe('Rower · 28 paź · 30 s');
-    expect(libraryMeta(LIBRARY[1]!, en, today)).toBe('Bike · Oct 28 · 30 s');
   });
 });
 

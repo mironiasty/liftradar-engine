@@ -4,7 +4,7 @@
 
 import { LOOK } from "./look.ts";
 import { rgb } from "./common.ts";
-import { TORSO, head, hips, torso } from "./parts.ts";
+import { DRESS, TORSO, head, hips, torso, type Dress } from "./parts.ts";
 
 export const MESH_FLOATS = 16; // per vertex: position + stretch, normal, color, outline direction
 
@@ -15,7 +15,7 @@ export type Vec = readonly [number, number, number];
 export type Corner = readonly [Vec, Vec]; // a position and its normal
 
 const PALETTE = {
-  ...LOOK.colors, ...LOOK.skierLook, ...LOOK.sports, ...LOOK.fantasy, snow: "#fafcff", seat: LOOK.chair.seat,
+  ...LOOK.colors, ...LOOK.skierLook, ...LOOK.sports, ...LOOK.fantasy, ...LOOK.lifts, snow: "#fafcff", seat: LOOK.chair.seat,
   pine: LOOK.toon.pine, pineShade: LOOK.toon.pineShade, trunk: LOOK.toon.trunk,
   // The houses' other roofs, as the flat houses have them (toonFigures.ts).
   roofOrange: "#e0803f", roofBrown: "#995c47",
@@ -205,49 +205,237 @@ function drawChair({ box, ball, pipe, rod }: Shapes) {
 }
 
 /**
- * You, sitting on the right of the chair, drawn with `at(offset)`: shapes moved by `offset` and
- * brought down to the rider's scale. The body is the skier's (parts.ts).
+ * You, sitting on the right of the seat, drawn with `at(offset)`: shapes moved by `offset` and
+ * brought down to the rider's scale. The body is the skier's (parts.ts), in `dress`. On a chair the
+ * skis are on and the hands on the bar; in a cabin the skis are in the rack and the hands on the knees.
  */
-function drawRider(at: (offset: Vec) => Shapes) {
+function drawRider(at: (offset: Vec) => Shapes, seat: "chair" | "cabin", dress: Dress) {
+  const c = DRESS[dress];
   const x = SEAT_X;
   const hip = SEAT_Y + 1.6;
   const { box, ball, pipe, rod } = at([0, 0, 0]);
   for (const side of [-1, 1]) {
     const leg = x + side * 1.6;
-    pipe([[leg, hip, -1.4], [leg, hip + 0.2, 3.4], [leg, hip - 6, 4.1]], 1.35, "leg");
-    box([leg - 1.3, hip - 8.4, 2.6], [leg + 1.3, hip - 6.2, 6.8], "gear", 0.9);
-    box([leg - 0.65, hip - 9, -4], [leg + 0.65, hip - 8.4, 12], "ski", 0.25);
-    rod([leg, hip - 8.7, 12], [leg, hip - 7.7, 14], 0.55, "ski", 0.3, 6);
-    // A hand on the bar.
-    const arm = x + side * 3.2;
-    const shoulder = hip + 5;
-    pipe([[x + side * 2.7, shoulder, -1.6], [arm, shoulder - 2.6, 0.8], [arm, hip + 3.4, 4.3]], 1, "torso");
-    ball([arm, hip + 3.3, 4.6], 1.15, "gear");
+    pipe([[leg, hip, -1.4], [leg, hip + 0.2, 3.4], [leg, hip - 6, 4.1]], 1.35, c.leg);
+    box([leg - 1.3, hip - 8.4, 2.6], [leg + 1.3, hip - 6.2, 6.8], c.boot, 0.9);
+    const shoulder: Vec = [x + side * 2.7, hip + 5, -1.6];
+    if (seat === "chair") {
+      box([leg - 0.65, hip - 9, -4], [leg + 0.65, hip - 8.4, 12], c.ski, 0.25);
+      rod([leg, hip - 8.7, 12], [leg, hip - 7.7, 14], 0.55, c.ski, 0.3, 6);
+      // A hand on the bar.
+      const arm = x + side * 3.2;
+      pipe([shoulder, [arm, shoulder[1] - 2.6, 0.8], [arm, hip + 3.4, 4.3]], 1, "torso");
+      ball([arm, hip + 3.3, 4.6], 1.15, c.glove);
+    } else {
+      // A hand on each knee.
+      const hand: Vec = [x + side * 1.8, hip + 1.7, 2.8];
+      pipe([shoulder, [x + side * 3.4, hip + 2.4, 0], hand], 1, "torso");
+      ball(hand, 1.15, c.glove);
+    }
   }
-  hips(at([x, hip, -1.6]));
+  hips(at([x, hip, -1.6]), c.leg);
   torso(at([x, hip, -1.6]));
-  head("helmet")(at([x, hip + TORSO, -1.6]));
+  head(dress === "fantasy" ? "hood" : "helmet")(at([x, hip + TORSO, -1.6]));
+}
+
+/*
+ * The T-bar: a spring box on the grip, a strap that it pays out, and a stem down to a crossbar, which
+ * two skiers lean on from either side, standing on the snow. Pulled out it reaches the ground,
+ * `cableHeight` below the cable; going back up empty it is wound in, high off the ground.
+ */
+const TBAR = { z: -0.6, half: 6.2, stem: 8.4, drumY: -4.4 };
+const TBAR_X = 3.6; // the middle of the skier on the right of the bar
+const TBAR_OUT = { ridden: 4.6, empty: 0.6 }; // how much strap is paid out
+/** Vertices below this move down with an instance's stretch: the strap pays out to where the snow is. */
+export const TBAR_STRETCH_BELOW = TBAR.drumY - 3.6;
+export type TBarColors = Record<"grip" | "drum" | "hub" | "strap" | "stem" | "sleeve" | "bar" | "pad", Color>;
+
+/** A T-bar with `out` of its strap paid out, in the colors `c`. */
+export function drawTBar({ ball, box, lathe, rod }: Shapes, out: number, c: TBarColors) {
+  const { z, half, stem, drumY: y } = TBAR;
+  box([-1.1, -1.4, -2.2], [1.1, 1.4, 2.2], c.grip, 0.6);
+  // The spring box: a spool on an axle across the cable, the strap wound on it, held in two cheeks.
+  rod([0, -1, 0], [0, -2.6, 0], 0.5, c.hub);
+  box([-2.3, -3, -0.7], [2.3, -2.2, 0.7], c.hub, 0.3);
+  for (const side of [-1, 1]) {
+    box([side * 1.85 - 0.25, y - 0.7, -0.7], [side * 1.85 + 0.25, -2.4, 0.7], c.hub, 0.15);
+    ball([side * 2.15, y, 0], 0.55, c.hub);
+  }
+  lathe([-1.6, y, 0], [1, 0, 0], [[0, 0], [2.1, 0], [2.1, 0.5], [1.5, 0.5], [1.5, 2.7], [2.1, 2.7], [2.1, 3.2], [0, 3.2]], c.drum, 14);
+  lathe([-1.1, y, 0], [1, 0, 0], [[0, 0], [1.85, 0], [1.85, 2.2], [0, 2.2]], c.strap, 14);
+  // The strap off the bottom of the spool, a shackle, then the stem with a grip on it.
+  const end = y - 2.2 - out, bar = end - stem;
+  rod([0, y - 1.85, 0], [0, end, z], 0.24, c.strap, 0.24, 6);
+  ball([0, end, z], 0.65, c.hub);
+  rod([0, end, z], [0, bar, z], 0.5, c.stem, 0.5, 8);
+  rod([0, end - 2.2, z], [0, end - 5.6, z], 0.68, c.sleeve, 0.68, 8);
+  // The crossbar, padded where the skiers lean on it.
+  rod([-half, bar, z], [half, bar, z], 0.55, c.bar, 0.55, 10);
+  ball([0, bar, z], 0.85, c.bar);
+  for (const side of [-1, 1]) {
+    rod([side * 1.3, bar, z], [side * (half - 0.4), bar, z], 0.9, c.pad, 0.9, 10);
+    ball([side * half, bar, z], 0.75, c.pad);
+  }
+}
+
+/**
+ * You, standing on the snow on the right of the T-bar, the bar behind your seat, the inner hand on
+ * the stem and the outer holding both poles off the snow behind. Drawn like the sitting rider.
+ */
+function drawStandingRider(at: (offset: Vec) => Shapes, dress: Dress) {
+  const c = DRESS[dress];
+  const x = TBAR_X, g = -cableHeight, z = 3, hip = g + 12;
+  const { box, ball, pipe, rod } = at([0, 0, 0]);
+  for (const side of [-1, 1]) {
+    const leg = x + side * 1.7;
+    pipe([[leg, hip, z - 0.3], [leg, g + 6.9, z + 1.5], [leg, g + 1.6, z + 0.3]], 1.4, c.leg);
+    box([leg - 1.3, g + 0.6, z - 2], [leg + 1.3, g + 3, z + 2.3], c.boot, 0.9);
+    box([leg - 0.65, g, z - 8.5], [leg + 0.65, g + 0.6, z + 9.5], c.ski, 0.25);
+    rod([leg, g + 0.3, z + 9.4], [leg, g + 1.7, z + 11.2], 0.55, c.ski, 0.3, 6);
+  }
+  hips(at([x, hip, z]), c.leg);
+  torso(at([x, hip, z]));
+  head(dress === "fantasy" ? "hood" : "helmet")(at([x, hip + TORSO, z]));
+  // Where the stem is (x 0, TBAR.z) before the rider is brought down to scale about [x, g, 0].
+  const onStem: Vec = [x - x / RIDER_SCALE, hip + 3.5, TBAR.z / RIDER_SCALE];
+  pipe([[x - 2.7, hip + 5, z], [x - 3.6, hip + 2.8, z - 1.4], onStem], 1, "torso");
+  ball(onStem, 1.15, c.glove);
+  const hand: Vec = [x + 3.8, hip - 0.8, z + 1.4];
+  pipe([[x + 2.7, hip + 5, z], [x + 3.7, hip + 1.8, z - 0.2], hand], 1, "torso");
+  ball(hand, 1.15, c.glove);
+  const back = unit([0.15, -0.6, -0.78]);
+  for (const dx of [-0.35, 0.35]) {
+    const grip = add(hand, [dx, 1.2, 0]);
+    const tip = add(grip, times(back, LOOK.skierMesh.poleLength));
+    rod(grip, tip, 0.42, c.pole);
+    rod(add(tip, times(back, -1.6)), add(tip, times(back, -1.3)), 1, c.basket, 1, 8);
+  }
 }
 
 export const chair = build(drawChair);
 
 /**
  * One mesh with a carrier and you on it, so the rider's outline doesn't cross the seat. A carrier
- * has its grip on the cable at the origin and a seat whose top is SEAT_Y, with room at SEAT_X.
+ * has its grip on the cable at the origin and a seat whose top is SEAT_Y, with room at SEAT_X; a
+ * T-bar (`standing`) has its bar where TBAR puts it, with the snow `cableHeight` below the cable.
  */
-export function buildRidden(drawCarrier: (s: Shapes, emit: Emit) => void): Mesh {
+export function buildRidden(drawCarrier: (s: Shapes, emit: Emit) => void, pose: "chair" | "cabin" | "standing" = "chair",
+                            dress: Dress = "modern", stretchBelow = -Infinity): Mesh {
   return build((s, emit) => {
     drawCarrier(s, emit);
     // The rider is drawn at chair scale, and brought down to the size of the skier on the slope.
-    const pivot: Vec = [SEAT_X, SEAT_Y, -1.5];
+    const pivot: Vec = pose === "standing" ? [TBAR_X, -cableHeight, 0] : [SEAT_X, SEAT_Y, -1.5];
     const small = (p: Vec) => add(pivot, times(sub(p, pivot), RIDER_SCALE));
-    drawRider(offset => shapes((corners, color, thickness) =>
-      emit(corners.map(([p, n]) => [small(add(p, offset)), n]), color, thickness * RIDER_SCALE)));
-  });
+    const at = (offset: Vec) => shapes((corners, color, thickness) =>
+      emit(corners.map(([p, n]) => [small(add(p, offset)), n]), color, thickness * RIDER_SCALE));
+    if (pose === "standing") drawStandingRider(at, dress); else drawRider(at, pose, dress);
+  }, stretchBelow);
 }
-export { SEAT_X, SEAT_Y };
+export { SEAT_X, SEAT_Y, TBAR_OUT };
 
 export const riddenChair = buildRidden(drawChair);
+
+/*
+ * The gondola: a cabin for the ride up sitting down, skis in the rack outside. Its grip is on the
+ * cable at the origin, like the chair's, and its bench top at SEAT_Y. Low walls with open windows
+ * at the sides, so you show inside, and glass at the front and back.
+ */
+const CABIN = { half: 5.8, depth: 6, floor: -21.4, sill: -15.6, roof: -6.6 };
+export { CABIN };
+
+function drawGondola({ ball, box, rod }: Shapes, skis: boolean) {
+  const { half: w, depth: d, floor, sill, roof } = CABIN;
+  box([-1.1, -1.4, -2.6], [1.1, 1.5, 2.6], "wheel", 0.6);
+  // The hanger: a bar down from the grip onto a yoke along the roof.
+  rod([0, -1, 0], [0, roof + 2, 0], 0.75, "steel");
+  ball([0, roof + 2, 0], 0.9, "steel");
+  box([-1.4, roof + 1.1, -3.6], [1.4, roof + 1.9, 3.6], "steel", 0.35);
+  // The roof, round-edged, and the body under the windows, with a cream band and a dark skirt.
+  box([-w - 0.3, roof - 0.5, -d - 0.3], [w + 0.3, roof + 1.2, d + 0.3], "cabin", 1.2);
+  box([-w, floor - 1.6, -d], [w, sill, d], "cabin", 1.4);
+  box([-w - 0.15, sill - 2.4, -d - 0.15], [w + 0.15, sill - 1.4, d + 0.15], "wall", 0.4);
+  box([-w + 0.8, floor - 2.4, -d + 0.8], [w - 0.8, floor - 1.2, d - 0.8], "wheel", 0.5);
+  // Pillars at the corners and down the middle of the front and back, with glass either side.
+  for (const x of [-w + 0.6, w - 0.6]) for (const z of [-d + 0.6, d - 0.6]) box([x - 0.6, sill - 0.5, z - 0.6], [x + 0.6, roof, z + 0.6], "cabin", 0.4);
+  for (const z of [-d + 0.4, d - 0.4]) {
+    box([-0.5, sill - 0.5, z - 0.4], [0.5, roof, z + 0.4], "cabin", 0.3);
+    box([-w + 1.2, sill, z - 0.15], [w - 1.2, roof - 0.2, z + 0.15], "glass", 0.1);
+    for (const side of [-1, 1]) box([side * 2.2 - 0.25, sill + 3.4, z - 0.3], [side * 2.2 + 0.25, roof - 1.2, z + 0.3], "snow", 0.15); // a gleam
+  }
+  // The doors on the right, sliding apart, and a handle.
+  for (const z of [-2.6, 0, 2.6]) box([w - 0.1, floor - 1, z - 0.12], [w + 0.2, sill - 2.6, z + 0.12], "wheel", 0.08);
+  ball([w + 0.2, floor + 3.2, -0.8], 0.35, "wheel");
+  // Two benches, facing each other.
+  for (const side of [-1, 1]) {
+    const [z0, z1] = side < 0 ? [-d + 0.6, -1.2] : [3.4, d - 0.6];
+    box([-w + 0.6, SEAT_Y - 1.6, z0], [w - 0.6, SEAT_Y, z1], "seat", 0.6);
+    box([-w + 0.6, SEAT_Y, side * (d - 0.6)], [w - 0.6, SEAT_Y + 5, side * (d - 1.6)], "seat", 0.6);
+  }
+  // The ski rack on the back, and your skis in it, standing on their tails.
+  for (const y of [floor + 0.6, sill - 3.2]) box([-3.8, y, -d - 1.2], [3.8, y + 0.6, -d - 0.4], "steel", 0.2);
+  if (skis) {
+    for (const x of [1.2, 2.5]) {
+      box([x - 0.42, floor - 0.6, -d - 1.6], [x + 0.42, floor + 10.4, -d - 1.2], "ski", 0.15);
+      rod([x, floor + 10.2, -d - 1.4], [x, floor + 11.4, -d - 2.2], 0.36, "ski", 0.2, 6);
+    }
+  }
+}
+
+export const gondola = build(s => drawGondola(s, false));
+/** A cabin with you sitting in it, as the ridden chair. */
+export const riddenGondola = buildRidden(s => drawGondola(s, true), "cabin");
+
+const STEEL_TBAR: TBarColors = { grip: "wheel", drum: "tbar", hub: "steel", strap: "wheel", stem: "tbar", sleeve: "gear", bar: "tbar", pad: "gear" };
+/** An empty T-bar, wound in. */
+export const tBar = build(s => drawTBar(s, TBAR_OUT.empty, STEEL_TBAR));
+/** A T-bar pulled out to the snow, with you leaning on it. An instance's stretch pays out more strap. */
+export const riddenTBar = buildRidden(s => drawTBar(s, TBAR_OUT.ridden, STEEL_TBAR), "standing", "modern", TBAR_STRETCH_BELOW);
+
+/**
+ * A gondola's pylon, like the chair's but heavier: a thick column, and a long train of six wheels
+ * under each cable, held from inside so the hangers pass, with a beacon on top.
+ */
+export const gondolaPylon = build(({ box, ball, lathe, rod, wheel }) => {
+  const foot = -cableHeight;
+  lathe([0, foot - 1, 0], [0, 1, 0], [[0, 0], [6.4, 0], [6.4, 2.4], [4.4, 3.4], [0, 3.4]], "concrete", 16);
+  rod([0, foot, 0], [0, -6.4, 0], 3.2, "tower", 2.3, 16);
+  lathe([0, -8.4, 0], [0, 1, 0], [[0, 0], [3, 0], [3, 1.2], [0, 1.2]], "crossarm", 16);
+  box([-cableGap + 1.6, -6.8, -2.4], [cableGap - 1.6, -3.6, 2.4], "crossarm", 1);
+  rod([0, -3.8, 0], [0, 3.4, 0], 0.35, "steel", 0.35, 6);
+  ball([0, 3.8, 0], 0.9, "crossarm");
+  for (const side of [-1, 1]) {
+    const x = side * cableGap;
+    rod([side * 1.8, -15, 0], [side * (cableGap - 2.4), -6.4, 0], 0.8, "tower", 0.7, 10);
+    box([side * (cableGap - 2.2), -5.6, -1.4], [x - side * 0.8, -2.2, 1.4], "crossarm", 0.5);
+    box([x - 1.2, -3, -9.8], [x - 0.8, -0.9, 9.8], "steel", 0.15);
+    box([x + 0.8, -3, -9.8], [x + 1.2, -0.9, 9.8], "steel", 0.15);
+    for (let k = 0; k < 6; k++) {
+      const z = -8 + k * 3.2;
+      wheel([x, -1.45, z], [1, 0, 0], 1.45, 0.6, "wheel");
+      ball([x, -1.45, z], 0.45, "steel");
+    }
+  }
+}, -cableHeight + 3.5);
+
+/** A T-bar's pylon: a slim pole under a crossarm, braced, with two wheels under each cable. */
+export const tBarPylon = build(({ box, ball, lathe, rod, wheel }) => {
+  const foot = -cableHeight;
+  lathe([0, foot - 1, 0], [0, 1, 0], [[0, 0], [3.6, 0], [3.6, 2], [2.4, 3], [0, 3]], "concrete", 12);
+  rod([0, foot, 0], [0, -2.8, 0], 1.25, "tower", 0.95, 12);
+  ball([0, -2.8, 0], 1.05, "tower");
+  box([-cableGap + 1.6, -4.6, -1.1], [cableGap - 1.6, -2.8, 1.1], "tbar", 0.6);
+  for (const side of [-1, 1]) {
+    const x = side * cableGap;
+    rod([side * 0.9, -11.5, 0], [side * (cableGap - 3), -4.4, 0], 0.45, "tower", 0.45, 8);
+    box([side * (cableGap - 1.8), -4.2, -0.9], [x - side * 0.75, -2.2, 0.9], "tbar", 0.3);
+    box([x - 1.1, -2.8, -3.8], [x - 0.75, -0.9, 3.8], "steel", 0.15);
+    box([x + 0.75, -2.8, -3.8], [x + 1.1, -0.9, 3.8], "steel", 0.15);
+    for (const z of [-1.8, 1.8]) {
+      wheel([x, -1.5, z], [1, 0, 0], 1.5, 0.55, "wheel");
+      ball([x, -1.5, z], 0.45, "steel");
+    }
+  }
+}, -cableHeight + 3.5);
 
 /**
  * A pylon with the middle of its crossarm under the cables at the origin, `cableHeight` above the

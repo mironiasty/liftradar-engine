@@ -1,11 +1,14 @@
-// The fantasy world's models: a rope lift with cages for the ski days, and an old countryside of thatched cottages, a watchtower, a castle keep,
+// The fantasy world's models: a rope lift for the ski days (swing benches, cabins or T-bars), and an old countryside of thatched cottages, a watchtower, a castle keep,
 // a windmill, a well and a roadside shrine, with oaks, birches, firs, a dead tree and standing
 // stones. Built from the same solid shapes as the lift (liftModel.ts) and drawn the same way
 // (meshes.ts), in model units: a pixel of the wide view, with the pines PROP_SIZE (12) tall. Each
 // stands on the origin, its front toward +z, and goes a little into the ground, for slopes.
 
 import { LOOK } from "./look.ts";
-import { SEAT_Y, build, buildRidden, cableLoop, drawDeck, shapes, type Color, type Corner, type Emit, type Mesh, type Shapes, type Vec } from "./liftModel.ts";
+import {
+  CABIN, SEAT_Y, TBAR_OUT, TBAR_STRETCH_BELOW, build, buildRidden, cableLoop, drawDeck, drawTBar, shapes,
+  type Color, type Corner, type Emit, type Mesh, type Shapes, type TBarColors, type Vec,
+} from "./liftModel.ts";
 
 const SINK = 2.5;
 
@@ -247,8 +250,8 @@ export const standingStones = build((_, emit) => {
 /*
  * The rope lift: the steel lift's parts (liftModel.ts) remade in timber and rope, to the same
  * measurements, so it runs the same way: hemp rope over wooden pulleys on A-frame towers, wooden
- * cages hanging from it, and terminals with a wooden bullwheel under a thatched roof. Everything
- * that holds a wheel up stands behind it, out of the way of the cages swinging round.
+ * carriers hanging from it (below), and terminals with a wooden bullwheel under a thatched roof. Everything
+ * that holds a wheel up stands behind it, out of the way of the carriers swinging round.
  */
 const { cableHeight, cableGap, middleGap } = LOOK.lift3d;
 
@@ -297,26 +300,6 @@ export const ropeTower = build(({ ball, box, lathe, rod, wheel }) => {
   box([-0.6, -9.2, -0.6], [0.6, -7.6, 0.6], "lamp", 0.2);
   box([-0.8, -7.8, -0.8], [0.8, -7.4, 0.8], "stoneDark", 0.15);
 }, -cableHeight + 3.5);
-
-/** A cage, its grip on the rope at the origin: a round wooden cage under a little thatched roof, with a bench. */
-function drawCage({ box, lathe, rod }: Shapes) {
-  const R = 6.2, floor = -24.6, top = -7.8; // tall enough for the rider's helmet
-  box([-1.1, -1.4, -2.2], [1.1, 1.4, 2.2], "timber", 0.5);
-  rod([0, -1, 0], [0, top + 2.6, 0], 0.5, "rope", 0.5, 6);
-  lathe([0, top + 0.4, 0], [0, 1, 0], [[0, 0], [R + 1, 0], [0, 2.8]], "thatch", 10);
-  lathe([0, top - 0.4, 0], [0, 1, 0], [[R - 0.7, 0], [R + 0.2, 0], [R + 0.2, 0.8], [R - 0.7, 0.8], [R - 0.7, 0]], "timber", 10);
-  lathe([0, floor - 0.8, 0], [0, 1, 0], [[0, 0], [R + 0.3, 0], [R + 0.3, 0.8], [0, 0.8]], "timber", 10);
-  lathe([0, floor + 4.6, 0], [0, 1, 0], [[R - 0.5, 0], [R + 0.1, 0], [R + 0.1, 0.5], [R - 0.5, 0.5], [R - 0.5, 0]], "stoneDark", 10);
-  for (let k = 0; k < 10; k++) {
-    const a = ((k + 0.5) * 2 * Math.PI) / 10;
-    rod([R * Math.cos(a) - 0.1, floor, R * Math.sin(a)], [R * Math.cos(a) - 0.1, top, R * Math.sin(a)], 0.28, "deadWood", 0.28, 5);
-  }
-  box([-5, SEAT_Y - 1.6, -2.4], [5, SEAT_Y, 1.8], "timber", 0.4); // the bench across it
-}
-
-export const cage = build(drawCage);
-/** A cage with you sitting in it, as the steel lift's ridden chair. */
-export const riddenCage = buildRidden(drawCage);
 
 /** A terminal: the wheel under a thatched hood on a timber post, the winch hut and its treadwheel behind. */
 export const ropeStation = build((s, emit) => {
@@ -374,3 +357,152 @@ export const ropeMiddleStation = build((s, emit) => {
 
 /** The rope through the points, round in a closed loop. */
 export const ropeLoop = (points: Vec[]): Mesh => cableLoop(points, "rope", 0.55);
+
+/*
+ * The rope lift's other carriers, each the counterpart of a steel one (liftModel.ts), to its
+ * measurements: a swing bench for the chair, a little timber-framed cabin for the gondola, a wooden
+ * T-bar on a spool of rope. Their riders are the fantasy skier, hooded, on wooden skis.
+ */
+
+/** A swing bench, its grip on the rope at the origin: hung on four ropes from a yoke, a blanket on the seat. */
+function drawRopeChair({ ball, box, rod }: Shapes) {
+  const seat = SEAT_Y;
+  box([-1.1, -1.4, -2.2], [1.1, 1.4, 2.2], "timber", 0.5);
+  rod([0, -1, 0], [0, -3.4, 0], 0.4, "stoneDark", 0.4, 6); // an iron hook down to the yoke
+  box([-6.8, -4.6, -0.8], [6.8, -3.2, 0.8], "timber", 0.4);
+  ball([0, -3.9, 0], 1.1, "rope", Math.PI, 8);
+  for (const side of [-1, 1]) {
+    const x = side * 6.3;
+    for (const z of [-3, 3]) rod([x, -3.9, 0], [x, seat - 0.8, z], 0.32, "rope", 0.32, 6);
+    ball([x, -3.9, 0], 0.75, "rope", Math.PI, 8);
+    // The backrest's posts, leaning back.
+    rod([side * 5.9, seat - 0.8, -3.2], [side * 5.9, seat + 6, -4.3], 0.42, "timber", 0.42, 6);
+  }
+  box([-6.6, seat - 1.7, -3.4], [6.6, seat - 0.4, 3.6], "timber", 0.4);
+  box([-5.6, seat - 0.6, -3.1], [5.6, seat, 3.3], "banner", 0.5);
+  box([-6.2, seat + 1.4, -4.2], [6.2, seat + 2.8, -3.3], "timber", 0.4, 0.12);
+  box([-6.2, seat + 3.8, -4.5], [6.2, seat + 5.2, -3.6], "timber", 0.4, 0.12);
+  // The bar across the front, lashed to the front ropes where they pass, with a plank for the skis under it.
+  const barY = -13.8, barZ = (3 * (-3.9 - barY)) / (-3.9 - seat + 0.8);
+  rod([-6.3, barY, barZ], [6.3, barY, barZ], 0.45, "deadWood", 0.45, 8);
+  for (const side of [-1, 1]) {
+    ball([side * 6.3, barY, barZ], 0.65, "rope", Math.PI, 8);
+    rod([side * 5.2, barY, barZ], [side * 5.2, -22, 3.2], 0.2, "rope", 0.2, 5);
+  }
+  box([-5.6, -22.6, 2.2], [5.6, -21.9, 4.2], "timber", 0.25);
+}
+
+export const ropeChair = build(drawRopeChair);
+export const riddenRopeChair = buildRidden(drawRopeChair, "chair", "fantasy");
+
+/**
+ * A cabin, its grip on the rope at the origin, built like the cottages: plaster walls to the sill in
+ * a timber frame, open windows above, a slate roof with its ridge along the rope, a lantern at the
+ * front, wooden skis in the rack at the back.
+ */
+function drawRopeCabin(s: Shapes, emit: Emit, skis: boolean) {
+  const { ball, box, prism, rod } = s;
+  const { half: w, depth: d, floor, sill } = CABIN;
+  const eave = -6.4, ridge = -3.2;
+  box([-1.1, -1.4, -2.2], [1.1, 1.4, 2.2], "timber", 0.5);
+  rod([0, -1, 0], [0, ridge, 0], 0.5, "stoneDark", 0.5, 6);
+  ball([0, -1.6, 0], 0.8, "stoneDark", Math.PI, 8);
+  // The walls, the frame round them, and a plank ceiling.
+  box([-w, floor - 1.4, -d], [w, sill, d], "plaster", 0.3);
+  box([-w - 0.3, floor - 1.9, -d - 0.3], [w + 0.3, floor - 0.8, d + 0.3], "timber", 0.25);
+  box([-w - 0.3, sill - 0.3, -d - 0.3], [w + 0.3, sill + 0.5, d + 0.3], "timber", 0.25);
+  box([-w - 0.3, eave - 0.6, -d - 0.3], [w + 0.3, eave + 0.2, d + 0.3], "timber", 0.25);
+  for (const x of [-w, w]) for (const z of [-d, d]) box([x - 0.55, floor - 1.4, z - 0.55], [x + 0.55, eave, z + 0.55], "timber", 0.2);
+  for (const z of [-d, d]) {
+    box([-0.4, sill, z - 0.4], [0.4, eave, z + 0.4], "timber", 0.15);
+    for (const side of [-1, 1]) rod([side * w, floor - 0.6, z + Math.sign(z) * 0.1], [side * (w - 3), sill, z + Math.sign(z) * 0.1], 0.3, "timber", 0.3, 6);
+    // The gable, in plaster under the slates, with its king post.
+    const [z0, z1] = z > 0 ? [d - 0.3, d + 0.1] : [-d - 0.1, -d + 0.3];
+    prism([[-w, eave], [w, eave], [0, ridge - 0.5]], z0, z1, "plaster");
+    rod([0, eave, z + Math.sign(z) * 0.2], [0, ridge - 0.6, z + Math.sign(z) * 0.2], 0.3, "timber", 0.3, 6);
+  }
+  slabRoof(placed(emit, Math.PI / 2), d + 1.1, w + 1.3, eave, ridge, "slate", 1.2);
+  placed(emit, Math.PI / 2).box([-d - 1.1, ridge + 0.2, -0.8], [d + 1.1, ridge + 1.3, 0.8], "stoneDark", 0.4);
+  // The door on the right, hung on iron, and a ring to pull it.
+  box([w - 0.1, floor - 0.8, -2.2], [w + 0.35, sill - 0.4, 2.2], "timber", 0.2);
+  for (const y of [floor + 0.4, sill - 1.8]) box([w + 0.2, y, -2], [w + 0.5, y + 0.5, 0.6], "stoneDark", 0.1);
+  ball([w + 0.5, floor + 3, 1.4], 0.35, "stoneDark", Math.PI, 6);
+  // A lantern on a bracket from the front gable.
+  rod([0, eave + 0.8, d + 0.2], [0, eave + 0.8, d + 1.8], 0.18, "stoneDark", 0.18, 4);
+  rod([0, eave + 0.8, d + 1.8], [0, eave - 0.6, d + 1.8], 0.08, "stoneDark", 0.08, 4);
+  box([-0.55, eave - 2.2, d + 1.25], [0.55, eave - 0.7, d + 2.35], "lamp", 0.2);
+  box([-0.75, eave - 0.9, d + 1.05], [0.75, eave - 0.5, d + 2.55], "stoneDark", 0.15);
+  // Two benches facing each other, a blanket on yours.
+  for (const side of [-1, 1]) {
+    const [z0, z1] = side < 0 ? [-d + 0.6, -1.2] : [3.4, d - 0.6];
+    box([-w + 0.6, SEAT_Y - 1.6, z0], [w - 0.6, SEAT_Y - 0.5, z1], "timber", 0.3);
+    box([-w + 0.6, SEAT_Y - 0.5, side * (d - 0.6)], [w - 0.6, SEAT_Y + 4.5, side * (d - 1.4)], "timber", 0.3);
+  }
+  box([0.4, SEAT_Y - 0.6, -d + 0.8], [w - 0.8, SEAT_Y, -1.3], "banner", 0.4);
+  // The rack at the back: two pegs on a rail, and your wooden skis.
+  box([-3.8, sill - 3.4, -d - 1.1], [3.8, sill - 2.8, -d - 0.3], "timber", 0.2);
+  for (const x of [-2.6, 3.4]) rod([x, floor, -d - 0.3], [x, floor, -d - 1.6], 0.35, "timber", 0.35, 5);
+  if (skis) {
+    for (const x of [1.2, 2.5]) {
+      box([x - 0.42, floor - 0.4, -d - 1.6], [x + 0.42, floor + 10.4, -d - 1.2], "woodSki", 0.15);
+      rod([x, floor + 10.2, -d - 1.4], [x, floor + 11.4, -d - 2.2], 0.36, "woodSki", 0.2, 6);
+    }
+  }
+}
+
+export const ropeCabin = build((s, emit) => drawRopeCabin(s, emit, false));
+export const riddenRopeCabin = buildRidden((s, emit) => drawRopeCabin(s, emit, true), "cabin", "fantasy");
+
+/** The T-bar in wood: a spool of rope in iron cheeks, a staff for the stem, a pole wrapped in leather. */
+const WOODEN_TBAR: TBarColors = { grip: "timber", drum: "deadWood", hub: "stoneDark", strap: "rope", stem: "staff", sleeve: "rope", bar: "timber", pad: "glove" };
+export const ropeTBar = build(s => drawTBar(s, TBAR_OUT.empty, WOODEN_TBAR));
+export const riddenRopeTBar = buildRidden(s => drawTBar(s, TBAR_OUT.ridden, WOODEN_TBAR), "standing", "fantasy", TBAR_STRETCH_BELOW);
+
+/**
+ * The gondola's tower, the steel one's counterpart: a tapering stone pier, banded, mossy on top, with
+ * a timber beam across it and two pulleys under each rope, and a lantern on its front.
+ */
+export const stonePier = build(({ ball, box, lathe, rod, wheel }) => {
+  const foot = -cableHeight, top = -6.6;
+  lathe([0, foot - 1, 0], [0, 1, 0], [[0, 0], [5.6, 0], [5.6, 2.6], [4.2, 3.4], [0, 3.4]], "stoneDark", 8);
+  lathe([0, foot, 0], [0, 1, 0], [[0, 0], [3.8, 0], [2.7, top - foot], [0, top - foot]], "stone", 8);
+  for (const y of [-19, -12]) {
+    const r = 3.8 + ((2.7 - 3.8) * (y - foot)) / (top - foot) + 0.25;
+    lathe([0, y, 0], [0, 1, 0], [[0, 0], [r, 0], [r, 0.9], [0, 0.9]], "stoneDark", 8);
+  }
+  lathe([0, top - 0.4, 0], [0, 1, 0], [[0, 0], [3.2, 0], [3, 1.2], [0, 1.4]], "moss", 8);
+  box([-cableGap + 1.6, -5.6, -1.4], [cableGap - 1.6, -3.4, 1.4], "timber", 0.4);
+  for (const side of [-1, 1]) {
+    const x = side * cableGap;
+    rod([side * 2.4, -13, 0], [side * (cableGap - 2.6), -5.4, 0], 0.55, "timber", 0.5, 6);
+    box([side * (cableGap - 1.8), -4.8, -1.2], [x - side * 0.8, -2.4, 1.2], "timber", 0.3);
+    box([x - 1.1, -3.6, -4.2], [x - 0.7, -0.8, 4.2], "timber", 0.15);
+    box([x + 0.7, -3.6, -4.2], [x + 1.1, -0.8, 4.2], "timber", 0.15);
+    for (const z of [-2, 2]) {
+      wheel([x, -1.7, z], [1, 0, 0], 1.7, 0.5, "deadWood");
+      ball([x, -1.7, z], 0.45, "stoneDark");
+    }
+  }
+  rod([0, -10, 2.6], [0, -10, 4.4], 0.16, "stoneDark", 0.16, 4);
+  box([-0.6, -12.2, 3.8], [0.6, -10.6, 5], "lamp", 0.2);
+  box([-0.8, -10.8, 3.6], [0.8, -10.3, 5.2], "stoneDark", 0.15);
+}, -cableHeight + 3.5);
+
+/** The T-bar's tower: one timber post on a stone footing, a braced beam, a pulley under each rope, a little roof on top. */
+export const ropePost = build(({ ball, box, lathe, rod, wheel }) => {
+  const foot = -cableHeight;
+  lathe([0, foot - 1, 0], [0, 1, 0], [[0, 0], [3, 0], [3, 2.4], [2.2, 3.2], [0, 3.2]], "stone", 8);
+  rod([0, foot, 0], [0, -2.4, 0], 1.2, "timber", 0.95, 8);
+  lathe([0, -2.6, 0], [0, 1, 0], [[0, 0], [1.9, 0], [0, 2.6]], "slate", 6);
+  box([-cableGap + 1.6, -4.4, -1], [cableGap - 1.6, -2.6, 1], "timber", 0.4);
+  ball([0, -3.5, 0], 1.5, "rope", Math.PI, 8);
+  for (const side of [-1, 1]) {
+    const x = side * cableGap;
+    rod([side * 0.8, -11, 0], [side * (cableGap - 3), -4.4, 0], 0.45, "timber", 0.4, 6);
+    box([side * (cableGap - 1.8), -4, -0.9], [x - side * 0.7, -2.2, 0.9], "timber", 0.3);
+    box([x - 1.05, -3.6, -1], [x - 0.65, -0.8, 1], "timber", 0.15);
+    box([x + 0.65, -3.6, -1], [x + 1.05, -0.8, 1], "timber", 0.15);
+    wheel([x, -1.8, 0], [1, 0, 0], 1.8, 0.55, "deadWood");
+    ball([x, -1.8, 0], 0.5, "stoneDark");
+  }
+}, -cableHeight + 3.5);
