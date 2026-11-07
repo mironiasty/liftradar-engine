@@ -28,6 +28,41 @@ export interface DayMeta {
   samples: number;
   /** One activity per recording: its first sample, how many, and its local time of day in seconds. */
   activities: { offset: number; count: number; start_tod: number }[];
+  /** The lifts recognised on the map (src/ski.ts). Rides without one are chairlifts along the route. */
+  lifts?: RecognisedLift[];
+  /** The resort's downhill pistes around the route (src/ski.ts), painted on the snow. */
+  pistes?: Piste[];
+}
+
+/** A piste's colour on the signs: its difficulty in its country's convention (orange: freeride). */
+export type PisteColour = 'green' | 'blue' | 'red' | 'black' | 'orange';
+
+/**
+ * A downhill piste, in the samples' units (local mercator metres from `origin`): a line along it, or
+ * the area it covers, as outer rings.
+ */
+export interface Piste {
+  colour: PisteColour;
+  line?: [number, number][];
+  areas?: [number, number][][];
+}
+
+/** The kinds of lift the engine has models for. */
+export type LiftKind = 'chair' | 'gondola' | 'tbar';
+
+/** A ride on a lift found on the map: its samples, the lift's kind, and the lift itself. */
+export interface RecognisedLift {
+  /** The ride's first and last sample. */
+  from: number;
+  to: number;
+  kind: LiftKind;
+  /** The lift's own id: rides with the same one are the same lift, and different ones never are. */
+  id: string;
+  /**
+   * Its line on the map, bottom station first, in the samples' units (local mercator metres from
+   * `origin`). The lift runs along it, between where its rides begin and end.
+   */
+  line: [[number, number], [number, number]];
 }
 
 export interface Day {
@@ -52,6 +87,8 @@ export interface PlayerFrame {
   totalS: number;
   /** How much of the route is behind the rider, 0 to 1. */
   doneFraction: number;
+  /** The day's sample the rider is at. */
+  sample: number;
   playing: boolean;
 }
 

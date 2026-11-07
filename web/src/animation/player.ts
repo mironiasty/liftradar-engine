@@ -4,21 +4,22 @@
 // at a multiple of real time, or fitted into a set length, where the camera is planned ahead.
 
 import * as d from "typegpu/data";
-import type { Player, PlayerFrame, PlayerOptions, PlayerPace, Recorder, ShotTuning, createPlayer as CreatePlayer, createRecorder as CreateRecorder } from "../animation-api";
+import type { Player, PlayerFrame, PlayerOptions, PlayerPace, RecognisedLift, Recorder, ShotTuning, createPlayer as CreatePlayer, createRecorder as CreateRecorder } from "../animation-api";
 import { SPEED_STOPS, STATE_LIFT, autoResize, projection, rgb, type Day, type DayMeta } from "./common.ts";
 import { cyclist, mountainBiker } from "./cyclistMesh.ts";
 import { LOOK } from "./look.ts";
-import { FANTASY_PROPS, ROPE_CHAIR_LIFT, createLiftStage, createSolidPropStage, withLift } from "./meshes.ts";
+import { FANTASY_PROPS, createLiftsStage, createSolidPropStage, withLift, type LiftParts } from "./meshes.ts";
 import { FANTASY_FIGURE } from "./horseMesh.ts";
 import { FOVY, cameraMatrices, createOrbit, projectToScreen } from "./orbit.ts";
 import { withFigures, type Figure } from "./rig.ts";
 import { STATE_HIDDEN, bridgeGaps, splitRuns } from "./runs.ts";
+import { paintPistes } from "./pistes.ts";
 import { runner } from "./runnerMesh.ts";
 import { LIFT_PIECES, createDayScene } from "./scene.ts";
 import { skier } from "./skierMesh.ts";
 import { snowboarder } from "./snowboarderMesh.ts";
 import { createToonStage } from "./sprites.ts";
-import type { Pine, Pylon, Stage, Station, Vec3 } from "./stage.ts";
+import type { LiftType, Pine, Pylon, Stage, Station, Vec3 } from "./stage.ts";
 import { sunLight, sunPosition } from "./sun.ts";
 import { heightAt, loadHeightGrid, loadMapImage, type HeightGrid, type MapLand } from "./terrain.ts";
 
@@ -28,6 +29,7 @@ const RIDE_MARGIN_M = 1500; // land around a ride
 const RIDE_MARGIN = 0.3; // ...and this part of its width on top
 const RIDE_DETAIL_M = 14000; // a scene this wide can use the finest elevation tiles
 const RIDE_MAP_PX = 2048; // the street map's width: one picture of the whole ride, about 64 tiles
+const PISTE_MAP_PX = 2048; // the pistes' picture, over the same square: a few metres a pixel on a ski day
 const RIDE_PARTS_S = 21; // seconds around a moment that say if a mountain ride is climbing there
 const RIDE_CLIMB_MPS = 0.15;
 const FIT_REACH = 0.82; // the wide view fits the day into this much of the free space
@@ -44,7 +46,6 @@ const MIDDLE_M = 200; // a lift ending this close to where another starts, going
 const MIDDLE_COS = Math.cos((30 * Math.PI) / 180); // ...within 30 degrees, shares a middle station with it
 const LIFT_MPS = 5; // a chairlift's usual speed, for a lift whose rides give no speed
 const LEAD_S = 60; // "as skied" starts this long before the first run
-const FRESH_REAL_S = 4; // a groove looks freshly cut for about this long on screen
 const MIN_GRID_N = 320; // terrain points along one side
 const MAX_GRID_N = 640;
 const GRID_M = 20; // metres between terrain points, as long as MAX_GRID_N allows it
@@ -101,7 +102,7 @@ const SHOT_SETTLE_S = 0.8; // gliding into the shot when you switch to it
 const TRAILS: Record<string, { seconds: number; fadePower: number; minAlpha: number }> = {
   short: { seconds: 30, fadePower: 1.8, minAlpha: 0 },
   long: { seconds: 120, fadePower: 1.3, minAlpha: 0 },
-  day: { seconds: Infinity, fadePower: 0.6, minAlpha: 0.55 }, // the day draws itself, and stays
+  day: { seconds: Infinity, fadePower: 0.6, minAlpha: 0.55 }, // a ride draws itself, and stays (a ski day leaves grooves)
 };
 
 
@@ -306,6 +307,8 @@ async function start(canvas: HTMLCanvasElement, day: Day, options: PlayerOptions
   const mapLand = ride ? await loadMapImage(meta, cx, cy, halfM / groundScale, RIDE_MAP_PX, () => {})
     .catch(err => { throw new PlayerError("tiles", err.message); }) : null;
   if (control.destroyed()) return;
+  // A ski day's pistes, painted on the snow; the trees keep off them.
+  const pisteMap = ride ? null : paintPistes(meta, cx, cy, halfM / groundScale, groundScale, PISTE_MAP_PX);
   const ground = (x: number, y: number) => groundAt(grid, x, y);
   const { cableHeight, cableGap, chairSpacing, middleGap, pylonSpacing } = LOOK.lift3d;
   const liftSizes = { cableHeight: cableHeight * pxM, cableGap: cableGap * pxM, pylonSpacing: pylonSpacing * pxM,
@@ -315,7 +318,7 @@ async function start(canvas: HTMLCanvasElement, day: Day, options: PlayerOptions
   const jackets = ride === "road" || ride === "mountain" ? [rgb(LOOK.rides[ride].jacket)] : undefined;
   const viewYaw = Math.atan2(downhill[0], downhill[1]);
   const pines = mapLand ? scatterProps(grid, points, mapLand, groundScale, pxM, viewYaw)
-    : scatterPines(grid, points, lifts.paths, groundScale, pxM, viewYaw);
+    : scatterPines(grid, points, lifts.paths, groundScale, pxM, viewYaw, pisteMap ? (x, z) => pisteMap.onPiste(x, z, halfM) : undefined);
   // Solid figures among the trees and houses; on the snow, the lift too. The fantasy map swaps each
   // for its counterpart: the hooded figure or the horse, firs and cottages, the rope lift.
   const fantasy = options.map === "fantasy";
@@ -330,7 +333,7 @@ async function start(canvas: HTMLCanvasElement, day: Day, options: PlayerOptions
       : createSolidPropStage(pines, () => solidPropM, bare, fantasy ? FANTASY_PROPS : undefined);
   const stage: Stage = withFigures(ride
     ? propStage(pines, pxM, true)
-    : withLift(propStage(pines, pxM, false), createLiftStage(lifts.pylons, lifts.stations, lifts.chairs.length, pxM, [], 1, fantasy ? ROPE_CHAIR_LIFT : undefined)),
+    : withLift(propStage(pines, pxM, false), createLiftsStage(lifts.parts, pxM, fantasy ? "fantasy" : "cartoon")),
   figure, runs.length + 1, riderUnit, jackets);
   const placeOf = (t: number): Vec3 => {
     const run = runAt(t);
@@ -374,7 +377,7 @@ async function start(canvas: HTMLCanvasElement, day: Day, options: PlayerOptions
   if (control.destroyed()) { scene.destroy(); return; }
   control.onCleanup(scene.destroy);
   control.onScene?.(scene);
-  scene.setTerrain(grid.heights, gridN, mapLand?.image);
+  scene.setTerrain(grid.heights, gridN, mapLand?.image ?? pisteMap?.image);
   scene.setCables(lifts.cables);
   let swayTime = 0;
 
@@ -471,6 +474,17 @@ async function start(canvas: HTMLCanvasElement, day: Day, options: PlayerOptions
     return (travelled[i] + (travelled[j] - travelled[i]) * (f - i)) / Math.max(travelled[ticks - 1], 1e-6);
   };
 
+  /** The day's sample the rider is at, at replay time t: the last one of the recording before, between them. */
+  const sampleAt = (t: number) => {
+    let at = 0;
+    for (const a of meta.activities) {
+      const since = t - (a.start_tod - dayStart);
+      if (since < 0) break;
+      at = a.offset + Math.min(a.count - 1, Math.floor(since / meta.sample_s));
+    }
+    return at;
+  };
+
   let time = 0; // replay seconds since dayStart
   let settled = 0; // how far the view has glided into the planned shot
   let followed: { target: [number, number, number]; yaw: number } | null = null;
@@ -546,18 +560,18 @@ async function start(canvas: HTMLCanvasElement, day: Day, options: PlayerOptions
       time: t,
       stagger: 1,
       sampleS: meta.sample_s,
-      trailCount: Math.min(longestRun, Math.round(trail.seconds / meta.sample_s)),
+      trailCount: ride ? Math.min(longestRun, Math.round(trail.seconds / meta.sample_s)) : 0, // a ski day has only its grooves
       fadePower: trail.fadePower,
       minAlpha: trail.minAlpha,
-      trailWidthPx: ride ? LOOK.rides.trailWidthPx : LOOK.trail.widthPx,
+      trailWidthPx: LOOK.rides.trailWidthPx,
       outlined: ride ? 1 : 0,
     }, {
       viewProj, eye, gridN, gridSpacing: (2 * halfM) / (gridN - 1),
       fogNear: wideView.distance * 1.2, fogFar: wideView.distance * 3,
       time: now / 1000,
       ...sunLight(sun.elevation, sun.azimuth),
-    }, (wideDistance / view.distance) * figureScale, true, ride ? null : { freshS: FRESH_REAL_S * rate, halfM: LOOK.toon.trackHalfPx * pxM }, [], now / 1000);
-    options.onFrame({ clipS: Math.min(clipOf(time), totalS), totalS, doneFraction: doneAt(t), playing });
+    }, (wideDistance / view.distance) * figureScale, true, ride ? null : { halfM: LOOK.toon.trackHalfPx * pxM * Math.sqrt(view.distance / wideDistance) }, [], now / 1000);
+    options.onFrame({ clipS: Math.min(clipOf(time), totalS), totalS, doneFraction: doneAt(t), sample: sampleAt(t), playing });
     control.schedule(frame);
   };
   control.schedule(frame);
@@ -579,8 +593,9 @@ function buildLifts(meta: DayMeta, s: Float32Array, altitude: Float32Array, cx: 
                     groundScale: number, ground: (x: number, y: number) => number, dayStart: number,
                     { cableHeight, cableGap, pylonSpacing, chairSpacing, middleGap }: Record<"cableHeight" | "cableGap" | "pylonSpacing" | "chairSpacing" | "middleGap", number>,
                     people: number) {
-  // Every ride: bottom and top in local units, and when it happened.
-  const rides: (Ride & { bottom: Point; top: Point })[] = [];
+  const modelUnit = cableHeight / LOOK.lift3d.cableHeight; // world metres per model unit, as the sizes were made
+  // Every ride: bottom and top in local units, when it happened, and the lift on the map it was, if known.
+  const rides: (Ride & { bottom: Point; top: Point; match?: RecognisedLift })[] = [];
   for (const a of meta.activities) {
     const end = a.offset + a.count;
     for (let i = a.offset; i < end; i++) {
@@ -592,6 +607,7 @@ function buildLifts(meta: DayMeta, s: Float32Array, altitude: Float32Array, cx: 
         rides.push({
           lift: -1, person: 0, from: i, to: j, start, end: start + (j - i) * meta.sample_s,
           bottom: [s[i * 4], s[i * 4 + 1]], top: [s[j * 4], s[j * 4 + 1]],
+          match: meta.lifts?.find(l => l.from <= j && l.to >= i),
         });
       }
       i = j;
@@ -602,6 +618,7 @@ function buildLifts(meta: DayMeta, s: Float32Array, altitude: Float32Array, cx: 
   const parent = rides.map((_, i) => i);
   const rootOf = (i: number): number => (parent[i] === i ? i : (parent[i] = rootOf(parent[i])));
   const sameLift = (a: typeof rides[number], b: typeof rides[number]) => {
+    if (a.match && b.match) return a.match.id === b.match.id; // the map knows
     const axis = unit(sub(a.top, a.bottom)), other = unit(sub(b.top, b.bottom));
     if (dot(axis, other) < JOIN_COS) return false;
     const len = Math.hypot(...sub(a.top, a.bottom));
@@ -621,15 +638,38 @@ function buildLifts(meta: DayMeta, s: Float32Array, altitude: Float32Array, cx: 
   const world = (p: Point, h: number): [number, number, number] => [(p[0] - cx) * groundScale, h, (p[1] - cy) * groundScale];
   const segments: number[] = [];
   const lifts: {
+    kind: LiftType;
+    /** How far the cable hangs above the ground at f, beyond cableHeight: where a T-bar has to reach down further. */
+    slack: (f: number) => number;
     length: number; speed: number; yaw: number; bottom: Point; axis: Point; at: (f: number, way: number) => [number, number, number];
     loopLength: number; around: (distance: number) => { at: Vec3; yaw: number; f: number };
     chairGap: number; // between chairs, round the loop
   }[] = [];
   const chairs: { lift: number; start: number }[] = []; // start: where round the loop, 0 to 1
-  const pylons: Pylon[] = [];
-  const stations: Station[] = [];
+  const pylons: (Pylon & { kind: LiftType })[] = [];
+  const stations: (Station & { kind: LiftType })[] = [];
 
   const lines = [...groups.values()].map(group => {
+    // A lift found on the map runs between its own stations. (Should rides on different lifts have
+    // been joined through one that wasn't found, the lift most of them were on.)
+    const ids = group.flatMap(r => (r.match ? [r.match.id] : []));
+    const id = ids.sort((a, b) => ids.filter(x => x === b).length - ids.filter(x => x === a).length)[0];
+    const match = group.find(r => r.match?.id === id)?.match;
+    if (match) {
+      // On the lift's own line, between where its rides began and ended: its stations are where you
+      // board and get off, which the map's line can overshoot (into the station, past a middle one).
+      const [start, end] = match.line;
+      const axis = unit(sub(end, start));
+      const along = (p: Point) => dot(sub(p, start), axis);
+      const onLine = (f: number) => add(start, scale(axis, f));
+      const ats = (points: Point[]) => points.map(along).sort((a, b) => a - b);
+      const [bottoms, tops] = [ats(group.map(r => r.bottom)), ats(group.map(r => r.top))];
+      const [bottom, top] = [onLine(bottoms[0]), onLine(tops[tops.length - 1])];
+      return {
+        group, kind: match.kind, axis, bottom, top, middleBottom: false, middleTop: false,
+        usualBottom: onLine(bottoms[bottoms.length >> 1]), usualTop: onLine(tops[tops.length >> 1]),
+      };
+    }
     // The lift's line: the average direction, through the average sideways position, spanning
     // from the lowest bottom to the highest top any ride reached.
     const axis = unit(group.reduce<Point>((acc, r) => add(acc, unit(sub(r.top, r.bottom))), [0, 0]));
@@ -641,7 +681,7 @@ function buildLifts(meta: DayMeta, s: Float32Array, altitude: Float32Array, cx: 
     // Where rides usually start and end: one ride can begin early, and that would hide a middle station.
     const usual = (points: Point[]) => [...points].sort((a, b) => dot(a, axis) - dot(b, axis))[points.length >> 1];
     return {
-      group, axis, usualBottom: usual(group.map(r => r.bottom)), usualTop: usual(group.map(r => r.top)),
+      group, kind: "chair" as LiftType, axis, usualBottom: usual(group.map(r => r.bottom)), usualTop: usual(group.map(r => r.top)),
       bottom: add(base, scale(axis, Math.min(...along))), top: add(base, scale(axis, Math.max(...along))),
       middleBottom: false, middleTop: false,
     };
@@ -658,10 +698,10 @@ function buildLifts(meta: DayMeta, s: Float32Array, altitude: Float32Array, cx: 
     upper.bottom = add(middle, scale(way, middleGap / 2 / groundScale));
     lower.middleTop = upper.middleBottom = true;
     const [low, high] = [ground(...lower.top), ground(...upper.bottom)];
-    stations.push({ at: world(middle, (low + high) / 2), yaw: Math.atan2(way[0], way[1]), pitch: Math.atan2(high - low, middleGap), middle: true });
+    stations.push({ at: world(middle, (low + high) / 2), yaw: Math.atan2(way[0], way[1]), pitch: Math.atan2(high - low, middleGap), middle: true, kind: lower.kind });
   }
 
-  for (const { group, bottom, top, middleBottom, middleTop } of lines) {
+  for (const { group, kind, bottom, top, middleBottom, middleTop } of lines) {
     const axis = unit(sub(top, bottom));
     const normal: Point = [-axis[1], axis[0]];
     const length = Math.hypot(...sub(top, bottom)) * groundScale;
@@ -707,7 +747,11 @@ function buildLifts(meta: DayMeta, s: Float32Array, altitude: Float32Array, cx: 
     };
     const chairsRound = Math.max(4, Math.round(loopLength / chairSpacing));
     const chairGap = loopLength / chairsRound;
-    lifts.push({ length, speed, yaw, bottom, axis: sub(top, bottom), at, loopLength, around, chairGap });
+    const slack = (f: number) => {
+      const { p, h } = line(f);
+      return Math.max(0, h - ground(...p) - cableHeight);
+    };
+    lifts.push({ kind, slack, length, speed, yaw, bottom, axis: sub(top, bottom), at, loopLength, around, chairGap });
     // Two cables, a little apart.
     for (const way of [1, -1]) {
       for (let k = 0; k < LIFT_PIECES; k++) {
@@ -719,10 +763,10 @@ function buildLifts(meta: DayMeta, s: Float32Array, altitude: Float32Array, cx: 
     const side = [normal[0] * cableGap, 0, normal[1] * cableGap] as const;
     for (let k = 1; k < spans; k++) {
       const { p, h } = line(k / spans);
-      pylons.push({ foot: world(p, ground(...p)), top: world(p, h), side, yaw });
+      pylons.push({ foot: world(p, ground(...p)), top: world(p, h), side, yaw, kind });
     }
-    if (!middleBottom) stations.push({ at: world(bottom, ground(...bottom)), yaw });
-    if (!middleTop) stations.push({ at: world(top, ground(...top)), yaw: yaw + Math.PI });
+    if (!middleBottom) stations.push({ at: world(bottom, ground(...bottom)), yaw, kind });
+    if (!middleTop) stations.push({ at: world(top, ground(...top)), yaw: yaw + Math.PI, kind });
     // Chairs evenly spaced round the loop.
     for (let k = 0; k < chairsRound; k++) chairs.push({ lift: index, start: k / chairsRound });
   }
@@ -792,10 +836,13 @@ function buildLifts(meta: DayMeta, s: Float32Array, altitude: Float32Array, cx: 
       const distance = start * loopLength + run;
       if (taken(distance, loopLength)) return;
       const chair = around(distance);
-      stage.chair({ at: chair.at, yaw: chair.yaw, pitch: sway(chair.f, i * 1.7), occupied: false });
+      stage.chair({ at: chair.at, yaw: chair.yaw, pitch: sway(chair.f, i * 1.7), occupied: false, kind: lifts[lift].kind });
     });
     for (const { riderLift, riderF } of riders) {
-      stage.chair({ at: lifts[riderLift].at(riderF, 1), yaw: lifts[riderLift].yaw, pitch: sway(riderF, 0), occupied: true });
+      const { at, yaw, kind, slack } = lifts[riderLift];
+      // On a T-bar you stand on the snow: its strap pays out however high the cable hangs.
+      const stretch = kind === "tbar" ? slack(riderF) / modelUnit : undefined;
+      stage.chair({ at: at(riderF, 1), yaw, pitch: sway(riderF, 0), occupied: true, kind, stretch });
     }
   };
 
@@ -809,7 +856,16 @@ function buildLifts(meta: DayMeta, s: Float32Array, altitude: Float32Array, cx: 
 
   // Every lift's line, sampled, so trees can keep clear of it.
   const paths = lifts.flatMap(({ at }) => Array.from({ length: LIFT_PIECES * 2 + 1 }, (_, k) => at(k / (LIFT_PIECES * 2), 0)));
-  return { pylons, stations, paths, cables: new Float32Array(segments), chairs, placeChairs, riderAt, riderPlace };
+  // Each kind of lift's models, for createLiftsStage.
+  const parts: Partial<Record<LiftType, LiftParts>> = {};
+  for (const kind of new Set(lifts.map(l => l.kind))) {
+    parts[kind] = {
+      pylons: pylons.filter(p => p.kind === kind),
+      stations: stations.filter(s => s.kind === kind),
+      chairs: chairs.filter(c => lifts[c.lift].kind === kind).length,
+    };
+  }
+  return { parts, stations, paths, cables: new Float32Array(segments), placeChairs, riderAt, riderPlace };
 }
 
 /** The stretches of samples, first to last, that stay inside a small area for a long while. */
@@ -1184,7 +1240,8 @@ function scatterProps(grid: HeightGrid, points: Float32Array, { landAt }: MapLan
 }
 
 /** Forests on the snow: clumps of pines below the treeline, clear of your runs and lifts, far ones first. */
-function scatterPines(grid: HeightGrid, points: Float32Array, paths: Vec3[], groundScale: number, pxM: number, viewYaw: number) {
+function scatterPines(grid: HeightGrid, points: Float32Array, paths: Vec3[], groundScale: number, pxM: number, viewYaw: number,
+                      onPiste?: (x: number, z: number) => boolean) {
   const { count, treelineM, sizePx, clearancePx } = LOOK.pines;
   const n = grid.n, step = grid.step * groundScale, half = ((n - 1) * step) / 2;
   const cellOf = (v: number) => Math.round((v + half) / step);
@@ -1206,7 +1263,7 @@ function scatterPines(grid: HeightGrid, points: Float32Array, paths: Vec3[], gro
   for (let tries = 0; tries < count * 12 && pines.length < count; tries++) {
     const x = (random() * 2 - 1) * half * 0.98, z = (random() * 2 - 1) * half * 0.98;
     const [c, r] = [cellOf(x), cellOf(z)];
-    if (blocked[r * n + c]) continue;
+    if (blocked[r * n + c] || onPiste?.(x, z)) continue;
     const y = grid.heights[r * n + c];
     const across = Math.abs(grid.heights[r * n + Math.min(n - 1, c + 1)] - y) / step, down = Math.abs(grid.heights[Math.min(n - 1, r + 1) * n + c] - y) / step;
     if (y > treelineM || Math.max(across, down) > 1) continue;

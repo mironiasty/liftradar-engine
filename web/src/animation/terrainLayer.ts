@@ -40,6 +40,8 @@ export type Ground = "snow" | "street";
 // The fantasy map's inks and papers (LOOK.fantasyMap).
 const F = LOOK.fantasyMap;
 const PAPER = hexToVec3(F.paper), STAIN = hexToVec3(F.paperStain), LOWLAND = hexToVec3(F.lowland), ROCK = hexToVec3(F.rock);
+const TRACK_INK = hexToVec3(F.trail[2]);
+const GROOVE_STEEP = 2; // how steeply a groove's walls tilt the ground's light
 const INK = hexToVec3(F.ink), FOREST = hexToVec3(F.forest), OLD_WATER = hexToVec3(F.water), OLD_DEEP = hexToVec3(F.waterDeep);
 const PAPER_SHADE = d.vec3f(...rgb(F.shade).map((v, i) => v / rgb(F.paper)[i]) as [number, number, number]); // what paper turns to in shadow, as a tint
 const FANTASY_SKY = hexToVec3(F.sky);
@@ -79,7 +81,10 @@ export const SAMPLES = 4; // per pixel on screen, so edges are smooth
 const LIGHT_FORMAT = "rgba8unorm";
 const SHADOW_STEPS = 48;
 
-/** `tracks` is a texture over the terrain square: r = groove (0..1), g = how fresh it is, b = powder sprayed around it. */
+/**
+ * `tracks` is a texture over the terrain square: r = groove (0..1), g = its outline, a little wider,
+ * a = how fast you went there (0..1).
+ */
 export function createTerrainLayer(root: TgpuRoot, depthFormat: GPUTextureFormat, tracks: TerrainTracks, ground: Ground, map: MapStyle = "cartoon") {
   const fantasy = map === "fantasy";
   const sky = fantasy ? FANTASY_SKY : SKY;
@@ -87,6 +92,7 @@ export function createTerrainLayer(root: TgpuRoot, depthFormat: GPUTextureFormat
   const params = root.createUniform(TerrainParams);
   const linear = root.createSampler({ magFilter: "linear", minFilter: "linear" });
   const trackMap = tracks;
+  const trackStep = 1.5 / tracks.size; // how far apart the groove's slope is measured, in uv
   let draw: ((color: GPUTextureView, depth: GPUTextureView) => void) | null = null;
 
   return {
@@ -101,7 +107,8 @@ export function createTerrainLayer(root: TgpuRoot, depthFormat: GPUTextureFormat
       lightMap.clear([1, 1, 1, 1]);
       const lightView = lightMap.createView();
       const mapTexture = root.createTexture({ size: [map?.width ?? 1, map?.height ?? 1], format: LIGHT_FORMAT }).$usage("sampled", "render");
-      if (map) mapTexture.write(map.data.buffer as ArrayBuffer);
+      // No picture: plain white, which leaves the snow as it is.
+      mapTexture.write((map?.data ?? new Uint8ClampedArray([255, 255, 255, 255])).buffer as ArrayBuffer);
       const mapView = mapTexture.createView();
 
       const heightAtCell = (col: number, row: number) => {
@@ -220,17 +227,29 @@ export function createTerrainLayer(root: TgpuRoot, depthFormat: GPUTextureFormat
         const uv = terrainUv(world);
         const sunlight = std.textureSample(lightView.$, linear.$, uv).x;
         const track = std.textureSample(trackMap.view.$, linear.$, uv);
+        // Your tracks are a groove pressed into the snow: its walls bend the ground's normal, so the
+        // wall turned from the sun falls into shade and the one facing it catches the light.
+        const across = d.vec2f(
+          std.textureSample(trackMap.view.$, linear.$, uv.add(d.vec2f(trackStep, 0))).x - std.textureSample(trackMap.view.$, linear.$, uv.sub(d.vec2f(trackStep, 0))).x,
+          std.textureSample(trackMap.view.$, linear.$, uv.add(d.vec2f(0, trackStep))).x - std.textureSample(trackMap.view.$, linear.$, uv.sub(d.vec2f(0, trackStep))).x,
+        );
+        const pressed = std.normalize(n.add(d.vec3f(across.x, 0, across.y).mul(GROOVE_STEEP)));
+        const wall = (std.dot(pressed, params.$.sunDir) - std.dot(n, params.$.sunDir)) * std.mix(0.4, 1, sunlight);
         const light = bands(std.max(std.dot(n, params.$.sunDir), 0) * sunlight);
-        const snow = std.mix(d.vec3f(0.56, 0.68, 0.9), d.vec3f(1, 1, 1).mul(params.$.sunColor), light);
+        // The pistes tint the snow, light and shade and all (pistes.ts; white where there are none).
+        const piste = std.textureSample(mapView.$, linear.$, uv).xyz;
+        const shade = d.vec3f(0.56, 0.68, 0.9);
+        const snow = std.mix(shade, d.vec3f(1, 1, 1).mul(params.$.sunColor), light).mul(piste);
         const rock = std.mix(d.vec3f(0.34, 0.33, 0.4), d.vec3f(0.62, 0.57, 0.53).mul(params.$.sunColor), light);
         const bare = std.smoothstep(0.69, 0.68, n.y);
-        // Painted tracks: a flat ribbon, with a splash of white where the powder just flew.
-        const painted = std.mix(snow, snow.mul(d.vec3f(0.78, 0.84, 0.95)), std.smoothstep(0.35, 0.5, track.x));
-        const sprayed = std.mix(painted, d.vec3f(1, 1, 1), std.smoothstep(0.3, 0.4, track.z));
+        // Its floor packed snow, a little greyer the faster you went, and the wall in shade a soft
+        // grey-blue, smoothly rather than in the land's bands.
+        const floor = std.mix(snow, snow.mul(std.mix(d.vec3f(0.93, 0.95, 0.99), d.vec3f(0.82, 0.85, 0.92), track.w)), std.smoothstep(0.4, 0.7, track.x));
+        const shaded = std.mix(floor, floor.mul(d.vec3f(0.7, 0.76, 0.88)), std.clamp(-wall * 1.6, 0, 1));
         // An ink line where the land turns away from you: ridges and the edges of the mountain.
         const facing = std.dot(n, std.normalize(params.$.eye.sub(world)));
         const ink = 1 - std.smoothstep(0.1, 0.17, facing);
-        const rgb = std.mix(std.mix(sprayed, rock, bare), d.vec3f(0.2, 0.27, 0.45), ink * 0.8);
+        const rgb = std.mix(std.mix(shaded, rock, bare), d.vec3f(0.2, 0.27, 0.45), ink * 0.8);
         return fogged(rgb, world);
       });
 
@@ -275,14 +294,17 @@ export function createTerrainLayer(root: TgpuRoot, depthFormat: GPUTextureFormat
         const below = 1 - std.smoothstep(TREELINE_M - 700, TREELINE_M - 100, world.y);
         const land = std.mix(paper, std.mix(paper, LOWLAND, 0.6), below);
         const bare = std.smoothstep(0.69, 0.68, n.y);
-        const groundColor = std.mix(land, ROCK, bare * 0.85);
+        // The pistes as a wash of colour on the page, paler than on the cartoon map.
+        const piste = std.textureSample(mapView.$, linear.$, uv).xyz;
+        const washed = land.mul(std.mix(d.vec3f(1, 1, 1), piste, 0.6));
+        const groundColor = std.mix(washed, ROCK, bare * 0.85);
         const drawn = inked(groundColor, world, light, 1);
-        // Your tracks pressed into the page, the powder they threw up a paler smudge.
-        const grooved = std.mix(drawn, drawn.mul(0.84), std.smoothstep(0.35, 0.5, track.x));
-        const sprayed = std.mix(grooved, PAPER, std.smoothstep(0.3, 0.4, track.z) * 0.6);
+        // Your tracks drawn on the page in ink and filled in the map's red, deeper the faster you went.
+        const outlined = std.mix(drawn, INK, std.smoothstep(0.35, 0.55, track.y) * 0.9);
+        const grooved = std.mix(outlined, std.mix(drawn, TRACK_INK, std.mix(0.55, 0.95, track.w)), std.smoothstep(0.4, 0.6, track.x));
         const facing = std.dot(n, std.normalize(params.$.eye.sub(world)));
         const ink = 1 - std.smoothstep(0.1, 0.17, facing);
-        return hazed(fogged(std.mix(sprayed, INK, ink * 0.85), world), uv);
+        return hazed(fogged(std.mix(grooved, INK, ink * 0.85), world), uv);
       });
 
       // The fantasy map on a ride: the street map retold in sepia, its woods in olive, its water

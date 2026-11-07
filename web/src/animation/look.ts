@@ -15,7 +15,8 @@ export const LOOK = {
     pine: "#3f9d6b",
     pineShade: "#2b7a54",
     trunk: "#7a5238",
-    trackHalfPx: 1.6,
+    trackHalfPx: 3.4, // a groove in the snow in the wide view, its dark outline half as wide again; it narrows
+    // as the camera comes closer (by the square root), so it reads from afar without becoming a road up close
     followZoom: 4, // how much closer the follow camera is than the wide view
   },
 
@@ -77,6 +78,18 @@ export const LOOK = {
   },
 
   // Cartoon forests, for looks: there is no data on where trees really stand.
+  // The pistes painted on the snow (pistes.ts): each colour multiplies the snow, so light and shade
+  // stay; pale, so the tracks and figures still stand out on them.
+  pistes: {
+    widthM: 40, // a piste mapped as a line, painted this wide
+    green: "#c4ecc4",
+    blue: "#bdd3ff",
+    red: "#ffc7c2",
+    black: "#a9adba",
+    orange: "#ffd9a8",
+    edge: 0.9, // its edge a little darker than the piste, as a groomer leaves it
+  },
+
   pines: {
     count: 800, // 0 for none
     treelineM: 1900,
@@ -195,7 +208,6 @@ export const LOOK = {
   },
 
   trail: {
-    widthPx: 3.5,
     speedColors: ["#ec8583", "#e34948", "#c8302f", "#a3211f", "#7d1715", "#5c0f0d"], // slow to fast, one per SPEED_STOPS
   },
 };

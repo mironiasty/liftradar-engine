@@ -13,7 +13,7 @@ import {
   MESH_FLOATS, PROP_SIZE, cableLoop, chair, gondola, gondolaPylon, houses, middleStation, pine, pylon, riddenChair, riddenGondola,
   riddenTBar, snowyPine, station, tBar, tBarPylon, type Mesh,
 } from "./liftModel.ts";
-import type { FigureFrame, Pine, Pylon, Stage, Station, Vec3 } from "./stage.ts";
+import type { FigureFrame, LiftType, Pine, Pylon, Stage, Station, Vec3 } from "./stage.ts";
 import {
   cottages, fir, ropeCabin, ropeChair, ropeLoop, ropeMiddleStation, ropePost, ropeStation, ropeTBar, ropeTower,
   riddenRopeCabin, riddenRopeChair, riddenRopeTBar, snowyFir, stonePier,
@@ -167,7 +167,7 @@ export const ROPE_GONDOLA_LIFT: LiftKit = { ...ROPE_CHAIR_LIFT, pylon: stonePier
 /** The rope lift with wooden T-bars on single posts, the T-bar's counterpart. */
 export const ROPE_T_BAR_LIFT: LiftKit = { ...ROPE_CHAIR_LIFT, pylon: ropePost, chair: ropeTBar, riddenChair: riddenRopeTBar };
 
-export type LiftType = "chair" | "gondola" | "tbar";
+export type { LiftType };
 /** Each kind of lift in each world, the one a counterpart of the other. */
 export const LIFT_KITS: Record<"cartoon" | "fantasy", Record<LiftType, LiftKit>> = {
   cartoon: { chair: STEEL_LIFT, gondola: GONDOLA_LIFT, tbar: T_BAR_LIFT },
@@ -211,6 +211,36 @@ export function createLiftStage(pylons: Pylon[], stations: Station[], chairCount
             layer.draw(frame, color, depth);
           }
         },
+      };
+    },
+  };
+}
+
+/** One kind of lift's pylons, stations and how many chairs go round it, for createLiftsStage. */
+export type LiftParts = { pylons: Pylon[]; stations: Station[]; chairs: number };
+
+/**
+ * A day's lifts, each kind with its own models from the world's LIFT_KITS: a chair goes to its
+ * `kind`'s lift, a chairlift when unset. With no lifts at all it is an empty chairlift.
+ */
+export function createLiftsStage(parts: Partial<Record<LiftType, LiftParts>>, unit: number, world: "cartoon" | "fantasy", riders = 1): Stage {
+  const kinds = (Object.keys(parts) as LiftType[]).filter(kind => parts[kind]);
+  if (kinds.length === 0) kinds.push("chair");
+  const stages = new Map(kinds.map(kind => {
+    const { pylons, stations, chairs } = parts[kind] ?? { pylons: [], stations: [], chairs: 0 };
+    return [kind, createLiftStage(pylons, stations, chairs, unit, [], riders, LIFT_KITS[world][kind])] as const;
+  }));
+  const all = [...stages.values()];
+  return {
+    clear() { all.forEach(stage => stage.clear()); },
+    chair(place) { (stages.get(place.kind ?? "chair") ?? all[0]).chair(place); },
+    skier() {},
+    layers(root, depthFormat) {
+      const layers = all.map(stage => stage.layers(root, depthFormat));
+      return {
+        drawFixed: (frame, color, depth) => layers.forEach(l => l.drawFixed(frame, color, depth)),
+        drawTrees: (frame, color, depth) => layers.forEach(l => l.drawTrees(frame, color, depth)),
+        drawMoving: (frame, color, depth) => layers.forEach(l => l.drawMoving(frame, color, depth)),
       };
     },
   };

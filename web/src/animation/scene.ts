@@ -1,8 +1,9 @@
 // GPU side of the day: the snow terrain, the figures of the chosen style (see stage.ts), and every
-// run as a trail, either all pushing off at the same moment or each at the time it was skied. Trails run through the recorded
-// points so only the newest piece moves, and use normal blending and a red speed ramp, because
-// additive glow would wash out on white snow. Every frame the runs so far are also drawn into a
-// tracks texture, which marks the terrain where you have skied.
+// run, either all pushing off at the same moment or each at the time it was skied. On a ski day the
+// runs so far are drawn every frame into a tracks texture, which the terrain shades as a groove in
+// the snow, outlined, and deeper the faster you went. A ride is drawn as a trail over the street
+// map instead: through the recorded points, so only the newest piece moves, outlined in white,
+// with normal blending and a red speed ramp.
 
 import tgpu from "typegpu";
 import * as d from "typegpu/data";
@@ -32,13 +33,14 @@ export const Params = d.struct({
 const DEPTH_FORMAT = "depth24plus";
 export const LIFT_PIECES = 24; // straight pieces per cable, so it can clear the ground in between
 const TRACKS_SIZE = 2048;
+const GROOVE_OUTLINE = 1.5; // the dark edge around a groove reaches this many times its half width
+const GROOVE_FAST_KMH = 60; // the groove is at its deepest at this speed
 
 export const TrackParams = d.struct({
   time: d.f32,
   stagger: d.f32,
   sampleS: d.f32,
   halfSize: d.f32, // half the terrain square, metres
-  freshS: d.f32, // how long a groove looks freshly cut, seconds of replay
   maxCount: d.u32,
   halfM: d.f32, // half the width of a track
 });
@@ -255,7 +257,7 @@ export async function createDayScene(canvas: HTMLCanvasElement, points: Float32A
 
   const trackVertex = tgpu.vertexFn({
     in: { vertexIndex: d.builtin.vertexIndex, instanceIndex: d.builtin.instanceIndex },
-    out: { pos: d.builtin.position, local: d.vec2f, length: d.f32, age: d.f32, spray: d.f32 },
+    out: { pos: d.builtin.position, local: d.vec2f, length: d.f32, speed: d.f32 },
   })(({ vertexIndex, instanceIndex }) => {
     "use gpu";
     const tp = trackParams.$;
@@ -266,8 +268,7 @@ export async function createDayScene(canvas: HTMLCanvasElement, points: Float32A
     let pos = d.vec4f(2, 2, 2, 1);
     let local = d.vec2f(0, 0);
     let length = d.f32(0);
-    let age = d.f32(0);
-    let spray = d.f32(0);
+    let speed = d.f32(0);
     if (i + 1 < r.count && d.f32(i) < now) {
       const a = sampleAt(run, d.f32(i));
       const b = sampleAt(run, std.min(d.f32(i + 1), now));
@@ -286,31 +287,31 @@ export async function createDayScene(canvas: HTMLCanvasElement, points: Float32A
       if (vertexIndex === 2 || vertexIndex === 3 || vertexIndex === 5) {
         cy = 1;
       }
-      // A box around the piece, padded by the spray width on every side; `local` is in metres
+      // A box around the piece, padded by the outline's width on every side; `local` is in metres
       // from the piece's start, along and across it.
-      const padM = tp.halfM * 2.5;
+      const padM = tp.halfM * GROOVE_OUTLINE;
       const alongM = std.select(-padM, length + padM, cx > 0);
       const acrossM = cy * padM;
       const world = a.xz.add(along.mul(alongM)).add(across.mul(acrossM));
       const uv = world.div(2 * tp.halfSize).add(0.5);
       pos = d.vec4f(uv.x * 2 - 1, 1 - uv.y * 2, 0, 1);
       local = d.vec2f(alongM, acrossM);
-      age = (now - std.select(d.f32(i), std.min(d.f32(i + 1), now), cx > 0)) * tp.sampleS;
-      spray = std.clamp(b.w / 50, 0.25, 1);
+      speed = std.clamp(b.w / GROOVE_FAST_KMH, 0, 1);
     }
-    return { pos, local, length, age, spray };
+    return { pos, local, length, speed };
   });
 
   const trackFragment = tgpu.fragmentFn({
-    in: { local: d.vec2f, length: d.f32, age: d.f32, spray: d.f32 },
+    in: { local: d.vec2f, length: d.f32, speed: d.f32 },
     out: d.vec4f,
-  })(({ local, length, age, spray }) => {
+  })(({ local, length, speed }) => {
     "use gpu";
+    const halfM = trackParams.$.halfM;
     const dist = std.length(d.vec2f(local.x - std.clamp(local.x, 0, length), local.y));
-    const groove = std.smoothstep(trackParams.$.halfM, trackParams.$.halfM * 0.6, dist);
-    const fresh = std.exp(-std.max(age, 0) / trackParams.$.freshS);
-    const powder = std.smoothstep(trackParams.$.halfM * 2.5, trackParams.$.halfM, dist) * fresh * spray;
-    return d.vec4f(groove, groove * fresh, powder, 1);
+    const groove = std.smoothstep(halfM, halfM * 0.7, dist);
+    const outline = std.smoothstep(halfM * GROOVE_OUTLINE, halfM * (GROOVE_OUTLINE - 0.25), dist);
+    // The speed over the outline's whole width, so the groove inside reads it whole.
+    return d.vec4f(groove, outline, 0, outline * speed);
   });
 
   const trackPipeline = root.createRenderPipeline({
@@ -334,12 +335,12 @@ export async function createDayScene(canvas: HTMLCanvasElement, points: Float32A
     setTerrain: terrain.set,
     setCables,
     render(value: d.Infer<typeof Params>, land: d.Infer<typeof TerrainParams>, scale: number, showLifts: boolean,
-           grooves: { freshS: number; halfM: number } | null, pointers: Pointer[], realTime: number) {
+           grooves: { halfM: number } | null, pointers: Pointer[], realTime: number) {
       if (!terrain.ready) return;
       const { color, depth } = targets.views();
       const halfSize = (land.gridN - 1) * land.gridSpacing / 2;
       if (grooves) {
-        trackParams.write({ time: value.time, stagger: value.stagger, sampleS: value.sampleS, halfSize, freshS: grooves.freshS, maxCount, halfM: grooves.halfM });
+        trackParams.write({ time: value.time, stagger: value.stagger, sampleS: value.sampleS, halfSize, maxCount, halfM: grooves.halfM });
       }
       trackPipeline
         .withColorAttachment({ view: tracks.texture, clearValue: [0, 0, 0, 0], loadOp: "clear", storeOp: "store" })
@@ -355,7 +356,7 @@ export async function createDayScene(canvas: HTMLCanvasElement, points: Float32A
       pipeline
         .withColorAttachment({ view: color, loadOp: "load", storeOp: "store" })
         .withDepthStencilAttachment({ view: depth, depthLoadOp: "load", depthStoreOp: "store" })
-        .draw(6, runs.length * (value.trailCount + 1) * (1 + value.outlined));
+        .draw(6, value.trailCount > 0 ? runs.length * (value.trailCount + 1) * (1 + value.outlined) : 0);
       figures.drawMoving(frame, color, depth);
       if (pointers.length) marker.draw(frame, pointers, realTime, color, depth);
       targets.present();

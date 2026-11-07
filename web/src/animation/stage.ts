@@ -9,6 +9,8 @@ export type Vec3 = readonly [number, number, number];
 export type Pylon = { foot: Vec3; top: Vec3; side: Vec3; yaw: number }; // side: half the way to a cable
 export type Station = { at: Vec3; yaw: number; pitch?: number; middle?: boolean }; // middle: two lifts meet here
 export type Pine = { foot: Vec3; size: number; house?: boolean; shade?: number }; // or a house, with its roof shade, 0 to 1
+/** The kinds of lift there are models for (meshes.ts LIFT_KITS). */
+export type LiftType = "chair" | "gondola" | "tbar";
 
 /** What every draw needs. `scale` is how much cartoon figures grow as the camera comes closer. */
 export type FigureFrame = {
@@ -17,8 +19,9 @@ export type FigureFrame = {
 
 export type Stage = {
   clear(): void; // forget the moving figures, before placing this frame's
-  // stretch: how much further down a T-bar reaches, in model units, to where the snow is.
-  chair(place: { at: Vec3; yaw: number; pitch: number; occupied: boolean; stretch?: number }): void;
+  // stretch: how much further down a T-bar reaches, in model units, to where the snow is. kind: which
+  // lift's chair, where a stage has several kinds (createLiftsStage); a chair when unset.
+  chair(place: { at: Vec3; yaw: number; pitch: number; occupied: boolean; stretch?: number; kind?: LiftType }): void;
   // yaw: the skis (or board, bike, feet); body: the upper body, which turns less; day: which of a
   // trip's days; phase: where a pedalling or running figure is in its cycle, in radians.
   skier(place: { at: Vec3; yaw: number; body: number; pitch: number; lean: number; crouch: number; tint: Vec3; day?: number; phase?: number }): void;
