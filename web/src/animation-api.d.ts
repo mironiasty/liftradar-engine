@@ -43,6 +43,8 @@ export type PisteColour = 'green' | 'blue' | 'red' | 'black' | 'orange';
  */
 export interface Piste {
   colour: PisteColour;
+  /** A harder piste that runs along this one here (a stretch two pistes share): its edges. */
+  also?: PisteColour;
   line?: [number, number][];
   areas?: [number, number][][];
 }

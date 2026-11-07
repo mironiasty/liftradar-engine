@@ -31,24 +31,26 @@ export function paintPistes(meta: DayMeta, cx: number, cy: number, half: number,
   const byColour = (piste: Piste) => ORDER.indexOf(piste.colour);
   for (const piste of [...pistes].sort((a, b) => byColour(a) - byColour(b))) {
     const fill = LOOK.pistes[piste.colour];
-    const edge = darker(fill, LOOK.pistes.edge);
+    // A stretch shared with a harder piste has that one's colour for its edges, so it carries on.
+    const edge = piste.also ? darker(LOOK.pistes[piste.also], LOOK.pistes.sharedEdge) : darker(fill, LOOK.pistes.edge);
+    const band = piste.also ? 1.3 : 1;
     if (piste.areas) {
       for (const ring of piste.areas) {
         path(ring, true);
         ctx.fillStyle = fill;
         ctx.fill();
         ctx.strokeStyle = edge;
-        ctx.lineWidth = Math.max(1, width * 0.08);
+        ctx.lineWidth = Math.max(1, width * (piste.also ? 0.25 : 0.08));
         ctx.stroke();
       }
     } else if (piste.line) {
       // A darker band under a narrower fill: the piste with its edges.
       path(piste.line, false);
       ctx.strokeStyle = edge;
-      ctx.lineWidth = Math.max(2, width);
+      ctx.lineWidth = Math.max(2, width * band);
       ctx.stroke();
       ctx.strokeStyle = fill;
-      ctx.lineWidth = Math.max(1, width * 0.84);
+      ctx.lineWidth = Math.max(1, width * 0.84 * (piste.also ? 0.85 : 1));
       ctx.stroke();
     }
   }

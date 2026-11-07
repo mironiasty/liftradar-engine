@@ -88,6 +88,7 @@ export const LOOK = {
     black: "#a9adba",
     orange: "#ffd9a8",
     edge: 0.9, // its edge a little darker than the piste, as a groomer leaves it
+    sharedEdge: 0.9, // a stretch two pistes share: its edges in the harder one's colour, this much darker
   },
 
   pines: {

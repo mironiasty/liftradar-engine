@@ -183,6 +183,27 @@ describe('recognise', () => {
     expect(Math.hypot(end[0] - day.samples[0]!, end[1] - day.samples[1]!)).toBeLessThan(20);
   });
 
+  it('keeps every piece of a piste cut where it shares a stretch, and edges that stretch in the harder colour', async () => {
+    // Black 19 down Gąsienicowa, sharing its middle with red 22: OpenSkiData's three runs, two of
+    // them pieces of one way, and the shared one numbered for both and red.
+    const [top, bottom] = [GASIENICOWA[1].slice(0, 2), GASIENICOWA[0].slice(0, 2)];
+    const at = (f: number) => [top[0]! + (bottom[0]! - top[0]!) * f, top[1]! + (bottom[1]! - top[1]!) * f];
+    const tile = {
+      ...JSON.parse(TILE),
+      runs: [
+        { uses: ['downhill'], difficulty: 'advanced', ref: '19', osm: 'way/1', c: [at(0), at(0.3)] },
+        { uses: ['downhill'], difficulty: 'intermediate', ref: '22, 19', osm: 'way/2', c: [at(0.3), at(0.6)] },
+        { uses: ['downhill'], difficulty: 'advanced', ref: '19', osm: 'way/1', c: [at(0.6), at(1)] },
+        { uses: ['downhill'], difficulty: 'intermediate', ref: '22', osm: 'way/3', c: [at(0.6), [19.999, 49.234]] },
+      ],
+    };
+    const fetcher = (async (input: string | URL | Request) => String(input).endsWith('meta.json')
+      ? new Response(JSON.stringify({ build: 'b1', attribution: 'x' }))
+      : String(input).includes('/10/568/350.json') ? new Response(JSON.stringify(tile)) : new Response('', { status: 404 })) as typeof fetch;
+    const { day } = await recognise(prepare(kasprowyDay(), 'ski'), fetcher);
+    expect(day.meta.pistes!.map((p) => [p.colour, p.also ?? null])).toEqual([['black', null], ['red', 'black'], ['black', null], ['red', null]]);
+  });
+
   it('names the piste of each stretch of a descent, and sums the day by colour', async () => {
     // Up Gąsienicowa, then down a red piste mapped in two pieces, across a blue one, and off the
     // pistes to the bottom.
