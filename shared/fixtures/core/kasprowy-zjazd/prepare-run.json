@@ -1,0 +1,19 @@
+{
+  "date": "2026-02-14",
+  "utc_offset_s": 3600,
+  "origin": [
+    0.5554998027777778,
+    0.3421242557901182
+  ],
+  "unit_m": 40075016.686,
+  "sample_s": 3,
+  "samples": 2681,
+  "activities": [
+    {
+      "offset": 0,
+      "count": 2681,
+      "start_tod": 36600
+    }
+  ],
+  "kind": "run"
+}

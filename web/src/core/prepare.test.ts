@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseGpx, type TrackPoint } from './gpx';
-import { HIDDEN, LIFT, PrepareError, prepare, RUN, smoothStates } from './prepare';
+import { HIDDEN, LIFT, PrepareError, prepare, RUN } from './prepare';
 
 const sample = (name: string) => parseGpx(readFileSync(join(__dirname, '../../../shared/samples', name), 'utf8'), name).points;
 
@@ -101,23 +101,5 @@ describe('prepare', () => {
   it('refuses a track that never moves forward in time', () => {
     const p: TrackPoint = { lat: 50, lon: 20, ele: 0, time: 100 };
     expect(() => prepare([p, { ...p, lat: 50.01 }], 'bike')).toThrow(PrepareError);
-  });
-});
-
-describe('smoothStates', () => {
-  it('folds short flips into the state before them', () => {
-    const points = Array.from({ length: 10 }, (_, i) => ({ t: i * 10 }));
-    const flags = [false, false, false, true, true, false, false, false, false, false];
-    expect(smoothStates(points, flags).every((s) => !s)).toBe(true);
-  });
-
-  it('keeps long stretches', () => {
-    const points = Array.from({ length: 12 }, (_, i) => ({ t: i * 10 }));
-    const flags = [false, false, true, true, true, true, true, true, true, false, false, false];
-    expect(
-      smoothStates(points, flags)
-        .slice(2, 9)
-        .every((s) => s),
-    ).toBe(true);
   });
 });

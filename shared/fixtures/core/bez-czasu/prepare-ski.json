@@ -1,0 +1,19 @@
+{
+  "date": "1970-01-01",
+  "utc_offset_s": 3600,
+  "origin": [
+    0.5570837833333333,
+    0.32882076572064295
+  ],
+  "unit_m": 40075016.686,
+  "sample_s": 3,
+  "samples": 1007,
+  "activities": [
+    {
+      "offset": 0,
+      "count": 1007,
+      "start_tod": 3600
+    }
+  ],
+  "one_run": true
+}

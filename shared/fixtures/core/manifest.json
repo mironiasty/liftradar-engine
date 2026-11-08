@@ -1,0 +1,39 @@
+{
+  "timeZone": "Europe/Warsaw",
+  "cases": [
+    {
+      "file": "samples/kasprowy-zjazd.gpx",
+      "activities": [
+        "ski",
+        "board",
+        "bike",
+        "run"
+      ]
+    },
+    {
+      "file": "samples/hintertux.gpx",
+      "activities": [
+        "ski"
+      ]
+    },
+    {
+      "file": "fixtures/inputs/hintertux-przerwy.gpx",
+      "activities": [
+        "ski"
+      ]
+    },
+    {
+      "file": "samples/bez-czasu.gpx",
+      "activities": [
+        "ski",
+        "board",
+        "bike",
+        "run"
+      ]
+    },
+    {
+      "file": "samples/niepoprawny.gpx",
+      "activities": []
+    }
+  ]
+}

@@ -1,0 +1,3 @@
+[alias]
+# Like `npm run lint` in web/: clippy on everything, tests included, every warning an error.
+lint = "clippy --workspace --all-targets -- -D warnings"

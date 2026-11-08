@@ -1,0 +1,27 @@
+[workspace]
+resolver = "3"
+members = ["trailrider-core", "trailrider-wasm"]
+
+[workspace.package]
+edition = "2024"
+license = "UNLICENSED"
+publish = false
+
+# Every crate takes these with `[lints] workspace = true`; `cargo lint` fails on any warning.
+[workspace.lints.rust]
+unsafe_code = "deny"
+unused_qualifications = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "warn"
+print_stdout = "warn"
+todo = "warn"
+
+# Small and fast WebAssembly for the web app (and small native libraries for the phones).
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "debuginfo"

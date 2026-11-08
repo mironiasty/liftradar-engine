@@ -1,0 +1,17 @@
+[package]
+name = "trailrider-core"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+jiff = { version = "=0.2.40", features = ["tzdb-bundle-platform"] }
+quick-xml = "=0.42.0"
+serde = { version = "=1.0.229", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "=1.0.154"
+
+[lints]
+workspace = true
