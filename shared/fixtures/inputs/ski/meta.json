@@ -1,0 +1,21 @@
+{
+  "$schema": "tile.schema.json",
+  "v": 1,
+  "build": "58beeebd94f5",
+  "built_at": "2026-11-08T03:02:14+00:00",
+  "data_time": "2026-11-08T00:44:42Z",
+  "zoom": 10,
+  "tiles": "10/{x}/{y}.json",
+  "resorts": "resorts.geojson",
+  "counts": {
+    "tiles": 7831,
+    "lifts": 32988,
+    "runs": 230970,
+    "areas": 12213,
+    "lifts_lr": 8764,
+    "runs_lr": 53799,
+    "resorts_lr": 718
+  },
+  "attribution": "Data from OpenSkiData / OpenSkiMap.org, © OpenStreetMap contributors (ODbL), Skimap.org, Who's On First, © Mapterhorn",
+  "license": "ODbL-1.0"
+}

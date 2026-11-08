@@ -1,0 +1,36 @@
+{
+  "rides": [],
+  "resort": {
+    "name": "Kasprowy Wierch",
+    "lr": "pl/kasprowy-wierch",
+    "url": "https://liftradar.eu/resort.html?r=pl/kasprowy-wierch"
+  },
+  "attribution": "Data from OpenSkiData / OpenSkiMap.org, © OpenStreetMap contributors (ODbL), Skimap.org, Who's On First, © Mapterhorn",
+  "lifts": null,
+  "descents": {
+    "stretches": [
+      {
+        "from": 0,
+        "to": 16,
+        "colour": "black",
+        "metres": 141.95707676768845,
+        "run": 45
+      },
+      {
+        "from": 17,
+        "to": 2680,
+        "colour": null,
+        "metres": 12264.011523880456,
+        "run": null
+      }
+    ],
+    "metres": {
+      "green": 0,
+      "blue": 0,
+      "red": 0,
+      "black": 141.95707676768845,
+      "orange": 0,
+      "off": 12264.011523880456
+    }
+  }
+}

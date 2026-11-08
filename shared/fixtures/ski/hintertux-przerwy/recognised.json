@@ -1,0 +1,185 @@
+{
+  "rides": [
+    {
+      "from": 53,
+      "to": 229,
+      "lift": 72
+    },
+    {
+      "from": 511,
+      "to": 542,
+      "lift": 72
+    }
+  ],
+  "resort": {
+    "name": "Hintertuxer Gletscher",
+    "lr": "at/hintertux",
+    "url": "https://liftradar.eu/resort.html?r=at/hintertux"
+  },
+  "attribution": "Data from OpenSkiData / OpenSkiMap.org, © OpenStreetMap contributors (ODbL), Skimap.org, Who's On First, © Mapterhorn",
+  "lifts": [
+    {
+      "from": 53,
+      "to": 229,
+      "kind": "gondola",
+      "id": "way/4388471",
+      "line": [
+        [
+          573.2619817473677,
+          -1.19327051338419
+        ],
+        [
+          1463.8179080998589,
+          2370.313518838545
+        ]
+      ]
+    },
+    {
+      "from": 511,
+      "to": 542,
+      "kind": "gondola",
+      "id": "way/4388471",
+      "line": [
+        [
+          573.2619817473677,
+          -1.19327051338419
+        ],
+        [
+          1463.8179080998589,
+          2370.313518838545
+        ]
+      ]
+    }
+  ],
+  "descents": {
+    "stretches": [
+      {
+        "from": 7,
+        "to": 52,
+        "colour": null,
+        "metres": 0,
+        "run": null
+      },
+      {
+        "from": 230,
+        "to": 240,
+        "colour": "red",
+        "metres": 24.24205542618079,
+        "run": 622
+      },
+      {
+        "from": 241,
+        "to": 241,
+        "colour": "red",
+        "metres": 0,
+        "run": 270
+      },
+      {
+        "from": 242,
+        "to": 242,
+        "colour": "red",
+        "metres": 0,
+        "run": 622
+      },
+      {
+        "from": 243,
+        "to": 261,
+        "colour": "red",
+        "metres": 0.767132874783534,
+        "run": 270
+      },
+      {
+        "from": 262,
+        "to": 262,
+        "colour": "red",
+        "metres": 0,
+        "run": 622
+      },
+      {
+        "from": 263,
+        "to": 305,
+        "colour": "red",
+        "metres": 1.7185960780734177,
+        "run": 716
+      },
+      {
+        "from": 306,
+        "to": 311,
+        "colour": "red",
+        "metres": 4.828159213916638,
+        "run": 228
+      },
+      {
+        "from": 312,
+        "to": 312,
+        "colour": "red",
+        "metres": 0,
+        "run": 716
+      },
+      {
+        "from": 313,
+        "to": 314,
+        "colour": "red",
+        "metres": 0.2926826164315095,
+        "run": 622
+      },
+      {
+        "from": 315,
+        "to": 316,
+        "colour": "red",
+        "metres": 0.03668995757884799,
+        "run": 716
+      },
+      {
+        "from": 317,
+        "to": 331,
+        "colour": "red",
+        "metres": 8.788955424439685,
+        "run": 622
+      },
+      {
+        "from": 332,
+        "to": 338,
+        "colour": "red",
+        "metres": 2.0645962761236363,
+        "run": 716
+      },
+      {
+        "from": 339,
+        "to": 358,
+        "colour": "red",
+        "metres": 64.6506289367075,
+        "run": 622
+      },
+      {
+        "from": 359,
+        "to": 364,
+        "colour": "red",
+        "metres": 134.47814034730337,
+        "run": 213
+      },
+      {
+        "from": 412,
+        "to": 461,
+        "colour": "red",
+        "metres": 920.8592471474426,
+        "run": 781
+      },
+      {
+        "from": 462,
+        "to": 510,
+        "colour": "blue",
+        "metres": 289.5668610451009,
+        "run": 40
+      }
+    ],
+    "metres": {
+      "green": 0,
+      "blue": 289.5668610451009,
+      "red": 1162.7268842989815,
+      "black": 0,
+      "orange": 0,
+      "off": 0
+    }
+  }
+}

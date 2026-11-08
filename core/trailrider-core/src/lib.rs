@@ -5,8 +5,12 @@
 #![forbid(unsafe_code)]
 
 mod gpx;
+pub mod heights;
+pub mod lifts;
 mod model;
+pub mod plan;
 mod prepare;
+pub mod ski;
 
 /// The clock a day's dates and times of day are read on: `TimeZone::get("Europe/Warsaw")`.
 pub use jiff::tz::TimeZone;

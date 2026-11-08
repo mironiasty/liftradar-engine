@@ -2,23 +2,18 @@
 // good to about a degree), as a light direction in world axes (x east, y up, z south).
 
 import * as d from 'typegpu/data';
+import * as core from '../core/wasm/core.js';
 
 const RAD = Math.PI / 180;
 const MIN_ELEVATION = 3; // degrees: keep a little light even at dawn or dusk
 
-/** Sun elevation and azimuth (degrees, azimuth clockwise from north) at local seconds of day. */
+/**
+ * Sun elevation and azimuth (degrees, azimuth clockwise from north) at local seconds of day: the
+ * Rust core's (core/trailrider-core/src/plan.rs), as every engine's sun stands in the same place.
+ */
 export function sunPosition(date: string, lat: number, lng: number, localSeconds: number, utcOffset: number) {
-  const start = Date.UTC(Number(date.slice(0, 4)), 0, 1);
-  const dayOfYear = Math.round((Date.parse(`${date}T00:00:00Z`) - start) / 86_400_000) + 1;
-  const declination = 23.44 * Math.sin((2 * Math.PI * (284 + dayOfYear)) / 365);
-  const b = (2 * Math.PI * (dayOfYear - 81)) / 364;
-  const equationOfTime = 9.87 * Math.sin(2 * b) - 7.53 * Math.cos(b) - 1.5 * Math.sin(b); // minutes
-  const solarHours = localSeconds / 3600 - utcOffset + lng / 15 + equationOfTime / 60;
-  const hourAngle = 15 * (solarHours - 12) * RAD;
-  const [phi, delta] = [lat * RAD, declination * RAD];
-  const elevation = Math.asin(Math.sin(phi) * Math.sin(delta) + Math.cos(phi) * Math.cos(delta) * Math.cos(hourAngle));
-  const azimuth = Math.atan2(Math.sin(hourAngle), Math.cos(hourAngle) * Math.sin(phi) - Math.tan(delta) * Math.cos(phi)) + Math.PI;
-  return { elevation: elevation / RAD, azimuth: azimuth / RAD };
+  const [elevation, azimuth] = core.sunPosition(date, lat, lng, localSeconds, utcOffset);
+  return { elevation: elevation!, azimuth: azimuth! };
 }
 
 /** Light direction and color for the terrain: low sun is warmer and casts long shadows. */

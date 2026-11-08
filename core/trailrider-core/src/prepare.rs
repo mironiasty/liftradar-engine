@@ -4,7 +4,7 @@
 use crate::gpx::{TrackPoint, haversine_deg};
 use crate::model::Activity;
 use jiff::{Timestamp, tz::TimeZone};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::f64::consts::PI;
 use std::fmt;
 
@@ -48,7 +48,7 @@ impl fmt::Display for PrepareError {
 impl std::error::Error for PrepareError {}
 
 /// A bike ride or a run: one long run on the street map, with no lifts.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum DayKind {
     Road,
@@ -56,7 +56,7 @@ pub enum DayKind {
     Run,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DayActivity {
     pub offset: usize,
     pub count: usize,
@@ -65,7 +65,8 @@ pub struct DayActivity {
 }
 
 /// What the animation needs to know of a day, besides its samples (DayMeta in animation-api.d.ts).
-#[derive(Clone, Debug, PartialEq, Serialize)]
+/// Read back from the web app's DayMeta too, which may carry more (the lifts and pistes) than this.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DayMeta {
     /// Local date of the start, YYYY-MM-DD.
     pub date: String,
@@ -79,11 +80,14 @@ pub struct DayMeta {
     pub samples: usize,
     pub activities: Vec<DayActivity>,
     // Last, as the TypeScript added them, so the JSON reads the same.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<DayKind>,
     /// True when the file has no elevation: a ski route is then one long run.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub one_run: Option<bool>,
+    /// The lifts recognised on the map (ski::recognise), when the day has been through it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lifts: Option<Vec<crate::ski::RecognisedLift>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -305,6 +309,7 @@ pub fn prepare(points: &[TrackPoint], activity: Activity, tz: &TimeZone) -> Resu
         sample_s: SAMPLE_S as u32,
         samples: n,
         activities: vec![DayActivity { offset: 0, count: n, start_tod: tod }],
+        lifts: None,
     };
     Ok(Day { meta, samples: packed, altitude })
 }

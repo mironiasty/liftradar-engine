@@ -60,4 +60,3 @@ export function autoResize(canvas: HTMLCanvasElement, onResize?: () => void) {
 // OpenStreetMap's tiles: https://operations.osmfoundation.org/policies/tiles/ asks for visible credit,
 // and only the tiles being looked at, never areas loaded ahead or saved for offline use.
 export const MAP_TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-export const TERRAIN_TILES = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';

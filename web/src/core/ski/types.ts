@@ -1,10 +1,9 @@
-// What liftradar.eu's ski tiles hold, and what a ski day is recognised as.
+// What liftradar.eu's ski tiles hold, and what a ski day is recognised as: the shapes the Rust
+// core (core/trailrider-core/src/ski/types.rs) hands the web app.
 
 import type { Day, PisteColour } from '@animation';
 
 type Position = [number, number] | [number, number, number];
-
-export type P = [number, number];
 
 /** A ski area as a tile has it. */
 export interface SkiArea {
@@ -43,13 +42,6 @@ export interface SkiRun {
   osm?: string;
   c?: [number, number][];
   poly?: [number, number][][];
-}
-
-export interface Tile {
-  v: number;
-  areas: SkiArea[];
-  lifts: (Omit<SkiLift, 'areas'> & { areas: number[] })[];
-  runs?: SkiRun[];
 }
 
 export interface SkiData {

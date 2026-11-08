@@ -2,58 +2,12 @@
 //! exactly where it must, within the README's tolerances where another math library may differ.
 
 use jiff::tz::TimeZone;
-use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
 use trailrider_core::{Activity, GpxTrack, parse_gpx, prepare};
 
-fn shared() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shared")
-}
-
-fn json(path: &Path) -> Value {
-    serde_json::from_str(&fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))).unwrap()
-}
-
-fn floats<const N: usize>(path: &Path) -> Vec<[u8; N]> {
-    fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display())).as_chunks::<N>().0.to_vec()
-}
-
-fn f64s(path: &Path) -> Vec<f64> {
-    floats::<8>(path).into_iter().map(f64::from_le_bytes).collect()
-}
-
-fn f32s(path: &Path) -> Vec<f32> {
-    floats::<4>(path).into_iter().map(f32::from_le_bytes).collect()
-}
-
-/// Within a relative 1e-9, or both missing (NaN).
-fn close(what: &str, a: f64, b: f64) {
-    let same = (a.is_nan() && b.is_nan()) || a == b || (a - b).abs() <= 1e-9 * a.abs().max(b.abs());
-    assert!(same, "{what}: {a} but the fixture has {b}");
-}
-
-/// Numbers within a relative 1e-9; everything else exactly.
-fn matches(what: &str, got: &Value, want: &Value) {
-    match (got, want) {
-        (Value::Number(a), Value::Number(b)) => close(what, a.as_f64().unwrap(), b.as_f64().unwrap()),
-        (Value::Object(a), Value::Object(b)) => {
-            let mut keys: Vec<_> = a.keys().chain(b.keys()).collect();
-            keys.sort();
-            keys.dedup();
-            for k in keys {
-                matches(&format!("{what}.{k}"), a.get(k).unwrap_or(&Value::Null), b.get(k).unwrap_or(&Value::Null));
-            }
-        }
-        (Value::Array(a), Value::Array(b)) => {
-            assert_eq!(a.len(), b.len(), "{what}: length");
-            for (i, (x, y)) in a.iter().zip(b).enumerate() {
-                matches(&format!("{what}[{i}]"), x, y);
-            }
-        }
-        _ => assert_eq!(got, want, "{what}"),
-    }
-}
+mod common;
+use common::{close, f32s, f64s, json, matches, shared};
 
 struct Case {
     file: String,
