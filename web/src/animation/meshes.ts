@@ -4,21 +4,50 @@
 // all of it but its outer edge. Each mesh has its own list of instances, each 2 vec4: position +
 // yaw, pitch + stretch + size.
 
-import tgpu, { type TgpuRoot } from "typegpu";
-import * as d from "typegpu/data";
-import * as std from "typegpu/std";
-import { hexToVec3 } from "./common.ts";
-import { LOOK } from "./look.ts";
+import tgpu, { type TgpuRoot } from 'typegpu';
+import * as d from 'typegpu/data';
+import * as std from 'typegpu/std';
+import { hexToVec3 } from './common.ts';
 import {
-  MESH_FLOATS, PROP_SIZE, cableLoop, chair, gondola, gondolaPylon, houses, middleStation, pine, pylon, riddenChair, riddenGondola,
-  riddenTBar, snowyPine, station, tBar, tBarPylon, type Mesh,
-} from "./liftModel.ts";
-import type { FigureFrame, LiftType, Pine, Pylon, Stage, Station, Vec3 } from "./stage.ts";
+  cottages,
+  fir,
+  riddenRopeCabin,
+  riddenRopeChair,
+  riddenRopeTBar,
+  ropeCabin,
+  ropeChair,
+  ropeLoop,
+  ropeMiddleStation,
+  ropePost,
+  ropeStation,
+  ropeTBar,
+  ropeTower,
+  snowyFir,
+  stonePier,
+} from './fantasyModel.ts';
 import {
-  cottages, fir, ropeCabin, ropeChair, ropeLoop, ropeMiddleStation, ropePost, ropeStation, ropeTBar, ropeTower,
-  riddenRopeCabin, riddenRopeChair, riddenRopeTBar, snowyFir, stonePier,
-} from "./fantasyModel.ts";
-import { SAMPLES } from "./terrainLayer.ts";
+  cableLoop,
+  chair,
+  gondola,
+  gondolaPylon,
+  houses,
+  MESH_FLOATS,
+  type Mesh,
+  middleStation,
+  PROP_SIZE,
+  pine,
+  pylon,
+  riddenChair,
+  riddenGondola,
+  riddenTBar,
+  snowyPine,
+  station,
+  tBar,
+  tBarPylon,
+} from './liftModel.ts';
+import { LOOK } from './look.ts';
+import type { FigureFrame, LiftType, Pine, Pylon, Stage, Station, Vec3 } from './stage.ts';
+import { SAMPLES } from './terrainLayer.ts';
 
 const FLOATS = 8;
 const INK = hexToVec3(LOOK.toon.ink);
@@ -38,20 +67,26 @@ const MeshParams = d.struct({
 export type Instance = { at: Vec3; yaw: number; pitch?: number; stretch?: number; size?: number };
 
 /** `unit` is world metres per model unit, or how to find it on each frame. */
-export function createMeshLayer(root: TgpuRoot, mesh: Mesh, capacity: number, unit: number | (() => number), depthFormat: GPUTextureFormat) {
+export function createMeshLayer(
+  root: TgpuRoot,
+  mesh: Mesh,
+  capacity: number,
+  unit: number | (() => number),
+  depthFormat: GPUTextureFormat,
+) {
   const data = new Float32Array(Math.max(1, capacity) * FLOATS);
-  const vertices = root.createBuffer(d.arrayOf(d.vec4f, mesh.data.length / 4)).$usage("storage");
+  const vertices = root.createBuffer(d.arrayOf(d.vec4f, mesh.data.length / 4)).$usage('storage');
   vertices.write(mesh.data.buffer as ArrayBuffer);
-  const instances = root.createBuffer(d.arrayOf(d.vec4f, data.length / 4)).$usage("storage");
-  const vertexData = vertices.as("readonly");
-  const instanceData = instances.as("readonly");
+  const instances = root.createBuffer(d.arrayOf(d.vec4f, data.length / 4)).$usage('storage');
+  const vertexData = vertices.as('readonly');
+  const instanceData = instances.as('readonly');
   const params = root.createUniform(MeshParams);
   const stride = d.u32(MESH_FLOATS / 4);
   let count = 0;
 
   /** Turns a model direction by an instance's pitch, then yaw. */
   const turn = (v: d.v3f, yaw: number, pitch: number) => {
-    "use gpu";
+    'use gpu';
     const y = v.y * std.cos(pitch) + v.z * std.sin(pitch);
     const z = v.z * std.cos(pitch) - v.y * std.sin(pitch);
     return d.vec3f(v.x * std.cos(yaw) + z * std.sin(yaw), y, z * std.cos(yaw) - v.x * std.sin(yaw));
@@ -59,12 +94,15 @@ export function createMeshLayer(root: TgpuRoot, mesh: Mesh, capacity: number, un
 
   /** Clip position of a model vertex, pushed out `grow` model units. */
   const toClip = (vertex: number, instance: number, grow: number) => {
-    "use gpu";
-    const one = instanceData.$[instance * 2];
-    const two = instanceData.$[instance * 2 + 1];
-    const position = vertexData.$[vertex * stride];
-    const outward = vertexData.$[vertex * stride + 3].xyz;
-    const local = d.vec3f(position.x, position.y - position.w * two.y, position.z).add(outward.mul(grow)).mul(two.z);
+    'use gpu';
+    const one = instanceData.$[instance * 2]!;
+    const two = instanceData.$[instance * 2 + 1]!;
+    const position = vertexData.$[vertex * stride]!;
+    const outward = vertexData.$[vertex * stride + 3]!.xyz;
+    const local = d
+      .vec3f(position.x, position.y - position.w * two.y, position.z)
+      .add(outward.mul(grow))
+      .mul(two.z);
     const world = one.xyz.add(turn(local, one.w, two.x).mul(params.$.unit));
     return params.$.viewProj.mul(d.vec4f(world, 1));
   };
@@ -73,18 +111,22 @@ export function createMeshLayer(root: TgpuRoot, mesh: Mesh, capacity: number, un
     in: { vertexIndex: d.builtin.vertexIndex, instanceIndex: d.builtin.instanceIndex },
     out: { pos: d.builtin.position, normal: d.vec3f, color: d.vec3f },
   })(({ vertexIndex, instanceIndex }) => {
-    "use gpu";
-    const normal = vertexData.$[vertexIndex * stride + 1].xyz;
-    const yaw = instanceData.$[instanceIndex * 2].w;
-    const pitch = instanceData.$[instanceIndex * 2 + 1].x;
-    return { pos: toClip(vertexIndex, instanceIndex, d.f32(0)), normal: turn(normal, yaw, pitch), color: vertexData.$[vertexIndex * stride + 2].xyz };
+    'use gpu';
+    const normal = vertexData.$[vertexIndex * stride + 1]!.xyz;
+    const yaw = instanceData.$[instanceIndex * 2]!.w;
+    const pitch = instanceData.$[instanceIndex * 2 + 1]!.x;
+    return {
+      pos: toClip(vertexIndex, instanceIndex, d.f32(0)),
+      normal: turn(normal, yaw, pitch),
+      color: vertexData.$[vertexIndex * stride + 2]!.xyz,
+    };
   });
 
   const bodyFragment = tgpu.fragmentFn({
     in: { normal: d.vec3f, color: d.vec3f },
     out: d.vec4f,
   })(({ normal, color }) => {
-    "use gpu";
+    'use gpu';
     const sun = std.dot(std.normalize(normal), params.$.sunDir);
     const lit = SHADE.add(params.$.sunColor.mul(0.3));
     const band = std.smoothstep(0.02, 0.1, sun);
@@ -96,7 +138,7 @@ export function createMeshLayer(root: TgpuRoot, mesh: Mesh, capacity: number, un
     in: { vertexIndex: d.builtin.vertexIndex, instanceIndex: d.builtin.instanceIndex },
     out: { pos: d.builtin.position, color: d.vec3f },
   })(({ vertexIndex, instanceIndex }) => {
-    "use gpu";
+    'use gpu';
     const halo = instanceIndex >= params.$.count;
     const grow = std.select(INK_WIDTH, HALO_WIDTH, halo);
     return { pos: toClip(vertexIndex, instanceIndex % params.$.count, grow), color: std.select(INK, HALO, halo) };
@@ -106,39 +148,61 @@ export function createMeshLayer(root: TgpuRoot, mesh: Mesh, capacity: number, un
     in: { color: d.vec3f },
     out: d.vec4f,
   })(({ color }) => {
-    "use gpu";
+    'use gpu';
     return d.vec4f(color, 1);
   });
 
-  const depthStencil = { format: depthFormat, depthWriteEnabled: true, depthCompare: "less-equal" } as const;
+  const depthStencil = { format: depthFormat, depthWriteEnabled: true, depthCompare: 'less-equal' } as const;
   const multisample = { count: SAMPLES };
   const body = root.createRenderPipeline({
-    vertex: bodyVertex, fragment: bodyFragment,
-    primitive: { topology: "triangle-list", cullMode: "back" }, depthStencil, multisample,
+    vertex: bodyVertex,
+    fragment: bodyFragment,
+    primitive: { topology: 'triangle-list', cullMode: 'back' },
+    depthStencil,
+    multisample,
   });
   const outline = root.createRenderPipeline({
-    vertex: outlineVertex, fragment: outlineFragment,
-    primitive: { topology: "triangle-list", cullMode: "front" }, depthStencil, multisample,
+    vertex: outlineVertex,
+    fragment: outlineFragment,
+    primitive: { topology: 'triangle-list', cullMode: 'front' },
+    depthStencil,
+    multisample,
   });
   const halo = root.createRenderPipeline({
-    vertex: outlineVertex, fragment: outlineFragment,
-    primitive: { topology: "triangle-list", cullMode: "front" },
-    depthStencil: { ...depthStencil, depthWriteEnabled: false }, multisample,
+    vertex: outlineVertex,
+    fragment: outlineFragment,
+    primitive: { topology: 'triangle-list', cullMode: 'front' },
+    depthStencil: { ...depthStencil, depthWriteEnabled: false },
+    multisample,
   });
 
   return {
-    clear() { count = 0; },
+    clear() {
+      count = 0;
+    },
     add({ at, yaw, pitch = 0, stretch = 0, size = 1 }: Instance) {
       if (count * FLOATS < data.length) data.set([...at, yaw, pitch, stretch, size, 0], count++ * FLOATS);
     },
-    upload() { instances.write(data.buffer as ArrayBuffer); },
+    upload() {
+      instances.write(data.buffer as ArrayBuffer);
+    },
     draw(frame: FigureFrame, color: GPUTextureView, depth: GPUTextureView) {
       if (count === 0) return;
-      params.write({ viewProj: frame.viewProj, sunDir: frame.sunDir, sunColor: frame.sunColor, unit: typeof unit === "number" ? unit : unit(), count });
-      for (const [pipeline, first] of [[halo, count], [body, 0], [outline, 0]] as const) {
+      params.write({
+        viewProj: frame.viewProj,
+        sunDir: frame.sunDir,
+        sunColor: frame.sunColor,
+        unit: typeof unit === 'number' ? unit : unit(),
+        count,
+      });
+      for (const [pipeline, first] of [
+        [halo, count],
+        [body, 0],
+        [outline, 0],
+      ] as const) {
         pipeline
-          .withColorAttachment({ view: color, loadOp: "load", storeOp: "store" })
-          .withDepthStencilAttachment({ view: depth, depthLoadOp: "load", depthStoreOp: "store" })
+          .withColorAttachment({ view: color, loadOp: 'load', storeOp: 'store' })
+          .withDepthStencilAttachment({ view: depth, depthLoadOp: 'load', depthStoreOp: 'store' })
           .draw(mesh.count, count, 0, first);
       }
     },
@@ -147,20 +211,36 @@ export function createMeshLayer(root: TgpuRoot, mesh: Mesh, capacity: number, un
 
 /** The parts a lift is built from, all to the same measurements (LOOK.lift3d). */
 export type LiftKit = {
-  pylon: Mesh; station: Mesh; middleStation: Mesh; chair: Mesh; riddenChair: Mesh;
+  pylon: Mesh;
+  station: Mesh;
+  middleStation: Mesh;
+  chair: Mesh;
+  riddenChair: Mesh;
   cable(points: Vec3[]): Mesh;
 };
 /** The steel chairlift of the ski days. */
-export const STEEL_LIFT: LiftKit = { pylon, station, middleStation, chair, riddenChair, cable: points => cableLoop(points) };
+export const STEEL_LIFT: LiftKit = { pylon, station, middleStation, chair, riddenChair, cable: (points) => cableLoop(points) };
 
 const steelCable = (points: Vec3[]) => cableLoop(points);
 /** The gondola: cabins, on heavier pylons. */
-export const GONDOLA_LIFT: LiftKit = { pylon: gondolaPylon, station, middleStation, chair: gondola, riddenChair: riddenGondola, cable: steelCable };
+export const GONDOLA_LIFT: LiftKit = {
+  pylon: gondolaPylon,
+  station,
+  middleStation,
+  chair: gondola,
+  riddenChair: riddenGondola,
+  cable: steelCable,
+};
 /** The T-bar: bars wound in going back, pulled out to the snow with you on them, on slim pylons. */
 export const T_BAR_LIFT: LiftKit = { pylon: tBarPylon, station, middleStation, chair: tBar, riddenChair: riddenTBar, cable: steelCable };
 /** The rope lift with swing benches, the chairlift's counterpart. */
 export const ROPE_CHAIR_LIFT: LiftKit = {
-  pylon: ropeTower, station: ropeStation, middleStation: ropeMiddleStation, chair: ropeChair, riddenChair: riddenRopeChair, cable: ropeLoop,
+  pylon: ropeTower,
+  station: ropeStation,
+  middleStation: ropeMiddleStation,
+  chair: ropeChair,
+  riddenChair: riddenRopeChair,
+  cable: ropeLoop,
 };
 /** The rope lift with cabins on stone piers, the gondola's counterpart. */
 export const ROPE_GONDOLA_LIFT: LiftKit = { ...ROPE_CHAIR_LIFT, pylon: stonePier, chair: ropeCabin, riddenChair: riddenRopeCabin };
@@ -169,44 +249,69 @@ export const ROPE_T_BAR_LIFT: LiftKit = { ...ROPE_CHAIR_LIFT, pylon: ropePost, c
 
 export type { LiftType };
 /** Each kind of lift in each world, the one a counterpart of the other. */
-export const LIFT_KITS: Record<"cartoon" | "fantasy", Record<LiftType, LiftKit>> = {
+export const LIFT_KITS: Record<'cartoon' | 'fantasy', Record<LiftType, LiftKit>> = {
   cartoon: { chair: STEEL_LIFT, gondola: GONDOLA_LIFT, tbar: T_BAR_LIFT },
   fantasy: { chair: ROPE_CHAIR_LIFT, gondola: ROPE_GONDOLA_LIFT, tbar: ROPE_T_BAR_LIFT },
 };
 
 /** The lift as solid models, `unit` world metres per model unit. Skiers are not part of it. */
-export function createLiftStage(pylons: Pylon[], stations: Station[], chairCount: number, unit: number,
-                                cable: Vec3[] = [], riders = 1, kit: LiftKit = STEEL_LIFT): Stage {
-  const empty: Instance[] = [], ridden: Instance[] = [];
+export function createLiftStage(
+  pylons: Pylon[],
+  stations: Station[],
+  chairCount: number,
+  unit: number,
+  cable: Vec3[] = [],
+  riders = 1,
+  kit: LiftKit = STEEL_LIFT,
+): Stage {
+  const empty: Instance[] = [],
+    ridden: Instance[] = [];
 
   return {
-    clear() { empty.length = 0; ridden.length = 0; },
-    chair({ at, yaw, pitch, occupied, stretch }) { (occupied ? ridden : empty).push({ at, yaw, pitch, stretch }); },
+    clear() {
+      empty.length = 0;
+      ridden.length = 0;
+    },
+    chair({ at, yaw, pitch, occupied, stretch }) {
+      (occupied ? ridden : empty).push({ at, yaw, pitch, stretch });
+    },
     skier() {},
     layers(root, depthFormat) {
-      const fixed = [
-        createMeshLayer(root, kit.pylon, pylons.length, unit, depthFormat),
-        createMeshLayer(root, kit.station, stations.length, unit, depthFormat),
-        createMeshLayer(root, kit.middleStation, stations.length, unit, depthFormat),
-      ];
-      const [pylonLayer, stationLayer, middleLayer] = fixed;
-      pylons.forEach(({ foot, top, yaw }) => pylonLayer.add({ at: top, yaw, stretch: (top[1] - foot[1]) / unit - LOOK.lift3d.cableHeight }));
-      stations.forEach(({ at, yaw, pitch, middle }) => (middle ? middleLayer : stationLayer).add({ at, yaw, pitch }));
+      const pylonLayer = createMeshLayer(root, kit.pylon, pylons.length, unit, depthFormat);
+      const stationLayer = createMeshLayer(root, kit.station, stations.length, unit, depthFormat);
+      const middleLayer = createMeshLayer(root, kit.middleStation, stations.length, unit, depthFormat);
+      const fixed = [pylonLayer, stationLayer, middleLayer];
+      pylons.forEach(({ foot, top, yaw }) => {
+        pylonLayer.add({ at: top, yaw, stretch: (top[1] - foot[1]) / unit - LOOK.lift3d.cableHeight });
+      });
+      stations.forEach(({ at, yaw, pitch, middle }) => {
+        (middle ? middleLayer : stationLayer).add({ at, yaw, pitch });
+      });
       if (cable.length) {
         const cableLayer = createMeshLayer(root, kit.cable(cable), 1, unit, depthFormat);
         cableLayer.add({ at: [0, 0, 0], yaw: 0 });
         fixed.push(cableLayer);
       }
-      fixed.forEach(layer => layer.upload());
+      fixed.forEach((layer) => {
+        layer.upload();
+      });
       const chairLayer = createMeshLayer(root, kit.chair, chairCount, unit, depthFormat);
       const riddenLayer = createMeshLayer(root, kit.riddenChair, riders, unit, depthFormat);
       return {
-        drawFixed: (frame, color, depth) => fixed.forEach(layer => layer.draw(frame, color, depth)),
+        drawFixed: (frame, color, depth) =>
+          fixed.forEach((layer) => {
+            layer.draw(frame, color, depth);
+          }),
         drawTrees: () => {},
         drawMoving: (frame, color, depth) => {
-          for (const [layer, list] of [[chairLayer, empty], [riddenLayer, ridden]] as const) {
+          for (const [layer, list] of [
+            [chairLayer, empty],
+            [riddenLayer, ridden],
+          ] as const) {
             layer.clear();
-            list.forEach(instance => layer.add(instance));
+            list.forEach((instance) => {
+              layer.add(instance);
+            });
             layer.upload();
             layer.draw(frame, color, depth);
           }
@@ -223,24 +328,46 @@ export type LiftParts = { pylons: Pylon[]; stations: Station[]; chairs: number }
  * A day's lifts, each kind with its own models from the world's LIFT_KITS: a chair goes to its
  * `kind`'s lift, a chairlift when unset. With no lifts at all it is an empty chairlift.
  */
-export function createLiftsStage(parts: Partial<Record<LiftType, LiftParts>>, unit: number, world: "cartoon" | "fantasy", riders = 1): Stage {
-  const kinds = (Object.keys(parts) as LiftType[]).filter(kind => parts[kind]);
-  if (kinds.length === 0) kinds.push("chair");
-  const stages = new Map(kinds.map(kind => {
-    const { pylons, stations, chairs } = parts[kind] ?? { pylons: [], stations: [], chairs: 0 };
-    return [kind, createLiftStage(pylons, stations, chairs, unit, [], riders, LIFT_KITS[world][kind])] as const;
-  }));
+export function createLiftsStage(
+  parts: Partial<Record<LiftType, LiftParts>>,
+  unit: number,
+  world: 'cartoon' | 'fantasy',
+  riders = 1,
+): Stage {
+  const kinds = (Object.keys(parts) as LiftType[]).filter((kind) => parts[kind]);
+  if (kinds.length === 0) kinds.push('chair');
+  const stages = new Map(
+    kinds.map((kind) => {
+      const { pylons, stations, chairs } = parts[kind] ?? { pylons: [], stations: [], chairs: 0 };
+      return [kind, createLiftStage(pylons, stations, chairs, unit, [], riders, LIFT_KITS[world][kind])] as const;
+    }),
+  );
   const all = [...stages.values()];
   return {
-    clear() { all.forEach(stage => stage.clear()); },
-    chair(place) { (stages.get(place.kind ?? "chair") ?? all[0]).chair(place); },
+    clear() {
+      all.forEach((stage) => {
+        stage.clear();
+      });
+    },
+    chair(place) {
+      (stages.get(place.kind ?? 'chair') ?? all[0]!).chair(place);
+    },
     skier() {},
     layers(root, depthFormat) {
-      const layers = all.map(stage => stage.layers(root, depthFormat));
+      const layers = all.map((stage) => stage.layers(root, depthFormat));
       return {
-        drawFixed: (frame, color, depth) => layers.forEach(l => l.drawFixed(frame, color, depth)),
-        drawTrees: (frame, color, depth) => layers.forEach(l => l.drawTrees(frame, color, depth)),
-        drawMoving: (frame, color, depth) => layers.forEach(l => l.drawMoving(frame, color, depth)),
+        drawFixed: (frame, color, depth) =>
+          layers.forEach((l) => {
+            l.drawFixed(frame, color, depth);
+          }),
+        drawTrees: (frame, color, depth) =>
+          layers.forEach((l) => {
+            l.drawTrees(frame, color, depth);
+          }),
+        drawMoving: (frame, color, depth) =>
+          layers.forEach((l) => {
+            l.drawMoving(frame, color, depth);
+          }),
       };
     },
   };
@@ -249,7 +376,10 @@ export function createLiftsStage(parts: Partial<Record<LiftType, LiftParts>>, un
 /** The cartoon stage with its lift replaced by the solid one. */
 export function withLift(toon: Stage, lift: Stage): Stage {
   return {
-    clear() { toon.clear(); lift.clear(); },
+    clear() {
+      toon.clear();
+      lift.clear();
+    },
     chair: lift.chair,
     skier: toon.skier,
     layers(root, depthFormat) {
@@ -279,8 +409,9 @@ export const FANTASY_PROPS: PropKit = { snowyTree: snowyFir, tree: fir, houses: 
  */
 export function createSolidPropStage(pines: Pine[], unit: () => number, ride = false, kit: PropKit = CARTOON_PROPS): Stage {
   // Each turned its own way, the same on every load.
-  const turn = ([x, , z]: Vec3) => (Math.sin(x * 12.9898 + z * 78.233) * 43758.5453 % 1) * Math.PI * 2;
-  const trees = pines.filter(p => !p.house), built = pines.filter(p => p.house);
+  const turn = ([x, , z]: Vec3) => ((Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1) * Math.PI * 2;
+  const trees = pines.filter((p) => !p.house),
+    built = pines.filter((p) => p.house);
   const roofOf = (shade = 0) => (shade < 0.4 ? 0 : shade < 0.75 ? 1 : 2);
   return {
     clear() {},
@@ -288,18 +419,27 @@ export function createSolidPropStage(pines: Pine[], unit: () => number, ride = f
     skier() {},
     layers(root, depthFormat) {
       const treeLayer = createMeshLayer(root, ride ? kit.tree : kit.snowyTree, trees.length, unit, depthFormat);
-      trees.forEach(({ foot, size }) => treeLayer.add({ at: foot, yaw: turn(foot), size: size / PROP_SIZE }));
+      trees.forEach(({ foot, size }) => {
+        treeLayer.add({ at: foot, yaw: turn(foot), size: size / PROP_SIZE });
+      });
       const houseLayers = kit.houses.map((mesh, roof) => {
-        const mine = built.filter(p => roofOf(p.shade) === roof);
+        const mine = built.filter((p) => roofOf(p.shade) === roof);
         const layer = createMeshLayer(root, mesh, mine.length, unit, depthFormat);
-        mine.forEach(({ foot, size }) => layer.add({ at: foot, yaw: turn(foot), size: size / PROP_SIZE }));
+        mine.forEach(({ foot, size }) => {
+          layer.add({ at: foot, yaw: turn(foot), size: size / PROP_SIZE });
+        });
         return layer;
       });
       const layers = [treeLayer, ...houseLayers];
-      layers.forEach(layer => layer.upload());
+      layers.forEach((layer) => {
+        layer.upload();
+      });
       return {
         drawFixed: () => {},
-        drawTrees: (frame, color, depth) => layers.forEach(layer => layer.draw(frame, color, depth)),
+        drawTrees: (frame, color, depth) =>
+          layers.forEach((layer) => {
+            layer.draw(frame, color, depth);
+          }),
         drawMoving: () => {},
       };
     },

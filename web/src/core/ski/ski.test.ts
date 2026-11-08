@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { type TrackPoint, parseGpx } from './gpx';
-import { prepare } from './prepare';
-import { liftKind, pisteColour, recognise, tilesFor } from './ski';
+import { parseGpx, type TrackPoint } from '../gpx';
+import { prepare } from '../prepare';
+import { liftKind, pisteColour, recognise, tilesFor, withPistes } from '.';
 
 // liftradar.eu's tile 10/568/350 (Kasprowy Wierch and Nosal, Zakopane), cut down to those two
 // resorts' areas and lifts, without the runs.
@@ -20,7 +20,9 @@ function liftradar(log: string[] = []): typeof fetch {
   }) as typeof fetch;
 }
 
-const offline = (async () => { throw new TypeError('Failed to fetch'); }) as unknown as typeof fetch;
+const offline = (async () => {
+  throw new TypeError('Failed to fetch');
+}) as unknown as typeof fetch;
 
 type At = [number, number, number]; // lon, lat, elevation
 
@@ -31,16 +33,30 @@ function leg(points: TrackPoint[], a: At, b: At, seconds: number, wiggleM = 0) {
   for (let k = 1; k <= n; k++) {
     const f = k / n;
     const w = (Math.sin(k * 1.7) * wiggleM) / 111_320;
-    points.push({ lon: a[0] + (b[0] - a[0]) * f + w, lat: a[1] + (b[1] - a[1]) * f + w, ele: a[2] + (b[2] - a[2]) * f, time: t0 + seconds * f });
+    points.push({
+      lon: a[0] + (b[0] - a[0]) * f + w,
+      lat: a[1] + (b[1] - a[1]) * f + w,
+      ele: a[2] + (b[2] - a[2]) * f,
+      time: t0 + seconds * f,
+    });
   }
 }
 
 const start = (at: At): TrackPoint[] => [{ lon: at[0], lat: at[1], ele: at[2], time: 1_770_000_000 }];
 
 // The stations of three lifts in the tile.
-const GASIENICOWA: [At, At] = [[19.99706, 49.23622, 1605], [19.98289, 49.23265, 1951]]; // chairlift
-const GORYCZKOWA: [At, At] = [[19.96941, 49.2449, 1354], [19.98099, 49.23247, 1958]]; // chairlift
-const DRAG: [At, At] = [[19.9657, 49.25876, 1198], [19.96177, 49.25678, 1274]]; // drag lift
+const GASIENICOWA: [At, At] = [
+  [19.99706, 49.23622, 1605],
+  [19.98289, 49.23265, 1951],
+]; // chairlift
+const GORYCZKOWA: [At, At] = [
+  [19.96941, 49.2449, 1354],
+  [19.98099, 49.23247, 1958],
+]; // chairlift
+const DRAG: [At, At] = [
+  [19.9657, 49.25876, 1198],
+  [19.96177, 49.25678, 1274],
+]; // drag lift
 
 /** A morning at Kasprowy: Gąsienicowa twice, Goryczkowa, then the drag lift lower down. */
 function kasprowyDay(): TrackPoint[] {
@@ -66,7 +82,9 @@ describe('liftKind', () => {
 
 describe('pisteColour', () => {
   const colours = (conv?: 'north_america' | 'japan') =>
-    ['novice', 'easy', 'intermediate', 'advanced', 'expert', 'freeride', 'extreme', undefined].map((difficulty) => pisteColour({ difficulty, conv }));
+    ['novice', 'easy', 'intermediate', 'advanced', 'expert', 'freeride', 'extreme', undefined].map((difficulty) =>
+      pisteColour({ difficulty, conv }),
+    );
   it("gives each difficulty its sign's colour, in each convention", () => {
     expect(colours()).toEqual(['green', 'blue', 'red', 'black', 'black', 'orange', 'orange', null]);
     expect(colours('north_america')).toEqual(['green', 'green', 'blue', 'black', 'black', 'orange', 'orange', null]);
@@ -92,9 +110,16 @@ describe('recognise', () => {
     const { day, rides, resort, attribution } = await recognise(prepare(kasprowyDay(), 'ski'), liftradar(log));
     expect(rides.map((r) => r.lift.osm)).toEqual(['way/32130815', 'way/32130815', 'way/241576428', 'way/274723583']);
     expect(day.meta.lifts?.map((l) => [l.kind, l.id])).toEqual([
-      ['chair', 'way/32130815'], ['chair', 'way/32130815'], ['chair', 'way/241576428'], ['tbar', 'way/274723583'],
+      ['chair', 'way/32130815'],
+      ['chair', 'way/32130815'],
+      ['chair', 'way/241576428'],
+      ['tbar', 'way/274723583'],
     ]);
-    expect(resort).toEqual({ name: 'Kasprowy Wierch', lr: 'pl/kasprowy-wierch', url: 'https://liftradar.eu/resort.html?r=pl/kasprowy-wierch' });
+    expect(resort).toEqual({
+      name: 'Kasprowy Wierch',
+      lr: 'pl/kasprowy-wierch',
+      url: 'https://liftradar.eu/resort.html?r=pl/kasprowy-wierch',
+    });
     expect(attribution).toBe('OpenSkiData');
     expect(log.some((url) => url.endsWith('/ski/v1/10/568/350.json?b=b1'))).toBe(true);
   });
@@ -133,7 +158,10 @@ describe('recognise', () => {
 
   it("makes a double T-bar's two tracks one lift, but not a neighbour 60 m away", async () => {
     const east = (m: number) => m / (111_320 * Math.cos((49.25 * Math.PI) / 180));
-    const track = (dx: number): [At, At] => [[19.96 + east(dx), 49.25, 1200], [19.96 + east(dx), 49.255, 1350]];
+    const track = (dx: number): [At, At] => [
+      [19.96 + east(dx), 49.25, 1200],
+      [19.96 + east(dx), 49.255, 1350],
+    ];
     const [a, b, c] = [track(0), track(10), track(60)];
     const tile = {
       v: 1,
@@ -141,9 +169,12 @@ describe('recognise', () => {
       lifts: [a, b, c].map((line, k) => ({ type: 't-bar', name: `T${k + 1}`, osm: `way/${k + 1}`, areas: [0], c: line })),
       runs: [],
     };
-    const fetcher = (async (input: string | URL | Request) => String(input).endsWith('meta.json')
-      ? new Response(JSON.stringify({ build: 'b1', attribution: 'x' }))
-      : String(input).includes('/10/568/350.json') ? new Response(JSON.stringify(tile)) : new Response('', { status: 404 })) as typeof fetch;
+    const fetcher = (async (input: string | URL | Request) =>
+      String(input).endsWith('meta.json')
+        ? new Response(JSON.stringify({ build: 'b1', attribution: 'x' }))
+        : String(input).includes('/10/568/350.json')
+          ? new Response(JSON.stringify(tile))
+          : new Response('', { status: 404 })) as typeof fetch;
     // Up each, then down beside it, back to the next one's bottom.
     const points = start(a[0]);
     for (const [bottom, top] of [a, b, c]) {
@@ -166,18 +197,55 @@ describe('recognise', () => {
       ...base,
       runs: [
         { uses: ['downhill'], difficulty: 'intermediate', c: [GASIENICOWA[1].slice(0, 2), GASIENICOWA[0].slice(0, 2)] },
-        { uses: ['downhill'], difficulty: 'easy', poly: [[[19.99, 49.235], [19.995, 49.235], [19.995, 49.238], [19.99, 49.235]]] },
-        { uses: ['nordic'], difficulty: 'easy', c: [[19.99, 49.235], [19.995, 49.236]] }, // not downhill
-        { uses: ['downhill'], c: [[19.99, 49.235], [19.995, 49.236]] }, // no difficulty
-        { uses: ['downhill'], difficulty: 'advanced', c: [[20.4, 49.2], [20.41, 49.21]] }, // 30 km away
+        {
+          uses: ['downhill'],
+          difficulty: 'easy',
+          poly: [
+            [
+              [19.99, 49.235],
+              [19.995, 49.235],
+              [19.995, 49.238],
+              [19.99, 49.235],
+            ],
+          ],
+        },
+        {
+          uses: ['nordic'],
+          difficulty: 'easy',
+          c: [
+            [19.99, 49.235],
+            [19.995, 49.236],
+          ],
+        }, // not downhill
+        {
+          uses: ['downhill'],
+          c: [
+            [19.99, 49.235],
+            [19.995, 49.236],
+          ],
+        }, // no difficulty
+        {
+          uses: ['downhill'],
+          difficulty: 'advanced',
+          c: [
+            [20.4, 49.2],
+            [20.41, 49.21],
+          ],
+        }, // 30 km away
       ],
     };
-    const fetcher = (async (input: string | URL | Request) => String(input).endsWith('meta.json')
-      ? new Response(JSON.stringify({ build: 'b1', attribution: 'x' }))
-      : String(input).includes('/10/568/350.json') ? new Response(JSON.stringify(tile)) : new Response('', { status: 404 })) as typeof fetch;
+    const fetcher = (async (input: string | URL | Request) =>
+      String(input).endsWith('meta.json')
+        ? new Response(JSON.stringify({ build: 'b1', attribution: 'x' }))
+        : String(input).includes('/10/568/350.json')
+          ? new Response(JSON.stringify(tile))
+          : new Response('', { status: 404 })) as typeof fetch;
     const { day } = await recognise(prepare(kasprowyDay(), 'ski'), fetcher);
     const pistes = day.meta.pistes!;
-    expect(pistes.map((p) => [p.colour, p.line ? 'line' : 'area'])).toEqual([['red', 'line'], ['blue', 'area']]);
+    expect(pistes.map((p) => [p.colour, p.line ? 'line' : 'area'])).toEqual([
+      ['red', 'line'],
+      ['blue', 'area'],
+    ]);
     // The red one runs down Gąsienicowa: from its top to the day's first sample, its bottom.
     const end = pistes[0]!.line!.at(-1)!;
     expect(Math.hypot(end[0] - day.samples[0]!, end[1] - day.samples[1]!)).toBeLessThan(20);
@@ -197,11 +265,19 @@ describe('recognise', () => {
         { uses: ['downhill'], difficulty: 'intermediate', ref: '22', osm: 'way/3', c: [at(0.6), [19.999, 49.234]] },
       ],
     };
-    const fetcher = (async (input: string | URL | Request) => String(input).endsWith('meta.json')
-      ? new Response(JSON.stringify({ build: 'b1', attribution: 'x' }))
-      : String(input).includes('/10/568/350.json') ? new Response(JSON.stringify(tile)) : new Response('', { status: 404 })) as typeof fetch;
+    const fetcher = (async (input: string | URL | Request) =>
+      String(input).endsWith('meta.json')
+        ? new Response(JSON.stringify({ build: 'b1', attribution: 'x' }))
+        : String(input).includes('/10/568/350.json')
+          ? new Response(JSON.stringify(tile))
+          : new Response('', { status: 404 })) as typeof fetch;
     const { day } = await recognise(prepare(kasprowyDay(), 'ski'), fetcher);
-    expect(day.meta.pistes!.map((p) => [p.colour, p.also ?? null])).toEqual([['black', null], ['red', 'black'], ['black', null], ['red', null]]);
+    expect(day.meta.pistes!.map((p) => [p.colour, p.also ?? null])).toEqual([
+      ['black', null],
+      ['red', 'black'],
+      ['black', null],
+      ['red', null],
+    ]);
   });
 
   it('names the piste of each stretch of a descent, and sums the day by colour', async () => {
@@ -218,13 +294,27 @@ describe('recognise', () => {
         { uses: ['downhill'], difficulty: 'intermediate', name: 'Dolina', ref: '5', c: [top.slice(0, 2), mid.slice(0, 2)] },
         { uses: ['downhill'], difficulty: 'intermediate', name: 'Dolina', ref: '5', c: [mid.slice(0, 2), low.slice(0, 2)] },
         // A blue piste across the red one: 40 m wide, 600 m long, two thirds of the way down it.
-        { uses: ['downhill'], difficulty: 'easy', poly: [[[-20, -300], [20, -300], [20, 300], [-20, 300], [-20, -300]]
-          .map(([dx, dy]) => [mid[0] + east(200 + dx!), mid[1] + north(200 + dy!)])] },
+        {
+          uses: ['downhill'],
+          difficulty: 'easy',
+          poly: [
+            [
+              [-20, -300],
+              [20, -300],
+              [20, 300],
+              [-20, 300],
+              [-20, -300],
+            ].map(([dx, dy]) => [mid[0] + east(200 + dx!), mid[1] + north(200 + dy!)]),
+          ],
+        },
       ],
     };
-    const fetcher = (async (input: string | URL | Request) => String(input).endsWith('meta.json')
-      ? new Response(JSON.stringify({ build: 'b1', attribution: 'x' }))
-      : String(input).includes('/10/568/350.json') ? new Response(JSON.stringify(tile)) : new Response('', { status: 404 })) as typeof fetch;
+    const fetcher = (async (input: string | URL | Request) =>
+      String(input).endsWith('meta.json')
+        ? new Response(JSON.stringify({ build: 'b1', attribution: 'x' }))
+        : String(input).includes('/10/568/350.json')
+          ? new Response(JSON.stringify(tile))
+          : new Response('', { status: 404 })) as typeof fetch;
     const points = start(bottom);
     leg(points, bottom, top, 480, 5);
     leg(points, top, mid, 90, 5);
@@ -233,7 +323,10 @@ describe('recognise', () => {
     const { descents } = await recognise(prepare(points, 'ski'), fetcher);
     // The red piste in one stretch (the blue one is crossed too briefly to count), then off it.
     const [red, off] = descents!.stretches;
-    expect(descents!.stretches.map((s) => [s.colour, s.run?.ref ?? null])).toEqual([['red', '5'], [null, null]]);
+    expect(descents!.stretches.map((s) => [s.colour, s.run?.ref ?? null])).toEqual([
+      ['red', '5'],
+      [null, null],
+    ]);
     expect(red!.metres).toBeGreaterThan(800); // its two pieces, about 850 m
     expect(red!.metres).toBeLessThan(950);
     expect(off!.metres).toBeGreaterThan(500);
@@ -252,7 +345,7 @@ describe('recognise', () => {
   });
 
   it("names the resort by the day's highest point when no lift is recognised", async () => {
-    const text = readFileSync(join(__dirname, '../../shared/samples/kasprowy-zjazd.gpx'), 'utf8');
+    const text = readFileSync(join(__dirname, '../../../../shared/samples/kasprowy-zjazd.gpx'), 'utf8');
     const { rides, resort } = await recognise(prepare(parseGpx(text, 'kasprowy-zjazd.gpx').points, 'ski'), liftradar());
     expect(rides).toEqual([]);
     expect(resort?.name).toBe('Kasprowy Wierch');
@@ -265,9 +358,10 @@ describe('recognise', () => {
   });
 
   it('plays the day as before where the tiles have nothing', async () => {
-    const empty = (async (input: string | URL | Request) => String(input).endsWith('meta.json')
-      ? new Response(JSON.stringify({ build: 'b1', attribution: 'x' }))
-      : new Response('not found', { status: 404 })) as typeof fetch;
+    const empty = (async (input: string | URL | Request) =>
+      String(input).endsWith('meta.json')
+        ? new Response(JSON.stringify({ build: 'b1', attribution: 'x' }))
+        : new Response('not found', { status: 404 })) as typeof fetch;
     const result = await recognise(prepare(kasprowyDay(), 'ski'), empty);
     expect(result.rides).toEqual([]);
     expect(result.resort).toBeNull();
@@ -279,5 +373,14 @@ describe('recognise', () => {
     const result = await recognise(prepare(kasprowyDay(), 'bike'), liftradar(log));
     expect(result.resort).toBeNull();
     expect(log).toEqual([]);
+  });
+});
+
+describe('withPistes', () => {
+  it('leaves the pistes out of the day only when they are hidden', () => {
+    const day = { meta: { pistes: [] }, samples: new Float32Array() } as never as Parameters<typeof withPistes>[0];
+    expect(withPistes(day, true)).toBe(day);
+    expect(withPistes(day, false).meta).not.toHaveProperty('pistes');
+    expect(day.meta).toHaveProperty('pistes'); // the day itself is kept as it was
   });
 });

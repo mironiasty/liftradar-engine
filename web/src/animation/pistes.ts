@@ -2,10 +2,10 @@
 // where there is none, each piste in its sign's colour, pale (LOOK.pistes). Easier pistes go first, so
 // where pistes overlap the harder one shows, as it does on a piste map.
 
-import type { DayMeta, Piste, PisteColour } from "../animation-api";
-import { LOOK } from "./look.ts";
+import type { DayMeta, Piste, PisteColour } from '../animation-api';
+import { LOOK } from './look.ts';
 
-const ORDER: PisteColour[] = ["green", "blue", "red", "orange", "black"];
+const ORDER: PisteColour[] = ['green', 'blue', 'red', 'orange', 'black'];
 
 /**
  * The pistes of `meta` over the square of half-width `half` (in the samples' units) around (cx, cy),
@@ -16,18 +16,21 @@ export function paintPistes(meta: DayMeta, cx: number, cy: number, half: number,
   const pistes = meta.pistes;
   if (!pistes?.length) return null;
   const canvas = new OffscreenCanvas(size, size);
-  const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
-  ctx.fillStyle = "#ffffff";
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+  ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, size, size);
   const px = size / (2 * half); // pixels per unit
   const at = ([x, y]: [number, number]): [number, number] => [(x - cx + half) * px, (y - cy + half) * px];
   const path = (points: [number, number][], close: boolean) => {
     ctx.beginPath();
-    points.forEach((p, k) => (k ? ctx.lineTo(...at(p)) : ctx.moveTo(...at(p))));
+    points.forEach((p, k) => {
+      if (k) ctx.lineTo(...at(p));
+      else ctx.moveTo(...at(p));
+    });
     if (close) ctx.closePath();
   };
   const width = (LOOK.pistes.widthM / groundScale) * px;
-  ctx.lineJoin = ctx.lineCap = "round";
+  ctx.lineJoin = ctx.lineCap = 'round';
   const byColour = (piste: Piste) => ORDER.indexOf(piste.colour);
   for (const piste of [...pistes].sort((a, b) => byColour(a) - byColour(b))) {
     const fill = LOOK.pistes[piste.colour];
@@ -60,12 +63,15 @@ export function paintPistes(meta: DayMeta, cx: number, cy: number, half: number,
     const [i, j] = [Math.floor((x / (2 * halfM) + 0.5) * size), Math.floor((z / (2 * halfM) + 0.5) * size)];
     if (i < 0 || j < 0 || i >= size || j >= size) return false;
     const k = (j * size + i) * 4;
-    return image.data[k] < 250 || image.data[k + 1] < 250 || image.data[k + 2] < 250;
+    return image.data[k]! < 250 || image.data[k + 1]! < 250 || image.data[k + 2]! < 250;
   };
   return { image, onPiste };
 }
 
 function darker(hex: string, by: number) {
-  const channel = (i: number) => Math.round(parseInt(hex.slice(i, i + 2), 16) * by).toString(16).padStart(2, "0");
+  const channel = (i: number) =>
+    Math.round(parseInt(hex.slice(i, i + 2), 16) * by)
+      .toString(16)
+      .padStart(2, '0');
   return `#${channel(1)}${channel(3)}${channel(5)}`;
 }

@@ -1,11 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { type TrackPoint, parseGpx } from './gpx';
-import { HIDDEN, LIFT, PrepareError, RUN, prepare, smoothStates } from './prepare';
+import { parseGpx, type TrackPoint } from './gpx';
+import { HIDDEN, LIFT, PrepareError, prepare, RUN, smoothStates } from './prepare';
 
-const sample = (name: string) =>
-  parseGpx(readFileSync(join(__dirname, '../../shared/samples', name), 'utf8'), name).points;
+const sample = (name: string) => parseGpx(readFileSync(join(__dirname, '../../../shared/samples', name), 'utf8'), name).points;
 
 /** States of every sample. */
 const states = (samples: Float32Array) => Array.from({ length: samples.length / 4 }, (_, i) => samples[i * 4 + 3]);
@@ -115,6 +114,10 @@ describe('smoothStates', () => {
   it('keeps long stretches', () => {
     const points = Array.from({ length: 12 }, (_, i) => ({ t: i * 10 }));
     const flags = [false, false, true, true, true, true, true, true, true, false, false, false];
-    expect(smoothStates(points, flags).slice(2, 9).every((s) => s)).toBe(true);
+    expect(
+      smoothStates(points, flags)
+        .slice(2, 9)
+        .every((s) => s),
+    ).toBe(true);
   });
 });

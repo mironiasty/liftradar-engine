@@ -3,13 +3,20 @@
 
 import type { Activity, PropLook } from '@animation';
 import { createRecorder } from '@animation';
-import sample from '../../shared/samples/kasprowy-zjazd.gpx?raw';
-import { parseGpx } from './gpx';
-import { prepare } from './prepare';
+import sample from '../../../shared/samples/kasprowy-zjazd.gpx?raw';
+import { parseGpx } from '../core/gpx';
+import { prepare } from '../core/prepare';
 
-const WIDTH = 1920, HEIGHT = 1080, FPS = 30, SECONDS = 30, WARMUP = 30;
+const WIDTH = 1920,
+  HEIGHT = 1080,
+  FPS = 30,
+  SECONDS = 30,
+  WARMUP = 30;
 /** Frames pictured for the side-by-side: the opening wide view, and the rider up close. */
-const SHOTS = [{ frame: 45, name: 'wide view' }, { frame: 450, name: 'close up' }];
+const SHOTS = [
+  { frame: 45, name: 'wide view' },
+  { frame: 450, name: 'close up' },
+];
 const CASES: { name: string; activity: Activity }[] = [
   { name: 'Ski day (snowy pines, lift)', activity: 'ski' },
   { name: 'Bike ride (forest and town props)', activity: 'bike' },
@@ -17,7 +24,9 @@ const CASES: { name: string; activity: Activity }[] = [
 
 type Result = { case: string; props: PropLook; run: number; median: number; p95: number; worst: number; mean: number };
 
-const status = (text: string) => { document.getElementById('status')!.textContent = text; };
+const status = (text: string) => {
+  document.getElementById('status')!.textContent = text;
+};
 const results: Result[] = [];
 (window as unknown as { bench: Result[] }).bench = results;
 
@@ -25,10 +34,20 @@ async function run(activity: Activity, props: PropLook, shots: boolean, label: s
   const track = parseGpx(sample, 'kasprowy-zjazd.gpx');
   const canvas = document.createElement('canvas');
   let ready!: () => void, failed!: (e: Error) => void;
-  const loaded = new Promise<void>((resolve, reject) => { ready = resolve; failed = reject; });
+  const loaded = new Promise<void>((resolve, reject) => {
+    ready = resolve;
+    failed = reject;
+  });
   const recorder = createRecorder(canvas, prepare(track.points, activity), {
-    activity, props, pace: { kind: 'fixed', seconds: SECONDS }, width: WIDTH, height: HEIGHT,
-    onStatus: (s) => { if (s === 'ready') ready(); else if (typeof s !== 'string') failed(new Error(`${s.error} ${s.detail ?? ''}`)); },
+    activity,
+    props,
+    pace: { kind: 'fixed', seconds: SECONDS },
+    width: WIDTH,
+    height: HEIGHT,
+    onStatus: (s) => {
+      if (s === 'ready') ready();
+      else if (typeof s !== 'string') failed(new Error(`${s.error} ${s.detail ?? ''}`));
+    },
   });
   try {
     await loaded;
@@ -66,8 +85,14 @@ const quantile = (sorted: number[], q: number) => sorted[Math.min(sorted.length 
 function report(result: Result) {
   results.push(result);
   const row = document.createElement('tr');
-  const cells = [result.case, result.props, String(result.run), ...[result.median, result.p95, result.worst, result.mean].map((v) => v.toFixed(2)),
-    (1000 / result.mean).toFixed(0), ((result.mean * SECONDS * FPS) / 1000).toFixed(1)];
+  const cells = [
+    result.case,
+    result.props,
+    String(result.run),
+    ...[result.median, result.p95, result.worst, result.mean].map((v) => v.toFixed(2)),
+    (1000 / result.mean).toFixed(0),
+    ((result.mean * SECONDS * FPS) / 1000).toFixed(1),
+  ];
   row.innerHTML = cells.map((c) => `<td>${c}</td>`).join('');
   document.querySelector('#results tbody')!.append(row);
 }
@@ -83,8 +108,12 @@ async function main() {
         const times = await run(activity, props, round === 1, name);
         const sorted = [...times].sort((a, b) => a - b);
         report({
-          case: name, props, run: round,
-          median: quantile(sorted, 0.5), p95: quantile(sorted, 0.95), worst: sorted[sorted.length - 1]!,
+          case: name,
+          props,
+          run: round,
+          median: quantile(sorted, 0.5),
+          p95: quantile(sorted, 0.95),
+          worst: sorted[sorted.length - 1]!,
           mean: times.reduce((sum, t) => sum + t, 0) / times.length,
         });
       }

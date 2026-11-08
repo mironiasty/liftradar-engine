@@ -4,12 +4,36 @@
 // upper body's own direction, and the slope. The board runs along z, the rider faces +x (the toe
 // edge), left foot forward.
 
-import { buildParts } from "./liftModel.ts";
-import { DRESS, type Dress } from "./parts.ts";
+import { buildParts } from './liftModel.ts';
+import { DRESS, type Dress } from './parts.ts';
 import {
-  FOREARM, SHIN, THIGH, TORSO, UPPER_ARM, about, add, aim, apply, head, heightOf, hips, joint, limb, mul, pitchBy,
-  rollBy, sides, times, torso, unit, yawBy, type Figure, type FigurePose, type M4, type V3,
-} from "./rig.ts";
+  about,
+  add,
+  aim,
+  apply,
+  type Figure,
+  type FigurePose,
+  FOREARM,
+  head,
+  heightOf,
+  hips,
+  joint,
+  limb,
+  type M4,
+  mul,
+  pitchBy,
+  rollBy,
+  SHIN,
+  sides,
+  THIGH,
+  TORSO,
+  times,
+  torso,
+  UPPER_ARM,
+  unit,
+  type V3,
+  yawBy,
+} from './rig.ts';
 
 const STANCE = 2.8; // each foot from the middle of the board
 const ANKLE = 2; // above the snow
@@ -17,7 +41,8 @@ const HIP_APART = 1.6; // each leg from the middle of the hips
 const SHOULDER: V3 = [2.7, 5, 0]; // on the torso, from the hip
 const OPEN = 0.35; // the shoulders open this far toward the nose
 const MAX_TURN = 0.6;
-const LEAN = 0.4, LEAN_UPPER = 0.2; // radians per unit of lean: the whole rider, then the upper body back
+const LEAN = 0.4,
+  LEAN_UPPER = 0.2; // radians per unit of lean: the whole rider, then the upper body back
 
 const B = { board: 0, shinL: 1, shinR: 2, thighL: 3, thighR: 4, torso: 5, head: 6, upperArmL: 7, upperArmR: 8, forearmL: 9, forearmR: 10 };
 const BONES = 11;
@@ -27,24 +52,34 @@ type Part = Parameters<typeof buildParts>[0][number];
 const meshFor = (dress: Dress) => {
   const c = DRESS[dress];
   return buildParts([
-  // A twin-tip board, both ends turned up, with a boot in its binding at each foot.
-  { bone: B.board, draw: ({ box }) => {
-    box([-1.8, 0, -7.6], [1.8, 0.6, 7.6], c.board, 0.3);
-    box([-1.8, 0.1, 7.1], [1.8, 0.6, 10], c.board, 0.3, 0.35);
-    box([-1.8, 0.1, -10], [1.8, 0.6, -7.1], c.board, 0.3, -0.35);
-    for (const z of [-STANCE, STANCE]) box([-2, 0.6, z - 1.25], [2.1, 2.9, z + 1.25], c.boot, 0.9);
-  } },
-  ...sides.flatMap(([, k]): Part[] => [
-    { bone: B[`thigh${k}`], draw: limb(THIGH, 1.6, 1.4, c.leg) },
-    { bone: B[`shin${k}`], draw: limb(SHIN, 1.4, 1.3, c.leg) },
-    { bone: B[`upperArm${k}`], tint: true, draw: s => { s.ball([0, 0, 0], 1.15, "torso"); limb(UPPER_ARM, 1.05, 1, "torso")(s); } },
-    { bone: B[`forearm${k}`], tint: true, draw: ({ rod }) => rod([0, 0, 0], [0, FOREARM - 0.3, 0], 1, "torso", 0.95) },
-    { bone: B[`forearm${k}`], draw: ({ ball }) => ball([0, FOREARM, 0], 1.15, c.glove) },
-  ]),
-  { bone: B.torso, draw: s => hips(s, c.leg) },
-  { bone: B.torso, tint: true, draw: torso },
-  { bone: B.head, draw: head(dress === "fantasy" ? "hood" : "helmet") },
-]);
+    // A twin-tip board, both ends turned up, with a boot in its binding at each foot.
+    {
+      bone: B.board,
+      draw: ({ box }) => {
+        box([-1.8, 0, -7.6], [1.8, 0.6, 7.6], c.board, 0.3);
+        box([-1.8, 0.1, 7.1], [1.8, 0.6, 10], c.board, 0.3, 0.35);
+        box([-1.8, 0.1, -10], [1.8, 0.6, -7.1], c.board, 0.3, -0.35);
+        for (const z of [-STANCE, STANCE]) box([-2, 0.6, z - 1.25], [2.1, 2.9, z + 1.25], c.boot, 0.9);
+      },
+    },
+    ...sides.flatMap(([, k]): Part[] => [
+      { bone: B[`thigh${k}`], draw: limb(THIGH, 1.6, 1.4, c.leg) },
+      { bone: B[`shin${k}`], draw: limb(SHIN, 1.4, 1.3, c.leg) },
+      {
+        bone: B[`upperArm${k}`],
+        tint: true,
+        draw: (s) => {
+          s.ball([0, 0, 0], 1.15, 'torso');
+          limb(UPPER_ARM, 1.05, 1, 'torso')(s);
+        },
+      },
+      { bone: B[`forearm${k}`], tint: true, draw: ({ rod }) => rod([0, 0, 0], [0, FOREARM - 0.3, 0], 1, 'torso', 0.95) },
+      { bone: B[`forearm${k}`], draw: ({ ball }) => ball([0, FOREARM, 0], 1.15, c.glove) },
+    ]),
+    { bone: B.torso, draw: (s) => hips(s, c.leg) },
+    { bone: B.torso, tint: true, draw: torso },
+    { bone: B.head, draw: head(dress === 'fantasy' ? 'hood' : 'helmet') },
+  ]);
 };
 
 /**
@@ -74,7 +109,9 @@ function pose({ crouch: c, lean, turn, slope }: FigurePose, out: Float32Array, a
   bones[B.torso] = mul(upper, torsoM);
   // The head turns further, to look down the board.
   bones[B.head] = mul(upper, aim(neck, add(neck, [0.2, 1, 0.1]), unit([0.9, -0.1, 1])));
-  const across: V3 = [torsoM[0], torsoM[1], torsoM[2]], up: V3 = [torsoM[4], torsoM[5], torsoM[6]], chest: V3 = [torsoM[8], torsoM[9], torsoM[10]];
+  const across: V3 = [torsoM[0], torsoM[1], torsoM[2]],
+    up: V3 = [torsoM[4], torsoM[5], torsoM[6]],
+    chest: V3 = [torsoM[8], torsoM[9], torsoM[10]];
   for (const [s, k] of sides) {
     // Arms out to the sides for balance, the front one a little higher, elbows bent forward.
     const shoulder = apply(torsoM, [s * SHOULDER[0], SHOULDER[1], SHOULDER[2]]);
@@ -85,10 +122,12 @@ function pose({ crouch: c, lean, turn, slope }: FigurePose, out: Float32Array, a
     bones[B[`forearm${k}`]] = mul(upper, aim(elbow, hand, chest));
   }
   const roll = rollBy(lean * LEAN);
-  bones.forEach((bone, i) => out.set(mul(roll, bone), at + i * 16));
+  bones.forEach((bone, i) => {
+    out.set(mul(roll, bone), at + i * 16);
+  });
 }
 
-export const snowboarder: Figure = { mesh: meshFor("modern"), bones: BONES, pose, height: 0 };
+export const snowboarder: Figure = { mesh: meshFor('modern'), bones: BONES, pose, height: 0 };
 snowboarder.height = heightOf(snowboarder, B.head);
 /** The same snowboarder, part for part, dressed for the fantasy world: a hood, a wooden board. */
-export const fantasySnowboarder: Figure = { ...snowboarder, mesh: meshFor("fantasy") };
+export const fantasySnowboarder: Figure = { ...snowboarder, mesh: meshFor('fantasy') };

@@ -3,15 +3,16 @@
 // as the camera comes closer. A sprite is 3 vec4: foot + kind, unused, and the tree's snow or the
 // house's roof shade + size. The lift and every rider are solid (meshes.ts, rig.ts).
 
-import tgpu, { type TgpuRoot } from "typegpu";
-import * as d from "typegpu/data";
-import * as std from "typegpu/std";
-import { SAMPLES } from "./terrainLayer.ts";
-import type { FigureFrame, Pine, Stage, Vec3 } from "./stage.ts";
-import { houseFigure, pineTree } from "./toonFigures.ts";
+import tgpu, { type TgpuRoot } from 'typegpu';
+import * as d from 'typegpu/data';
+import * as std from 'typegpu/std';
+import type { FigureFrame, Pine, Stage, Vec3 } from './stage.ts';
+import { SAMPLES } from './terrainLayer.ts';
+import { houseFigure, pineTree } from './toonFigures.ts';
 
 const FLOATS = 12;
-const PINE = 1, HOUSE = 2;
+const PINE = 1,
+  HOUSE = 2;
 const PROP_NUDGE = d.f32(8); // props count as this much nearer, in figure units, not to sink into the ground they stand on
 const SpriteParams = d.struct({ viewProj: d.mat4x4f, viewPx: d.vec2f, scale: d.f32, unit: d.f32, eye: d.vec3f });
 
@@ -28,19 +29,19 @@ function createSpriteList(capacity: number) {
 }
 
 function createSpriteLayer(root: TgpuRoot, list: ReturnType<typeof createSpriteList>, depthFormat: GPUTextureFormat, unit: number) {
-  const buffer = root.createBuffer(d.arrayOf(d.vec4f, list.data.length / 4)).$usage("storage");
-  const sprites = buffer.as("readonly");
+  const buffer = root.createBuffer(d.arrayOf(d.vec4f, list.data.length / 4)).$usage('storage');
+  const sprites = buffer.as('readonly');
   const params = root.createUniform(SpriteParams);
 
   /** Clip position of a world point, pulled slightly toward the camera so it wins against the ground. */
   const toClip = (p: d.v3f) => {
-    "use gpu";
+    'use gpu';
     const c = params.$.viewProj.mul(d.vec4f(p, 1));
     return d.vec4f(c.xy, c.z - 0.0015 * c.w, c.w);
   };
   /** CSS pixels from the bottom-left corner (y up) of a clip position. */
   const toPx = (c: d.v4f) => {
-    "use gpu";
+    'use gpu';
     return c.xy.div(c.w).mul(0.5).add(0.5).mul(params.$.viewPx);
   };
 
@@ -48,9 +49,9 @@ function createSpriteLayer(root: TgpuRoot, list: ReturnType<typeof createSpriteL
     in: { vertexIndex: d.builtin.vertexIndex, instanceIndex: d.builtin.instanceIndex },
     out: { pos: d.builtin.position, uv: d.vec2f, kind: d.f32, a: d.vec4f },
   })(({ vertexIndex, instanceIndex }) => {
-    "use gpu";
-    const one = d.vec4f(sprites.$[instanceIndex * 3]);
-    const three = d.vec4f(sprites.$[instanceIndex * 3 + 2]);
+    'use gpu';
+    const one = d.vec4f(sprites.$[instanceIndex * 3]!);
+    const three = d.vec4f(sprites.$[instanceIndex * 3 + 2]!);
     const kind = one.w;
     const scale = params.$.scale;
     let cx = d.f32(-1);
@@ -85,7 +86,7 @@ function createSpriteLayer(root: TgpuRoot, list: ReturnType<typeof createSpriteL
     in: { uv: d.vec2f, kind: d.f32, a: d.vec4f },
     out: d.vec4f,
   })(({ uv, kind, a }) => {
-    "use gpu";
+    'use gpu';
     const aa = 1 / params.$.scale;
     if (kind < 1.5) {
       return pineTree(uv, a.xy, a.z, a.w, aa);
@@ -94,25 +95,28 @@ function createSpriteLayer(root: TgpuRoot, list: ReturnType<typeof createSpriteL
   });
 
   const pipeline = root.createRenderPipeline({
-    vertex, fragment,
+    vertex,
+    fragment,
     targets: {
       blend: {
-        color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha", operation: "add" },
-        alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha", operation: "add" },
+        color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+        alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
       },
     },
-    primitive: { topology: "triangle-list", cullMode: "none" },
-    depthStencil: { format: depthFormat, depthWriteEnabled: false, depthCompare: "less-equal" },
+    primitive: { topology: 'triangle-list', cullMode: 'none' },
+    depthStencil: { format: depthFormat, depthWriteEnabled: false, depthCompare: 'less-equal' },
     multisample: { count: SAMPLES },
   });
 
   return {
-    upload() { buffer.write(list.data.buffer as ArrayBuffer); },
+    upload() {
+      buffer.write(list.data.buffer as ArrayBuffer);
+    },
     draw(frame: FigureFrame, color: GPUTextureView, depth: GPUTextureView) {
       params.write({ viewProj: frame.viewProj, viewPx: frame.viewPx, scale: frame.scale, unit, eye: frame.eye });
       pipeline
-        .withColorAttachment({ view: color, loadOp: "load", storeOp: "store" })
-        .withDepthStencilAttachment({ view: depth, depthLoadOp: "load", depthStoreOp: "store" })
+        .withColorAttachment({ view: color, loadOp: 'load', storeOp: 'store' })
+        .withDepthStencilAttachment({ view: depth, depthLoadOp: 'load', depthStoreOp: 'store' })
         .draw(6, list.count);
     },
   };
@@ -121,7 +125,9 @@ function createSpriteLayer(root: TgpuRoot, list: ReturnType<typeof createSpriteL
 /** Trees and houses (`pines`, bare on a ride, snowy otherwise). `unit` is world metres per figure unit. */
 export function createToonStage(pines: Pine[], unit: number, ride = false): Stage {
   const trees = createSpriteList(pines.length);
-  pines.forEach(({ foot, size, house, shade = 0 }) => trees.add(house ? HOUSE : PINE, foot, [0, 0, 0, 0], [house ? shade : ride ? 0 : 1, 0, 0, size]));
+  pines.forEach(({ foot, size, house, shade = 0 }) => {
+    trees.add(house ? HOUSE : PINE, foot, [0, 0, 0, 0], [house ? shade : ride ? 0 : 1, 0, 0, size]);
+  });
 
   return {
     clear() {},

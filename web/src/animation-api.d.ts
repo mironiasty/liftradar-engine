@@ -1,11 +1,11 @@
 // What the app sees of the animation engine (src/animation). The app imports it as '@animation'
 // (tsconfig paths and the Vite alias point there): TypeScript checks the app against this file
-// alone, and src/animation/player.ts is checked against it in tsconfig.animation.json.
+// alone, and src/animation/player.ts is checked against it.
 
 export type Activity = 'ski' | 'board' | 'bike' | 'run';
 
 /**
- * A route as evenly timed samples, as src/prepare.ts builds it from a GPX file: vec4 (x, y, km/h,
+ * A route as evenly timed samples, as src/core/prepare.ts builds it from a GPX file: vec4 (x, y, km/h,
  * state) per sample in `samples` (state 0 moving, 1 on a lift, -1 a recording gap), and the
  * altitude of each in `altitude`. x and y are mercator metres from `origin`.
  */
@@ -28,9 +28,9 @@ export interface DayMeta {
   samples: number;
   /** One activity per recording: its first sample, how many, and its local time of day in seconds. */
   activities: { offset: number; count: number; start_tod: number }[];
-  /** The lifts recognised on the map (src/ski.ts). Rides without one are chairlifts along the route. */
+  /** The lifts recognised on the map (src/core/ski/). Rides without one are chairlifts along the route. */
   lifts?: RecognisedLift[];
-  /** The resort's downhill pistes around the route (src/ski.ts), painted on the snow. */
+  /** The resort's downhill pistes around the route (src/core/ski/), painted on the snow. */
   pistes?: Piste[];
 }
 
@@ -77,11 +77,7 @@ export interface Day {
 export type PlayerPace = { kind: 'speed'; factor: number } | { kind: 'fixed'; seconds: number };
 
 /** What the preview is doing: loading, playing, or why it can't. */
-export type PlayerStatus =
-  | 'terrain'
-  | 'map'
-  | 'ready'
-  | { error: 'webgpu' | 'tiles' | 'no-runs' | 'failed'; detail?: string };
+export type PlayerStatus = 'terrain' | 'map' | 'ready' | { error: 'webgpu' | 'tiles' | 'no-runs' | 'failed'; detail?: string };
 
 export interface PlayerFrame {
   /** Seconds into the animation, and its whole length. */

@@ -5,12 +5,12 @@
 // (x east, y up, z south, metres). It is lit by a movable sun: every frame, the shadows the
 // mountains cast are ray-marched into a light map. A tracks texture marks where you have skied.
 
-import tgpu, { type TgpuRoot } from "typegpu";
-import * as d from "typegpu/data";
-import * as std from "typegpu/std";
-import type { MapStyle } from "../animation-api";
-import { hexToVec3, rgb } from "./common.ts";
-import { LOOK } from "./look.ts";
+import tgpu, { type TgpuRoot } from 'typegpu';
+import * as d from 'typegpu/data';
+import * as std from 'typegpu/std';
+import type { MapStyle } from '../animation-api';
+import { hexToVec3, rgb } from './common.ts';
+import { LOOK } from './look.ts';
 
 export const TerrainParams = d.struct({
   viewProj: d.mat4x4f,
@@ -35,28 +35,34 @@ const SHALLOWS_PX = d.f32(9);
 const DEEP_PX = d.f32(30);
 const EDGE_HAZE = d.f32(0.09); // of the map's width: the land melts into the sky over this much
 
-export type Ground = "snow" | "street";
+export type Ground = 'snow' | 'street';
 
 // The fantasy map's inks and papers (LOOK.fantasyMap).
 const F = LOOK.fantasyMap;
-const PAPER = hexToVec3(F.paper), STAIN = hexToVec3(F.paperStain), LOWLAND = hexToVec3(F.lowland), ROCK = hexToVec3(F.rock);
-const TRACK_INK = hexToVec3(F.trail[2]);
+const PAPER = hexToVec3(F.paper),
+  STAIN = hexToVec3(F.paperStain),
+  LOWLAND = hexToVec3(F.lowland),
+  ROCK = hexToVec3(F.rock);
+const TRACK_INK = hexToVec3(F.trail[2]!);
 const GROOVE_STEEP = 2; // how steeply a groove's walls tilt the ground's light
-const INK = hexToVec3(F.ink), FOREST = hexToVec3(F.forest), OLD_WATER = hexToVec3(F.water), OLD_DEEP = hexToVec3(F.waterDeep);
-const PAPER_SHADE = d.vec3f(...rgb(F.shade).map((v, i) => v / rgb(F.paper)[i]) as [number, number, number]); // what paper turns to in shadow, as a tint
+const INK = hexToVec3(F.ink),
+  FOREST = hexToVec3(F.forest),
+  OLD_WATER = hexToVec3(F.water),
+  OLD_DEEP = hexToVec3(F.waterDeep);
+const PAPER_SHADE = d.vec3f(...(rgb(F.shade).map((v, i) => v / rgb(F.paper)[i]!) as [number, number, number])); // what paper turns to in shadow, as a tint
 const FANTASY_SKY = hexToVec3(F.sky);
 const FANTASY_SKY_RGBA = [...rgb(F.sky), 1] as const;
 const CONTOUR_M = d.f32(F.contourM);
 const TREELINE_M = d.f32(LOOK.pines.treelineM);
 
 const hash2 = (p: d.v2f) => {
-  "use gpu";
+  'use gpu';
   return std.fract(std.sin(std.dot(p, d.vec2f(127.1, 311.7))) * 43758.5453);
 };
 
 /** Smooth value noise, about 0 to 1, varying once per unit. */
 const valueNoise = (p: d.v2f) => {
-  "use gpu";
+  'use gpu';
   const i = std.floor(p);
   const f = std.fract(p);
   const u = f.mul(f).mul(d.vec2f(3, 3).sub(f.mul(2)));
@@ -70,7 +76,7 @@ const valueNoise = (p: d.v2f) => {
  * wide. Lines fade out where they'd crowd closer than a few pixels, so the far land doesn't shimmer.
  */
 const isoLine = (v: number, width: number) => {
-  "use gpu";
+  'use gpu';
   const f = std.fract(v);
   const dist = std.min(f, 1 - f);
   const w = std.fwidth(v);
@@ -78,19 +84,25 @@ const isoLine = (v: number, width: number) => {
 };
 
 export const SAMPLES = 4; // per pixel on screen, so edges are smooth
-const LIGHT_FORMAT = "rgba8unorm";
+const LIGHT_FORMAT = 'rgba8unorm';
 const SHADOW_STEPS = 48;
 
 /**
  * `tracks` is a texture over the terrain square: r = groove (0..1), g = its outline, a little wider,
  * a = how fast you went there (0..1).
  */
-export function createTerrainLayer(root: TgpuRoot, depthFormat: GPUTextureFormat, tracks: TerrainTracks, ground: Ground, map: MapStyle = "cartoon") {
-  const fantasy = map === "fantasy";
+export function createTerrainLayer(
+  root: TgpuRoot,
+  depthFormat: GPUTextureFormat,
+  tracks: TerrainTracks,
+  ground: Ground,
+  map: MapStyle = 'cartoon',
+) {
+  const fantasy = map === 'fantasy';
   const sky = fantasy ? FANTASY_SKY : SKY;
   const skyRgba = fantasy ? FANTASY_SKY_RGBA : SKY_RGBA;
   const params = root.createUniform(TerrainParams);
-  const linear = root.createSampler({ magFilter: "linear", minFilter: "linear" });
+  const linear = root.createSampler({ magFilter: 'linear', minFilter: 'linear' });
   const trackMap = tracks;
   const trackStep = 1.5 / tracks.size; // how far apart the groove's slope is measured, in uv
   let draw: ((color: GPUTextureView, depth: GPUTextureView) => void) | null = null;
@@ -98,29 +110,31 @@ export function createTerrainLayer(root: TgpuRoot, depthFormat: GPUTextureFormat
   return {
     /** Replace the terrain with an n x n row-major height grid. */
     set(heightData: Float32Array, n: number, map?: ImageData) {
-      const heightBuffer = root.createBuffer(d.arrayOf(d.f32, n * n)).$usage("storage");
+      const heightBuffer = root.createBuffer(d.arrayOf(d.f32, n * n)).$usage('storage');
       heightBuffer.write(heightData.buffer as ArrayBuffer);
-      const heights = heightBuffer.as("readonly");
+      const heights = heightBuffer.as('readonly');
       // Sunlight per spot (1 lit, 0 in a mountain's shadow), at twice the grid resolution.
       const lightSize = 2 * (n - 1);
-      const lightMap = root.createTexture({ size: [lightSize, lightSize], format: LIGHT_FORMAT }).$usage("sampled", "render");
+      const lightMap = root.createTexture({ size: [lightSize, lightSize], format: LIGHT_FORMAT }).$usage('sampled', 'render');
       lightMap.clear([1, 1, 1, 1]);
       const lightView = lightMap.createView();
-      const mapTexture = root.createTexture({ size: [map?.width ?? 1, map?.height ?? 1], format: LIGHT_FORMAT }).$usage("sampled", "render");
+      const mapTexture = root
+        .createTexture({ size: [map?.width ?? 1, map?.height ?? 1], format: LIGHT_FORMAT })
+        .$usage('sampled', 'render');
       // No picture: plain white, which leaves the snow as it is.
       mapTexture.write((map?.data ?? new Uint8ClampedArray([255, 255, 255, 255])).buffer as ArrayBuffer);
       const mapView = mapTexture.createView();
 
       const heightAtCell = (col: number, row: number) => {
-        "use gpu";
+        'use gpu';
         const c = std.clamp(col, 0, d.i32(params.$.gridN) - 1);
         const r = std.clamp(row, 0, d.i32(params.$.gridN) - 1);
-        return heights.$[d.u32(r) * params.$.gridN + d.u32(c)];
+        return heights.$[d.u32(r) * params.$.gridN + d.u32(c)]!;
       };
 
       /** Bilinear terrain height at a world x, z. */
       const heightAtWorld = (x: number, z: number) => {
-        "use gpu";
+        'use gpu';
         const halfSize = d.f32(params.$.gridN - 1) * params.$.gridSpacing * 0.5;
         const fx = (x + halfSize) / params.$.gridSpacing;
         const fz = (z + halfSize) / params.$.gridSpacing;
@@ -135,7 +149,7 @@ export function createTerrainLayer(root: TgpuRoot, depthFormat: GPUTextureFormat
 
       /** Texture coordinates of a world x, z on the terrain square. */
       const terrainUv = (world: d.v3f) => {
-        "use gpu";
+        'use gpu';
         const size = d.f32(params.$.gridN - 1) * params.$.gridSpacing;
         return world.xz.div(size).add(0.5);
       };
@@ -146,7 +160,7 @@ export function createTerrainLayer(root: TgpuRoot, depthFormat: GPUTextureFormat
         in: { vertexIndex: d.builtin.vertexIndex },
         out: { pos: d.builtin.position },
       })(({ vertexIndex }) => {
-        "use gpu";
+        'use gpu';
         let pos = d.vec4f(-1, -1, 0, 1);
         if (vertexIndex === 1) {
           pos = d.vec4f(3, -1, 0, 1);
@@ -161,7 +175,7 @@ export function createTerrainLayer(root: TgpuRoot, depthFormat: GPUTextureFormat
         in: { pos: d.builtin.position },
         out: d.vec4f,
       })(({ pos }) => {
-        "use gpu";
+        'use gpu';
         const halfSize = d.f32(params.$.gridN - 1) * params.$.gridSpacing * 0.5;
         const uv = pos.xy.div(d.f32(lightSize));
         const x = uv.x * 2 * halfSize - halfSize;
@@ -175,14 +189,14 @@ export function createTerrainLayer(root: TgpuRoot, depthFormat: GPUTextureFormat
           if (std.abs(p.x) > halfSize || std.abs(p.z) > halfSize) {
             break;
           }
-          light = std.min(light, 10 * (p.y - heightAtWorld(p.x, p.z)) / t);
+          light = std.min(light, (10 * (p.y - heightAtWorld(p.x, p.z))) / t);
           t = t * 1.1 + params.$.gridSpacing * 0.5;
         }
         return d.vec4f(d.vec3f(std.smoothstep(0, 1, std.clamp(light, 0, 1))), 1);
       });
 
       const fogged = (rgb: d.v3f, world: d.v3f) => {
-        "use gpu";
+        'use gpu';
         const fog = std.smoothstep(params.$.fogNear, params.$.fogFar, std.length(world.sub(params.$.eye)));
         return d.vec4f(std.mix(rgb, sky, fog), 1);
       };
@@ -191,7 +205,7 @@ export function createTerrainLayer(root: TgpuRoot, depthFormat: GPUTextureFormat
         in: { vertexIndex: d.builtin.vertexIndex },
         out: { pos: d.builtin.position, normal: d.vec3f, world: d.vec3f },
       })(({ vertexIndex }) => {
-        "use gpu";
+        'use gpu';
         const quad = std.intdiv(vertexIndex, 6);
         const corner = vertexIndex % 6;
         const cells = params.$.gridN - 1;
@@ -214,15 +228,17 @@ export function createTerrainLayer(root: TgpuRoot, depthFormat: GPUTextureFormat
 
       /** Cel shading: 1 in full light, down in flat steps. */
       const bands = (light: number) => {
-        "use gpu";
-        return 0.34 * std.smoothstep(0.17, 0.2, light) + 0.33 * std.smoothstep(0.42, 0.45, light) + 0.33 * std.smoothstep(0.68, 0.71, light);
+        'use gpu';
+        return (
+          0.34 * std.smoothstep(0.17, 0.2, light) + 0.33 * std.smoothstep(0.42, 0.45, light) + 0.33 * std.smoothstep(0.68, 0.71, light)
+        );
       };
 
       const toonFragment = tgpu.fragmentFn({
         in: { normal: d.vec3f, world: d.vec3f },
         out: d.vec4f,
       })(({ normal, world }) => {
-        "use gpu";
+        'use gpu';
         const n = std.normalize(normal);
         const uv = terrainUv(world);
         const sunlight = std.textureSample(lightView.$, linear.$, uv).x;
@@ -230,8 +246,10 @@ export function createTerrainLayer(root: TgpuRoot, depthFormat: GPUTextureFormat
         // Your tracks are a groove pressed into the snow: its walls bend the ground's normal, so the
         // wall turned from the sun falls into shade and the one facing it catches the light.
         const across = d.vec2f(
-          std.textureSample(trackMap.view.$, linear.$, uv.add(d.vec2f(trackStep, 0))).x - std.textureSample(trackMap.view.$, linear.$, uv.sub(d.vec2f(trackStep, 0))).x,
-          std.textureSample(trackMap.view.$, linear.$, uv.add(d.vec2f(0, trackStep))).x - std.textureSample(trackMap.view.$, linear.$, uv.sub(d.vec2f(0, trackStep))).x,
+          std.textureSample(trackMap.view.$, linear.$, uv.add(d.vec2f(trackStep, 0))).x -
+            std.textureSample(trackMap.view.$, linear.$, uv.sub(d.vec2f(trackStep, 0))).x,
+          std.textureSample(trackMap.view.$, linear.$, uv.add(d.vec2f(0, trackStep))).x -
+            std.textureSample(trackMap.view.$, linear.$, uv.sub(d.vec2f(0, trackStep))).x,
         );
         const pressed = std.normalize(n.add(d.vec3f(across.x, 0, across.y).mul(GROOVE_STEEP)));
         const wall = (std.dot(pressed, params.$.sunDir) - std.dot(n, params.$.sunDir)) * std.mix(0.4, 1, sunlight);
@@ -244,7 +262,11 @@ export function createTerrainLayer(root: TgpuRoot, depthFormat: GPUTextureFormat
         const bare = std.smoothstep(0.69, 0.68, n.y);
         // Its floor packed snow, a little greyer the faster you went, and the wall in shade a soft
         // grey-blue, smoothly rather than in the land's bands.
-        const floor = std.mix(snow, snow.mul(std.mix(d.vec3f(0.93, 0.95, 0.99), d.vec3f(0.82, 0.85, 0.92), track.w)), std.smoothstep(0.4, 0.7, track.x));
+        const floor = std.mix(
+          snow,
+          snow.mul(std.mix(d.vec3f(0.93, 0.95, 0.99), d.vec3f(0.82, 0.85, 0.92), track.w)),
+          std.smoothstep(0.4, 0.7, track.x),
+        );
         const shaded = std.mix(floor, floor.mul(d.vec3f(0.7, 0.76, 0.88)), std.clamp(-wall * 1.6, 0, 1));
         // An ink line where the land turns away from you: ridges and the edges of the mountain.
         const facing = std.dot(n, std.normalize(params.$.eye.sub(world)));
@@ -255,14 +277,14 @@ export function createTerrainLayer(root: TgpuRoot, depthFormat: GPUTextureFormat
 
       /** The land melting into the sky near the edge of the scene, so it doesn't end in a straight line. */
       const hazed = (rgb: d.v4f, uv: d.v2f) => {
-        "use gpu";
+        'use gpu';
         const edge = std.max(std.abs(uv.x - 0.5), std.abs(uv.y - 0.5));
         return d.vec4f(std.mix(rgb.xyz, sky, std.smoothstep(0.5 - EDGE_HAZE, 0.5 - 0.01, edge)), 1);
       };
 
       /** Old paper, blotched with age, over the land. */
       const parchment = (world: d.v3f) => {
-        "use gpu";
+        'use gpu';
         const p = world.xz.div(params.$.gridSpacing * 9);
         const blot = valueNoise(p) * 0.65 + valueNoise(p.mul(2.7)) * 0.35;
         return std.mix(PAPER, STAIN, std.smoothstep(0.35, 0.9, blot) * 0.55);
@@ -270,7 +292,7 @@ export function createTerrainLayer(root: TgpuRoot, depthFormat: GPUTextureFormat
 
       /** Ink over the shaded paper: contour lines, bolder every fifth, and hatching in the shadows. */
       const inked = (rgb: d.v3f, world: d.v3f, light: number, strength: number) => {
-        "use gpu";
+        'use gpu';
         const shaded = std.mix(rgb.mul(PAPER_SHADE), rgb, 0.3 + 0.7 * light);
         // Hatching only in the deeper shadows, as an engraver would.
         const hatch = isoLine((world.x - world.z) / (params.$.gridSpacing * 1.4), 1.1) * (1 - std.smoothstep(0.3, 0.6, light)) * 0.25;
@@ -284,7 +306,7 @@ export function createTerrainLayer(root: TgpuRoot, depthFormat: GPUTextureFormat
         in: { normal: d.vec3f, world: d.vec3f },
         out: d.vec4f,
       })(({ normal, world }) => {
-        "use gpu";
+        'use gpu';
         const n = std.normalize(normal);
         const uv = terrainUv(world);
         const sunlight = std.textureSample(lightView.$, linear.$, uv).x;
@@ -313,7 +335,7 @@ export function createTerrainLayer(root: TgpuRoot, depthFormat: GPUTextureFormat
         in: { normal: d.vec3f, world: d.vec3f },
         out: d.vec4f,
       })(({ normal, world }) => {
-        "use gpu";
+        'use gpu';
         const uv = terrainUv(world);
         const mapColor = std.textureSample(mapView.$, linear.$, uv);
         const street = mapColor.xyz;
@@ -336,7 +358,7 @@ export function createTerrainLayer(root: TgpuRoot, depthFormat: GPUTextureFormat
         in: { normal: d.vec3f, world: d.vec3f },
         out: d.vec4f,
       })(({ normal, world }) => {
-        "use gpu";
+        'use gpu';
         const uv = terrainUv(world);
         const map = std.textureSample(mapView.$, linear.$, uv);
         const street = map.xyz;
@@ -345,28 +367,38 @@ export function createTerrainLayer(root: TgpuRoot, depthFormat: GPUTextureFormat
         const land = street.mul(std.mix(0.72, 1.06, bands(light)));
         const shore = map.w * 255; // how far out on the water, in pixels of the map
         const isLake = std.smoothstep(0.3, 1.3, shore);
-        const blue = std.mix(std.mix(SHALLOWS, WATER, std.smoothstep(SHALLOWS_PX - 1, SHALLOWS_PX + 1, shore)), DEEP, std.smoothstep(DEEP_PX - 1, DEEP_PX + 1, shore));
+        const blue = std.mix(
+          std.mix(SHALLOWS, WATER, std.smoothstep(SHALLOWS_PX - 1, SHALLOWS_PX + 1, shore)),
+          DEEP,
+          std.smoothstep(DEEP_PX - 1, DEEP_PX + 1, shore),
+        );
         // Slow glints that drift across the water.
         const ripple = world.xz.div(params.$.gridSpacing * 4);
         const t = params.$.time;
-        const glint = std.sin(ripple.x + t * 0.8 + std.sin(ripple.y * 0.7) * 2) * std.sin(ripple.y * 1.7 - t * 0.5 + std.sin(ripple.x * 0.5));
+        const glint =
+          std.sin(ripple.x + t * 0.8 + std.sin(ripple.y * 0.7) * 2) * std.sin(ripple.y * 1.7 - t * 0.5 + std.sin(ripple.x * 0.5));
         const lake = std.mix(blue, d.vec3f(0.93, 0.98, 1), std.smoothstep(0.93, 0.98, glint) * 0.4);
         return hazed(fogged(std.mix(land, lake, isLake), world), uv);
       });
 
       const pipeline = root.createRenderPipeline({
         vertex: smoothVertex,
-        fragment: ground === "street" ? (fantasy ? fantasyStreetFragment : streetFragment) : (fantasy ? fantasySnowFragment : toonFragment),
-        primitive: { topology: "triangle-list" }, multisample: { count: SAMPLES },
-        depthStencil: { format: depthFormat, depthWriteEnabled: true, depthCompare: "less" },
+        fragment: ground === 'street' ? (fantasy ? fantasyStreetFragment : streetFragment) : fantasy ? fantasySnowFragment : toonFragment,
+        primitive: { topology: 'triangle-list' },
+        multisample: { count: SAMPLES },
+        depthStencil: { format: depthFormat, depthWriteEnabled: true, depthCompare: 'less' },
       });
-      const shadowPipeline = root.createRenderPipeline({ vertex: shadowVertex, fragment: shadowFragment, targets: { format: LIGHT_FORMAT } });
+      const shadowPipeline = root.createRenderPipeline({
+        vertex: shadowVertex,
+        fragment: shadowFragment,
+        targets: { format: LIGHT_FORMAT },
+      });
       const vertexCount = (n - 1) * (n - 1) * 6;
       draw = (color, depth) => {
-        shadowPipeline.withColorAttachment({ view: lightMap, loadOp: "clear", storeOp: "store" }).draw(3);
+        shadowPipeline.withColorAttachment({ view: lightMap, loadOp: 'clear', storeOp: 'store' }).draw(3);
         pipeline
-          .withColorAttachment({ view: color, clearValue: [...skyRgba], loadOp: "clear", storeOp: "store" })
-          .withDepthStencilAttachment({ view: depth, depthClearValue: 1, depthLoadOp: "clear", depthStoreOp: "store" })
+          .withColorAttachment({ view: color, clearValue: [...skyRgba], loadOp: 'clear', storeOp: 'store' })
+          .withDepthStencilAttachment({ view: depth, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' })
           .draw(vertexCount);
       };
     },
@@ -386,12 +418,12 @@ export function createTerrainLayer(root: TgpuRoot, depthFormat: GPUTextureFormat
 
 /** A texture over the whole terrain square that something else draws tracks into. */
 export function createTerrainTracks(root: TgpuRoot, size: number) {
-  const texture = root.createTexture({ size: [size, size], format: TRACKS_FORMAT }).$usage("sampled", "render");
+  const texture = root.createTexture({ size: [size, size], format: TRACKS_FORMAT }).$usage('sampled', 'render');
   texture.clear([0, 0, 0, 0]);
   return { texture, view: texture.createView(), size };
 }
 
-export const TRACKS_FORMAT = "rgba8unorm";
+export const TRACKS_FORMAT = 'rgba8unorm';
 export type TerrainTracks = ReturnType<typeof createTerrainTracks>;
 
 /**
@@ -433,23 +465,34 @@ fn noise(p: vec2f) -> f32 {
  * What a frame is drawn into: color and depth that follow the canvas size, with SAMPLES samples per
  * pixel. `present` resolves the finished color onto the canvas, on the fantasy map through its finish.
  */
-export function createTargets(root: TgpuRoot, canvas: HTMLCanvasElement, context: GPUCanvasContext, depthFormat: GPUTextureFormat,
-                              map: MapStyle = "cartoon") {
+export function createTargets(
+  root: TgpuRoot,
+  canvas: HTMLCanvasElement,
+  context: GPUCanvasContext,
+  depthFormat: GPUTextureFormat,
+  map: MapStyle = 'cartoon',
+) {
   const { device } = root;
   const colorFormat = navigator.gpu.getPreferredCanvasFormat();
   let color: GPUTexture | null = null;
   let depth: GPUTexture | null = null;
-  const create = (format: GPUTextureFormat) => device.createTexture({
-    size: [canvas.width, canvas.height], format, sampleCount: SAMPLES, usage: GPUTextureUsage.RENDER_ATTACHMENT,
-  });
+  const create = (format: GPUTextureFormat) =>
+    device.createTexture({
+      size: [canvas.width, canvas.height],
+      format,
+      sampleCount: SAMPLES,
+      usage: GPUTextureUsage.RENDER_ATTACHMENT,
+    });
   // The fantasy finish reads the resolved frame from a texture of its own.
-  const module = map === "fantasy" ? device.createShaderModule({ code: FINISH_WGSL }) : null;
-  const finish = module && device.createRenderPipeline({
-    layout: "auto",
-    vertex: { module, entryPoint: "vs" },
-    fragment: { module, entryPoint: "fs", targets: [{ format: colorFormat }] },
-    primitive: { topology: "triangle-list" },
-  });
+  const module = map === 'fantasy' ? device.createShaderModule({ code: FINISH_WGSL }) : null;
+  const finish =
+    module &&
+    device.createRenderPipeline({
+      layout: 'auto',
+      vertex: { module, entryPoint: 'vs' },
+      fragment: { module, entryPoint: 'fs', targets: [{ format: colorFormat }] },
+      primitive: { topology: 'triangle-list' },
+    });
   let resolved: { texture: GPUTexture; bind: GPUBindGroup } | null = null;
   return {
     views() {
@@ -461,9 +504,17 @@ export function createTargets(root: TgpuRoot, canvas: HTMLCanvasElement, context
         depth = create(depthFormat);
         if (finish) {
           const texture = device.createTexture({
-            size: [canvas.width, canvas.height], format: colorFormat, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+            size: [canvas.width, canvas.height],
+            format: colorFormat,
+            usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
           });
-          resolved = { texture, bind: device.createBindGroup({ layout: finish.getBindGroupLayout(0), entries: [{ binding: 0, resource: texture.createView() }] }) };
+          resolved = {
+            texture,
+            bind: device.createBindGroup({
+              layout: finish.getBindGroupLayout(0),
+              entries: [{ binding: 0, resource: texture.createView() }],
+            }),
+          };
         }
       }
       return { color: color.createView(), depth: depth.createView() };
@@ -471,11 +522,22 @@ export function createTargets(root: TgpuRoot, canvas: HTMLCanvasElement, context
     present() {
       const encoder = device.createCommandEncoder();
       const screen = context.getCurrentTexture().createView();
-      encoder.beginRenderPass({
-        colorAttachments: [{ view: color!.createView(), resolveTarget: resolved ? resolved.texture.createView() : screen, loadOp: "load", storeOp: "store" }],
-      }).end();
+      encoder
+        .beginRenderPass({
+          colorAttachments: [
+            {
+              view: color!.createView(),
+              resolveTarget: resolved ? resolved.texture.createView() : screen,
+              loadOp: 'load',
+              storeOp: 'store',
+            },
+          ],
+        })
+        .end();
       if (finish && resolved) {
-        const pass = encoder.beginRenderPass({ colorAttachments: [{ view: screen, loadOp: "clear", clearValue: [0, 0, 0, 1], storeOp: "store" }] });
+        const pass = encoder.beginRenderPass({
+          colorAttachments: [{ view: screen, loadOp: 'clear', clearValue: [0, 0, 0, 1], storeOp: 'store' }],
+        });
         pass.setPipeline(finish);
         pass.setBindGroup(0, resolved.bind);
         pass.draw(3);

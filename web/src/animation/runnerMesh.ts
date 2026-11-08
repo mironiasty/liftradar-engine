@@ -5,12 +5,33 @@
 // same runner, part for part, dressed for the fantasy world: a hood, a tunic with sleeves to the
 // elbow, trousers and boots.
 
-import { buildParts } from "./liftModel.ts";
-import { DRESS, type Dress } from "./parts.ts";
+import { buildParts } from './liftModel.ts';
+import { DRESS, type Dress } from './parts.ts';
 import {
-  FOREARM, SHIN, THIGH, TORSO, UPPER_ARM, about, add, aim, apply, head, heightOf, hips, limb, mul, rollBy, sides,
-  times, torso, yawBy, type Figure, type FigurePose, type M4, type V3,
-} from "./rig.ts";
+  about,
+  add,
+  aim,
+  apply,
+  type Figure,
+  type FigurePose,
+  FOREARM,
+  head,
+  heightOf,
+  hips,
+  limb,
+  type M4,
+  mul,
+  rollBy,
+  SHIN,
+  sides,
+  THIGH,
+  TORSO,
+  times,
+  torso,
+  UPPER_ARM,
+  type V3,
+  yawBy,
+} from './rig.ts';
 
 const SOLE = 1.1; // the ankle above the bottom of the shoe
 const HIP_APART = 1.5;
@@ -24,22 +45,38 @@ type Part = Parameters<typeof buildParts>[0][number];
 
 const meshFor = (dress: Dress) => {
   const c = DRESS[dress];
-  const fantasy = dress === "fantasy";
+  const fantasy = dress === 'fantasy';
   return buildParts([
-  ...sides.flatMap(([, k]): Part[] => [
-    { bone: B[`thigh${k}`], draw: limb(THIGH, 1.55, 1.3, c.leg) },
-    { bone: B[`shin${k}`], draw: s => {
-      limb(SHIN, 1.15, 1, c.shin)(s);
-      s.box([-1.1, SHIN - 0.4, -1.3], [1.1, SHIN + 1, 2.6], c.shoe, 0.7);
-    } },
-    { bone: B[`upperArm${k}`], tint: true, draw: s => { s.ball([0, 0, 0], 1.15, "torso"); limb(UPPER_ARM * 0.55, 1.1, 1, "torso")(s); } },
-    // The bare upper arm below the sleeve; in the fantasy world the sleeve goes down to the elbow.
-    { bone: B[`upperArm${k}`], tint: fantasy, draw: limb(UPPER_ARM, 0.85, 0.85, fantasy ? "torso" : "skin") },
-    { bone: B[`forearm${k}`], draw: ({ rod, ball }) => { rod([0, 0, 0], [0, FOREARM - 0.3, 0], 0.85, "skin", 0.8); ball([0, FOREARM, 0], 0.95, "skin"); } },
-  ]),
-  { bone: B.torso, draw: s => hips(s, c.leg) },
-  { bone: B.torso, tint: true, draw: torso },
-  { bone: B.head, draw: head(fantasy ? "hood" : "band") },
+    ...sides.flatMap(([, k]): Part[] => [
+      { bone: B[`thigh${k}`], draw: limb(THIGH, 1.55, 1.3, c.leg) },
+      {
+        bone: B[`shin${k}`],
+        draw: (s) => {
+          limb(SHIN, 1.15, 1, c.shin)(s);
+          s.box([-1.1, SHIN - 0.4, -1.3], [1.1, SHIN + 1, 2.6], c.shoe, 0.7);
+        },
+      },
+      {
+        bone: B[`upperArm${k}`],
+        tint: true,
+        draw: (s) => {
+          s.ball([0, 0, 0], 1.15, 'torso');
+          limb(UPPER_ARM * 0.55, 1.1, 1, 'torso')(s);
+        },
+      },
+      // The bare upper arm below the sleeve; in the fantasy world the sleeve goes down to the elbow.
+      { bone: B[`upperArm${k}`], tint: fantasy, draw: limb(UPPER_ARM, 0.85, 0.85, fantasy ? 'torso' : 'skin') },
+      {
+        bone: B[`forearm${k}`],
+        draw: ({ rod, ball }) => {
+          rod([0, 0, 0], [0, FOREARM - 0.3, 0], 0.85, 'skin', 0.8);
+          ball([0, FOREARM, 0], 0.95, 'skin');
+        },
+      },
+    ]),
+    { bone: B.torso, draw: (s) => hips(s, c.leg) },
+    { bone: B.torso, tint: true, draw: torso },
+    { bone: B.head, draw: head(fantasy ? 'hood' : 'band') },
   ]);
 };
 
@@ -55,7 +92,7 @@ function pose({ crouch: c, lean, turn, phase }: FigurePose, out: Float32Array, a
     return { k, hipSide, knee, ankle };
   });
   // Stand the lowest foot on the ground.
-  const lift: V3 = [0, SOLE - Math.min(...legs.map(l => l.ankle[1])), 0];
+  const lift: V3 = [0, SOLE - Math.min(...legs.map((l) => l.ankle[1])), 0];
   const bones: M4[] = new Array(BONES);
   for (const { k, hipSide, knee, ankle } of legs) {
     bones[B[`thigh${k}`]] = aim(add(hipSide, lift), add(knee, lift), [0, 0, 1]);
@@ -79,9 +116,11 @@ function pose({ crouch: c, lean, turn, phase }: FigurePose, out: Float32Array, a
     bones[B[`forearm${k}`]] = mul(upper, aim(elbow, hand, [0, 0, 1]));
   }
   const roll = rollBy(lean * LEAN);
-  bones.forEach((bone, i) => out.set(mul(roll, bone), at + i * 16));
+  bones.forEach((bone, i) => {
+    out.set(mul(roll, bone), at + i * 16);
+  });
 }
 
-export const runner: Figure = { mesh: meshFor("modern"), bones: BONES, pose, height: 0 };
+export const runner: Figure = { mesh: meshFor('modern'), bones: BONES, pose, height: 0 };
 runner.height = heightOf(runner, B.head);
-export const fantasyRunner: Figure = { ...runner, mesh: meshFor("fantasy") };
+export const fantasyRunner: Figure = { ...runner, mesh: meshFor('fantasy') };

@@ -1,8 +1,8 @@
 // Cutting ski days into individual downhill runs (used by the race views).
 
-import { STATE_LIFT, STATE_RUN, type DayMeta } from "./common.ts";
+import { type DayMeta, STATE_LIFT, STATE_RUN } from './common.ts';
 
-export type Ghost = DayMeta["activities"][number];
+export type Ghost = DayMeta['activities'][number];
 
 // What counts as one downhill run.
 const MOVING_KMH = 5; // slower is standing around
@@ -25,7 +25,7 @@ export const STATE_HIDDEN = -1; // a recording gap
 export function splitRuns(meta: DayMeta, s: Float32Array, altitude: Float32Array): Ghost[] {
   const runs: Ghost[] = [];
   const maxStop = Math.round(MAX_STOP_S / meta.sample_s);
-  const moving = (i: number) => s[i * 4 + 3] === STATE_RUN && s[i * 4 + 2] >= MOVING_KMH;
+  const moving = (i: number) => s[i * 4 + 3] === STATE_RUN && s[i * 4 + 2]! >= MOVING_KMH;
 
   for (const a of meta.activities) {
     const end = a.offset + a.count;
@@ -33,8 +33,12 @@ export function splitRuns(meta: DayMeta, s: Float32Array, altitude: Float32Array
     const pieces: { first: number; last: number }[] = [];
     let i = a.offset;
     while (i < end) {
-      if (!moving(i)) { i++; continue; }
-      let last = i, j = i + 1;
+      if (!moving(i)) {
+        i++;
+        continue;
+      }
+      let last = i,
+        j = i + 1;
       while (j < end && s[j * 4 + 3] === STATE_RUN && j - last <= maxStop) {
         if (moving(j)) last = j;
         j++;
@@ -46,18 +50,20 @@ export function splitRuns(meta: DayMeta, s: Float32Array, altitude: Float32Array
     const continues = (prev: { last: number }, next: { first: number; last: number }) => {
       if ((next.first - prev.last) * meta.sample_s > JOIN_MAX_PAUSE_S) return false;
       for (let k = prev.last + 1; k < next.first; k++) if (s[k * 4 + 3] === STATE_LIFT) return false;
-      return altitude[next.first] <= altitude[prev.last] + JOIN_TOLERANCE_M &&
-        altitude[next.first] - altitude[next.last] >= JOIN_MIN_DROP_M;
+      return (
+        altitude[next.first]! <= altitude[prev.last]! + JOIN_TOLERANCE_M && altitude[next.first]! - altitude[next.last]! >= JOIN_MIN_DROP_M
+      );
     };
     const joined: { first: number; last: number }[] = [];
     for (const piece of pieces) {
       const prev = joined.at(-1);
-      if (prev && continues(prev, piece)) prev.last = piece.last; else joined.push({ ...piece });
+      if (prev && continues(prev, piece)) prev.last = piece.last;
+      else joined.push({ ...piece });
     }
 
     for (const { first, last } of joined) {
       const count = last - first + 1;
-      if (count * meta.sample_s >= MIN_RUN_S && altitude[first] - altitude[last] >= MIN_DROP_M) {
+      if (count * meta.sample_s >= MIN_RUN_S && altitude[first]! - altitude[last]! >= MIN_DROP_M) {
         runs.push({ offset: first, count, start_tod: a.start_tod + (first - a.offset) * meta.sample_s });
       }
     }
@@ -77,12 +83,13 @@ export function bridgeGaps(s: Float32Array, runs: Ghost[]) {
       if (s[i * 4 + 3] !== STATE_HIDDEN) continue;
       let j = i;
       while (j + 1 < end && s[(j + 1) * 4 + 3] === STATE_HIDDEN) j++;
-      const before = i - 1, after = j + 1; // runs start and end on moving samples, so both exist
+      const before = i - 1,
+        after = j + 1; // runs start and end on moving samples, so both exist
       for (let k = i; k <= j; k++) {
         const f = (k - before) / (after - before);
-        s[k * 4] = s[before * 4] + (s[after * 4] - s[before * 4]) * f;
-        s[k * 4 + 1] = s[before * 4 + 1] + (s[after * 4 + 1] - s[before * 4 + 1]) * f;
-        s[k * 4 + 2] = s[before * 4 + 2] + (s[after * 4 + 2] - s[before * 4 + 2]) * f;
+        s[k * 4] = s[before * 4]! + (s[after * 4]! - s[before * 4]!) * f;
+        s[k * 4 + 1] = s[before * 4 + 1]! + (s[after * 4 + 1]! - s[before * 4 + 1]!) * f;
+        s[k * 4 + 2] = s[before * 4 + 2]! + (s[after * 4 + 2]! - s[before * 4 + 2]!) * f;
       }
       i = j;
     }

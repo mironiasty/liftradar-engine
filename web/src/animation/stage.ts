@@ -1,8 +1,8 @@
 // What draws the figures of the day. main.ts works out where everything is; a stage draws it:
 // sprites.ts the flat ones (trees, houses, cyclists), meshes.ts the lift and skierMesh.ts the skiers.
 
-import type { TgpuRoot } from "typegpu";
-import type * as d from "typegpu/data";
+import type { TgpuRoot } from 'typegpu';
+import type * as d from 'typegpu/data';
 
 export type Vec3 = readonly [number, number, number];
 
@@ -10,11 +10,17 @@ export type Pylon = { foot: Vec3; top: Vec3; side: Vec3; yaw: number }; // side:
 export type Station = { at: Vec3; yaw: number; pitch?: number; middle?: boolean }; // middle: two lifts meet here
 export type Pine = { foot: Vec3; size: number; house?: boolean; shade?: number }; // or a house, with its roof shade, 0 to 1
 /** The kinds of lift there are models for (meshes.ts LIFT_KITS). */
-export type LiftType = "chair" | "gondola" | "tbar";
+export type LiftType = 'chair' | 'gondola' | 'tbar';
 
 /** What every draw needs. `scale` is how much cartoon figures grow as the camera comes closer. */
 export type FigureFrame = {
-  viewProj: d.m4x4f; viewPx: d.v2f; eye: d.v3f; sunDir: d.v3f; sunColor: d.v3f; scale: number; time?: number; // time: real seconds
+  viewProj: d.m4x4f;
+  viewPx: d.v2f;
+  eye: d.v3f;
+  sunDir: d.v3f;
+  sunColor: d.v3f;
+  scale: number;
+  time?: number; // time: real seconds
 };
 
 export type Stage = {
@@ -24,8 +30,21 @@ export type Stage = {
   chair(place: { at: Vec3; yaw: number; pitch: number; occupied: boolean; stretch?: number; kind?: LiftType }): void;
   // yaw: the skis (or board, bike, feet); body: the upper body, which turns less; day: which of a
   // trip's days; phase: where a pedalling or running figure is in its cycle, in radians.
-  skier(place: { at: Vec3; yaw: number; body: number; pitch: number; lean: number; crouch: number; tint: Vec3; day?: number; phase?: number }): void;
-  layers(root: TgpuRoot, depthFormat: GPUTextureFormat): {
+  skier(place: {
+    at: Vec3;
+    yaw: number;
+    body: number;
+    pitch: number;
+    lean: number;
+    crouch: number;
+    tint: Vec3;
+    day?: number;
+    phase?: number;
+  }): void;
+  layers(
+    root: TgpuRoot,
+    depthFormat: GPUTextureFormat,
+  ): {
     drawFixed(frame: FigureFrame, color: GPUTextureView, depth: GPUTextureView): void; // stations, pylons
     drawTrees(frame: FigureFrame, color: GPUTextureView, depth: GPUTextureView): void;
     drawMoving(frame: FigureFrame, color: GPUTextureView, depth: GPUTextureView): void; // chairs, skiers

@@ -1,10 +1,11 @@
 // The day's data as the animation reads it, and coordinate and color helpers.
 
-import * as d from "typegpu/data";
+import * as d from 'typegpu/data';
 
 // The route's shape is part of the engine's API, shared with the app.
-export type { Day, DayMeta } from "../animation-api";
-import type { DayMeta } from "../animation-api";
+export type { Day, DayMeta } from '../animation-api';
+
+import type { DayMeta } from '../animation-api';
 
 export const STATE_RUN = 0;
 export const STATE_LIFT = 1;
@@ -40,7 +41,7 @@ export function hexToVec3(hex: string) {
 }
 
 /** Speed ramp packed for a uniform array: vec4 (r, g, b, km/h) per stop. */
-export const speedRampData = (colors: string[]) => colors.map((hex, i) => d.vec4f(hexToVec3(hex), SPEED_STOPS[i]));
+export const speedRampData = (colors: string[]) => colors.map((hex, i) => d.vec4f(hexToVec3(hex), SPEED_STOPS[i]!));
 
 /** Keep a canvas' pixel size in sync with its CSS size. Returns a function that stops it. */
 export function autoResize(canvas: HTMLCanvasElement, onResize?: () => void) {
@@ -58,5 +59,5 @@ export function autoResize(canvas: HTMLCanvasElement, onResize?: () => void) {
 
 // OpenStreetMap's tiles: https://operations.osmfoundation.org/policies/tiles/ asks for visible credit,
 // and only the tiles being looked at, never areas loaded ahead or saved for offline use.
-export const MAP_TILES = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
-export const TERRAIN_TILES = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png";
+export const MAP_TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+export const TERRAIN_TILES = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';

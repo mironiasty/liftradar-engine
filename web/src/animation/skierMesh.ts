@@ -2,14 +2,34 @@
 // own direction and the slope. `fantasySkier` is the same skier, part for part, dressed for the
 // fantasy world (DRESS in parts.ts): a hood, wooden skis and staffs, leather and wool.
 
-import { LOOK } from "./look.ts";
-import { buildParts } from "./liftModel.ts";
-import { DRESS, type Dress } from "./parts.ts";
+import { buildParts } from './liftModel.ts';
+import { LOOK } from './look.ts';
+import { DRESS, type Dress } from './parts.ts';
 import {
-  FOREARM, SHIN, THIGH, TORSO, UPPER_ARM, about, along, head, heightOf, hips, mul, move, pitchBy, rollBy, sides,
-  torso, withFigures, yawBy, type Figure, type FigurePose, type M4, type V3,
-} from "./rig.ts";
-import type { Stage, Vec3 } from "./stage.ts";
+  about,
+  along,
+  type Figure,
+  type FigurePose,
+  FOREARM,
+  head,
+  heightOf,
+  hips,
+  type M4,
+  move,
+  mul,
+  pitchBy,
+  rollBy,
+  SHIN,
+  sides,
+  THIGH,
+  TORSO,
+  torso,
+  UPPER_ARM,
+  type V3,
+  withFigures,
+  yawBy,
+} from './rig.ts';
+import type { Stage, Vec3 } from './stage.ts';
 
 const { poleLength: POLE } = LOOK.skierMesh;
 const FEET_APART = 1.7; // each leg from the middle
@@ -19,11 +39,26 @@ const ELBOW: V3 = [0.9, -UPPER_ARM, 0]; // from the shoulder, so the hands stand
 const HAND: V3 = [0.9, -FOREARM, 0]; // from the elbow
 const POLE_SPLAY = 0.15; // the poles lean out, so seen from the front they are not stilts
 const MAX_TURN = 1; // the upper body turns at most this far from the skis
-const LEAN = 0.4, LEAN_UPPER = 0.25; // radians per unit of lean: the whole skier, then the upper body back
+const LEAN = 0.4,
+  LEAN_UPPER = 0.25; // radians per unit of lean: the whole skier, then the upper body back
 
 // Bones, each a rigid part. L/R pairs are the left (-x) and right (+x) side.
-const B = { skiL: 0, skiR: 1, shinL: 2, shinR: 3, thighL: 4, thighR: 5, torso: 6, head: 7,
-            upperArmL: 8, upperArmR: 9, forearmL: 10, forearmR: 11, poleL: 12, poleR: 13 };
+const B = {
+  skiL: 0,
+  skiR: 1,
+  shinL: 2,
+  shinR: 3,
+  thighL: 4,
+  thighR: 5,
+  torso: 6,
+  head: 7,
+  upperArmL: 8,
+  upperArmR: 9,
+  forearmL: 10,
+  forearmR: 11,
+  poleL: 12,
+  poleR: 13,
+};
 const BONES = 14;
 
 type Part = Parameters<typeof buildParts>[0][number];
@@ -31,30 +66,52 @@ type Part = Parameters<typeof buildParts>[0][number];
 const meshFor = (dress: Dress) => {
   const c = DRESS[dress];
   return buildParts([
-  ...sides.flatMap(([s, k]): Part[] => [
-    // Skis and boots, from the snow under the ankle.
-    { bone: B[`ski${k}`], draw: ({ box, rod }) => {
-      box([-0.65, 0, -8.5], [0.65, 0.6, 9.5], c.ski, 0.25);
-      rod([0, 0.3, 9.4], [0, 1.7, 11.2], 0.55, c.ski, 0.3, 6);
-      box([-1.3, 0.6, -2], [1.3, 3, 2.3], c.boot, 0.9);
-    } },
-    { bone: B[`shin${k}`], draw: ({ rod, ball }) => { rod([0, 0, 0], [0, SHIN, 0], 1.3, c.leg, 1.4); ball([0, SHIN, 0], 1.4, c.leg); } },
-    { bone: B[`thigh${k}`], draw: ({ rod, ball }) => { rod([0, 0, 0], [0, THIGH, 0], 1.4, c.leg, 1.6); ball([0, THIGH, 0], 1.6, c.leg); } },
-    { bone: B[`upperArm${k}`], tint: true, draw: ({ rod, ball }) => {
-      ball([0, 0, 0], 1.15, "torso");
-      rod([0, 0, 0], [s * ELBOW[0], ELBOW[1], 0], 1.05, "torso", 1);
-      ball([s * ELBOW[0], ELBOW[1], 0], 1, "torso");
-    } },
-    { bone: B[`forearm${k}`], tint: true, draw: ({ rod }) => rod([0, 0, 0], [s * HAND[0], HAND[1] + 0.3, 0], 1, "torso", 0.95) },
-    { bone: B[`forearm${k}`], draw: ({ ball }) => ball([s * HAND[0], HAND[1], 0], 1.15, c.glove) },
-    { bone: B[`pole${k}`], draw: ({ rod }) => {
-      rod([0, 1.2, 0], [0, -POLE, 0], 0.42, c.pole);
-      rod([0, -POLE + 1.3, 0], [0, -POLE + 1.6, 0], 1, c.basket, 1, 8);
-    } },
-  ]),
-  { bone: B.torso, draw: s => hips(s, c.leg) },
-  { bone: B.torso, tint: true, draw: torso },
-  { bone: B.head, draw: head(dress === "fantasy" ? "hood" : "helmet") },
+    ...sides.flatMap(([s, k]): Part[] => [
+      // Skis and boots, from the snow under the ankle.
+      {
+        bone: B[`ski${k}`],
+        draw: ({ box, rod }) => {
+          box([-0.65, 0, -8.5], [0.65, 0.6, 9.5], c.ski, 0.25);
+          rod([0, 0.3, 9.4], [0, 1.7, 11.2], 0.55, c.ski, 0.3, 6);
+          box([-1.3, 0.6, -2], [1.3, 3, 2.3], c.boot, 0.9);
+        },
+      },
+      {
+        bone: B[`shin${k}`],
+        draw: ({ rod, ball }) => {
+          rod([0, 0, 0], [0, SHIN, 0], 1.3, c.leg, 1.4);
+          ball([0, SHIN, 0], 1.4, c.leg);
+        },
+      },
+      {
+        bone: B[`thigh${k}`],
+        draw: ({ rod, ball }) => {
+          rod([0, 0, 0], [0, THIGH, 0], 1.4, c.leg, 1.6);
+          ball([0, THIGH, 0], 1.6, c.leg);
+        },
+      },
+      {
+        bone: B[`upperArm${k}`],
+        tint: true,
+        draw: ({ rod, ball }) => {
+          ball([0, 0, 0], 1.15, 'torso');
+          rod([0, 0, 0], [s * ELBOW[0], ELBOW[1], 0], 1.05, 'torso', 1);
+          ball([s * ELBOW[0], ELBOW[1], 0], 1, 'torso');
+        },
+      },
+      { bone: B[`forearm${k}`], tint: true, draw: ({ rod }) => rod([0, 0, 0], [s * HAND[0], HAND[1] + 0.3, 0], 1, 'torso', 0.95) },
+      { bone: B[`forearm${k}`], draw: ({ ball }) => ball([s * HAND[0], HAND[1], 0], 1.15, c.glove) },
+      {
+        bone: B[`pole${k}`],
+        draw: ({ rod }) => {
+          rod([0, 1.2, 0], [0, -POLE, 0], 0.42, c.pole);
+          rod([0, -POLE + 1.3, 0], [0, -POLE + 1.6, 0], 1, c.basket, 1, 8);
+        },
+      },
+    ]),
+    { bone: B.torso, draw: (s) => hips(s, c.leg) },
+    { bone: B.torso, tint: true, draw: torso },
+    { bone: B.head, draw: head(dress === 'fantasy' ? 'hood' : 'helmet') },
   ]);
 };
 
@@ -92,23 +149,27 @@ function pose({ crouch: c, lean, turn, slope }: FigurePose, out: Float32Array, a
     const elbow = along(shoulder, upperArmA, [s * ELBOW[0], ELBOW[1], 0]);
     const hand = along(elbow, forearmA, [s * HAND[0], HAND[1], 0]);
     // The pole leans back until its tip reaches the snow behind, which is higher going downhill.
-    let lo = 0, hi = 1.45;
+    let lo = 0,
+      hi = 1.45;
     for (let i = 0; i < 20; i++) {
       const a = (lo + hi) / 2;
       const tipAt = along(hand, a, [0, -POLE, 0]);
-      if (tipAt[1] < -tipAt[2] * Math.tan(ski)) lo = a; else hi = a;
+      if (tipAt[1] < -tipAt[2] * Math.tan(ski)) lo = a;
+      else hi = a;
     }
     bones[B[`upperArm${k}`]] = mul(upper, mul(move(shoulder), pitchBy(upperArmA)));
     bones[B[`forearm${k}`]] = mul(upper, mul(move(elbow), pitchBy(forearmA)));
     bones[B[`pole${k}`]] = mul(upper, mul(move(hand), mul(pitchBy(hi), rollBy(-s * POLE_SPLAY))));
   }
   const roll = rollBy(lean * LEAN);
-  bones.forEach((bone, i) => out.set(mul(roll, bone), at + i * 16));
+  bones.forEach((bone, i) => {
+    out.set(mul(roll, bone), at + i * 16);
+  });
 }
 
-export const skier: Figure = { mesh: meshFor("modern"), bones: BONES, pose, height: 0 };
+export const skier: Figure = { mesh: meshFor('modern'), bones: BONES, pose, height: 0 };
 skier.height = heightOf(skier, B.head);
-export const fantasySkier: Figure = { ...skier, mesh: meshFor("fantasy") };
+export const fantasySkier: Figure = { ...skier, mesh: meshFor('fantasy') };
 
 /** The skier's height at a middling crouch, in scaled model units. */
 export const HEIGHT = skier.height;

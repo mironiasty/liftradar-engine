@@ -1,13 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { createI18n, pickLanguage } from '../i18n';
 import { km, outputLength, rideLength } from './format';
-import { GpxError, detectActivity, parseGpx } from './gpx';
-import { createI18n, pickLanguage } from './i18n';
+import { detectActivity, GpxError, parseGpx } from './gpx';
 import { outputSeconds } from './model';
 
-const sample = (name: string) =>
-  readFileSync(join(__dirname, '../../shared/samples', name), 'utf8');
+const sample = (name: string) => readFileSync(join(__dirname, '../../../shared/samples', name), 'utf8');
 
 describe('parseGpx', () => {
   it('reads the full sample', () => {

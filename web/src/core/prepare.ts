@@ -2,7 +2,7 @@ import type { Activity, Day, DayMeta } from '@animation';
 import type { TrackPoint } from './gpx';
 
 // Turns a GPX track into what the animation plays: samples every SAMPLE_S seconds, each marked as
-// moving, on a lift, or a recording gap. Ported from offline-map's daygen/generate.py.
+// moving, on a lift, or a recording gap.
 
 const SAMPLE_S = 3;
 const LIFT_WINDOW_S = 20; // vertical speed over this long each way: robust to barometer noise, still sharp at a lift's ends
@@ -42,8 +42,8 @@ export function toMercator(lon: number, lat: number): [number, number] {
 
 function haversine(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
   const rad = Math.PI / 180;
-  const h = Math.sin(((b.lat - a.lat) * rad) / 2) ** 2 +
-    Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(((b.lon - a.lon) * rad) / 2) ** 2;
+  const h =
+    Math.sin(((b.lat - a.lat) * rad) / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(((b.lon - a.lon) * rad) / 2) ** 2;
   return 2 * EARTH_RADIUS_M * Math.asin(Math.sqrt(h));
 }
 
@@ -55,18 +55,17 @@ function fixes(points: TrackPoint[], activity: Activity): { fixes: Fix[]; hasEle
   const timed = points.filter((p) => p.time !== null).length >= 2;
   const known = points.flatMap((p, i) => (p.ele === null ? [] : [i]));
   // Missing heights run straight between the known ones either side, in one pass.
-  const heights: number[] = [];
   let next = 0;
-  points.forEach((p, i) => {
+  const heights = points.map((p, i): number => {
     while (next < known.length && known[next]! < i) next++;
-    if (p.ele !== null) return heights.push(p.ele);
+    if (p.ele !== null) return p.ele;
     const before = known[next - 1];
     const after = known[next];
-    if (before === undefined && after === undefined) return heights.push(0);
-    if (before === undefined) return heights.push(points[after!]!.ele!);
-    if (after === undefined) return heights.push(points[before]!.ele!);
+    if (before === undefined && after === undefined) return 0;
+    if (before === undefined) return points[after!]!.ele!;
+    if (after === undefined) return points[before]!.ele!;
     const [a, b] = [points[before]!.ele!, points[after]!.ele!];
-    return heights.push(a + ((b - a) * (i - before)) / (after - before));
+    return a + ((b - a) * (i - before)) / (after - before);
   });
   const heightAt = (i: number): number => heights[i]!;
   const out: Fix[] = [];
@@ -162,8 +161,13 @@ export function prepare(points: TrackPoint[], activity: Activity): Day {
     const gap = b.t - a.t;
     const climb = b.alt - a.alt;
     const unrecordedLift = lifts && climb >= GAP_LIFT_CLIMB_M && climb >= GAP_LIFT_RATE * gap;
-    const along = (f: number, state: number): [number, number, number, number, number] =>
-      [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f, 0, state, a.alt + climb * f];
+    const along = (f: number, state: number): [number, number, number, number, number] => [
+      p[0] + (q[0] - p[0]) * f,
+      p[1] + (q[1] - p[1]) * f,
+      0,
+      state,
+      a.alt + climb * f,
+    ];
     // Only a recorded time can show a gap: made-up times are evenly paced.
     if (timed && gap > MAX_GAP_S && !unrecordedLift) {
       samples.push([p[0], p[1], 0, HIDDEN, a.alt]);

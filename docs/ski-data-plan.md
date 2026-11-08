@@ -129,7 +129,7 @@ Wejście: `ski_areas.geojson`, `lifts.geojson`, `../liftradar-data/json/index.js
 
 ## Plan B: TrailRider, czyli korzystanie z kafelków
 
-### B1. Pobieranie: `web/src/ski.ts`
+### B1. Pobieranie: `web/src/core/ski/`
 
 - Z obszaru trasy plus 1 km marginesu liczymy kafelki z10. Zwykle to 1–2 pliki.
 - Pobieramy `meta.json` i kafelki z `https://liftradar.eu/ski/v1/…`. Odpowiedź 404 oznacza brak
@@ -182,9 +182,9 @@ pokazać warunki śniegowe.
 
 - **Nazwa ośrodka:** pokazujemy ją na podglądzie, w bibliotece i ewentualnie w tytule pliku
   wideo. Teksty dodajemy w `shared/i18n/en.json` i `pl.json`.
-- **Biblioteka:** w `web/src/library.ts` przy zapisanym pliku przechowujemy nazwę ośrodka, `lr` i
+- **Biblioteka:** w `web/src/storage/library.ts` przy zapisanym pliku przechowujemy nazwę ośrodka, `lr` i
   typy wyciągów, żeby nie pobierać ich ponownie.
-- **Linki do przejazdu** (`web/src/share.ts`): niczego nie dodajemy. Po otwarciu linku
+- **Linki do przejazdu** (`web/src/core/share.ts`): niczego nie dodajemy. Po otwarciu linku
   dopasowanie liczy się od nowa.
 - **Atrybucja:** dopisek OpenSkiData i OSM, gdy pokazujemy nazwę lub dopasowane wyciągi.
 - **README, sekcja „Internet”:** zapytania o kafelki do liftradar.eu zdradzają obszar około

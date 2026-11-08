@@ -5,15 +5,23 @@
 // map instead: through the recorded points, so only the newest piece moves, outlined in white,
 // with normal blending and a red speed ramp.
 
-import tgpu from "typegpu";
-import * as d from "typegpu/data";
-import * as std from "typegpu/std";
-import { SPEED_STOPS, hexToVec3, speedRampData } from "./common.ts";
-import { LOOK } from "./look.ts";
-import { createPointerLayer, type Pointer } from "./pointer.ts";
-import { SAMPLES, TRACKS_FORMAT, TerrainParams, type Ground, createTargets, createTerrainLayer, createTerrainTracks } from "./terrainLayer.ts";
-import type { Stage } from "./stage.ts";
-import type { MapStyle } from "../animation-api";
+import tgpu from 'typegpu';
+import * as d from 'typegpu/data';
+import * as std from 'typegpu/std';
+import type { MapStyle } from '../animation-api';
+import { hexToVec3, SPEED_STOPS, speedRampData } from './common.ts';
+import { LOOK } from './look.ts';
+import { createPointerLayer, type Pointer } from './pointer.ts';
+import type { Stage } from './stage.ts';
+import {
+  createTargets,
+  createTerrainLayer,
+  createTerrainTracks,
+  type Ground,
+  SAMPLES,
+  type TerrainParams,
+  TRACKS_FORMAT,
+} from './terrainLayer.ts';
 
 export const Run = d.struct({ offset: d.u32, count: d.u32, start: d.f32 }); // start: seconds after the first run
 
@@ -30,7 +38,7 @@ export const Params = d.struct({
   outlined: d.u32, // 1 draws every trail a second time first, wider and white
 });
 
-const DEPTH_FORMAT = "depth24plus";
+const DEPTH_FORMAT = 'depth24plus';
 export const LIFT_PIECES = 24; // straight pieces per cable, so it can clear the ground in between
 const TRACKS_SIZE = 2048;
 const GROOVE_OUTLINE = 1.5; // the dark edge around a groove reaches this many times its half width
@@ -46,11 +54,18 @@ export const TrackParams = d.struct({
 });
 
 /** `points` holds vec4 (world x, y, z, km/h) per sample, already lifted slightly above the ground. */
-export async function createDayScene(canvas: HTMLCanvasElement, points: Float32Array, runs: d.Infer<typeof Run>[],
-                                     stage: Stage, people: number, ground: Ground, map: MapStyle = "cartoon") {
+export async function createDayScene(
+  canvas: HTMLCanvasElement,
+  points: Float32Array,
+  runs: d.Infer<typeof Run>[],
+  stage: Stage,
+  people: number,
+  ground: Ground,
+  map: MapStyle = 'cartoon',
+) {
   const root = await tgpu.init();
-  const context = root.configureContext({ canvas, alphaMode: "opaque" });
-  const fantasy = map === "fantasy";
+  const context = root.configureContext({ canvas, alphaMode: 'opaque' });
+  const fantasy = map === 'fantasy';
   // The fantasy map tones the finished frame like an old page; the cartoon one shows it as drawn.
   const targets = createTargets(root, canvas, context, DEPTH_FORMAT, map);
   const tracks = createTerrainTracks(root, TRACKS_SIZE);
@@ -63,29 +78,29 @@ export async function createDayScene(canvas: HTMLCanvasElement, points: Float32A
   const figures = stage.layers(root, DEPTH_FORMAT);
   const marker = createPointerLayer(root, DEPTH_FORMAT, people);
 
-  const pointBuffer = root.createBuffer(d.arrayOf(d.vec4f, points.length / 4)).$usage("storage");
+  const pointBuffer = root.createBuffer(d.arrayOf(d.vec4f, points.length / 4)).$usage('storage');
   pointBuffer.write(points.buffer as ArrayBuffer);
-  const samples = pointBuffer.as("readonly");
+  const samples = pointBuffer.as('readonly');
   const runData = root.createReadonly(d.arrayOf(Run, runs.length), runs);
   const params = root.createUniform(Params);
   const speedRamp = root.createUniform(d.arrayOf(d.vec4f, SPEED_STOPS.length), speedRampData(trailColors));
 
   /** Interpolated (x, y, z, km/h) at a fractional sample index of a run. */
   const sampleAt = (run: number, f: number) => {
-    "use gpu";
-    const r = runData.$[run];
+    'use gpu';
+    const r = runData.$[run]!;
     const i = d.u32(std.floor(f));
-    const s0 = samples.$[r.offset + i];
-    const s1 = samples.$[r.offset + std.min(i + 1, r.count - 1)];
+    const s0 = samples.$[r.offset + i]!;
+    const s1 = samples.$[r.offset + std.min(i + 1, r.count - 1)]!;
     return std.mix(s0, s1, f - std.floor(f));
   };
 
   const speedColor = (kmh: number) => {
-    "use gpu";
-    let color = speedRamp.$[0].xyz;
+    'use gpu';
+    let color = speedRamp.$[0]!.xyz;
     for (let i = d.u32(1); i < SPEED_STOPS.length; i++) {
-      const lo = speedRamp.$[i - 1];
-      const hi = speedRamp.$[i];
+      const lo = speedRamp.$[i - 1]!;
+      const hi = speedRamp.$[i]!;
       if (kmh > lo.w) {
         color = std.mix(lo.xyz, hi.xyz, std.clamp((kmh - lo.w) / (hi.w - lo.w), 0, 1));
       }
@@ -95,7 +110,7 @@ export async function createDayScene(canvas: HTMLCanvasElement, points: Float32A
 
   /** Clip position of a world point, pulled slightly toward the camera so it wins against the ground. */
   const toClip = (p: d.v4f) => {
-    "use gpu";
+    'use gpu';
     const c = params.$.viewProj.mul(d.vec4f(p.xyz, 1));
     return d.vec4f(c.xy, c.z - 0.0015 * c.w, c.w);
   };
@@ -104,14 +119,14 @@ export async function createDayScene(canvas: HTMLCanvasElement, points: Float32A
     in: { vertexIndex: d.builtin.vertexIndex, instanceIndex: d.builtin.instanceIndex },
     out: { pos: d.builtin.position, color: d.vec4f, uv: d.vec2f },
   })(({ vertexIndex, instanceIndex }) => {
-    "use gpu";
+    'use gpu';
     const perRun = params.$.trailCount + 1;
     const allTrails = perRun * RUN_COUNT;
     const outline = params.$.outlined === 1 && instanceIndex < allTrails;
     const piece = instanceIndex % allTrails;
     const run = std.intdiv(piece, perRun);
     const seg = piece % perRun;
-    const r = runData.$[run];
+    const r = runData.$[run]!;
 
     let cx = d.f32(-1);
     let cy = d.f32(-1);
@@ -148,9 +163,14 @@ export async function createDayScene(canvas: HTMLCanvasElement, points: Float32A
         }
         dir = std.normalize(dir);
         const age = std.clamp((now - newerF) / d.f32(params.$.trailCount), 0, 1);
-        const halfWidth = params.$.trailWidthPx * 0.5 * (1 - age * std.select(d.f32(0.6), d.f32(0.3), params.$.outlined === 1)) + std.select(d.f32(0.5), d.f32(2.2), outline);
+        const halfWidth =
+          params.$.trailWidthPx * 0.5 * (1 - age * std.select(d.f32(0.6), d.f32(0.3), params.$.outlined === 1)) +
+          std.select(d.f32(0.5), d.f32(2.2), outline);
         const c = std.select(c0, c1, cy > 0);
-        const offset = d.vec2f(-dir.y, dir.x).mul(halfWidth * cx * 2).div(params.$.viewPx);
+        const offset = d
+          .vec2f(-dir.y, dir.x)
+          .mul(halfWidth * cx * 2)
+          .div(params.$.viewPx);
         pos = d.vec4f(c.xy.add(offset.mul(c.w)), c.z, c.w);
         const fade = std.max(std.pow(1 - age, params.$.fadePower), params.$.minAlpha) * 0.9;
         color = d.vec4f(std.select(speedColor(s0.w), TRAIL_OUTLINE, outline), fade);
@@ -164,21 +184,23 @@ export async function createDayScene(canvas: HTMLCanvasElement, points: Float32A
     in: { color: d.vec4f, uv: d.vec2f },
     out: d.vec4f,
   })(({ color, uv }) => {
-    "use gpu";
+    'use gpu';
     const alpha = color.w * std.smoothstep(1, 0.15, std.abs(uv.x));
     return d.vec4f(color.xyz.mul(alpha), alpha);
   });
 
   const pipeline = root.createRenderPipeline({
-    vertex, fragment,
+    vertex,
+    fragment,
     targets: {
-      blend: { // premultiplied "over": overlapping trails stay their own color instead of adding up
-        color: { srcFactor: "one", dstFactor: "one-minus-src-alpha", operation: "add" },
-        alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha", operation: "add" },
+      blend: {
+        // premultiplied "over": overlapping trails stay their own color instead of adding up
+        color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+        alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
       },
     },
-    primitive: { topology: "triangle-list", cullMode: "none" },
-    depthStencil: { format: DEPTH_FORMAT, depthWriteEnabled: false, depthCompare: "less-equal" },
+    primitive: { topology: 'triangle-list', cullMode: 'none' },
+    depthStencil: { format: DEPTH_FORMAT, depthWriteEnabled: false, depthCompare: 'less-equal' },
     multisample: { count: SAMPLES },
   });
 
@@ -189,16 +211,19 @@ export async function createDayScene(canvas: HTMLCanvasElement, points: Float32A
   /** `segments` holds two vec4 (x, y, z, 0) per straight piece of cable. */
   const setCables = (segments: Float32Array) => {
     const count = segments.length / 8;
-    if (count === 0) { cables = null; return; }
-    const buffer = root.createBuffer(d.arrayOf(d.vec4f, count * 2)).$usage("storage");
+    if (count === 0) {
+      cables = null;
+      return;
+    }
+    const buffer = root.createBuffer(d.arrayOf(d.vec4f, count * 2)).$usage('storage');
     buffer.write(segments.buffer as ArrayBuffer);
-    const ends = buffer.as("readonly");
+    const ends = buffer.as('readonly');
 
     const cableVertex = tgpu.vertexFn({
       in: { vertexIndex: d.builtin.vertexIndex, instanceIndex: d.builtin.instanceIndex },
       out: { pos: d.builtin.position, across: d.f32 },
     })(({ vertexIndex, instanceIndex }) => {
-      "use gpu";
+      'use gpu';
       let cx = d.f32(-1);
       let cy = d.f32(-1);
       if (vertexIndex === 1 || vertexIndex === 4 || vertexIndex === 5) {
@@ -208,15 +233,18 @@ export async function createDayScene(canvas: HTMLCanvasElement, points: Float32A
         cy = 1;
       }
       // True depth, unlike a trail: cables hang clear of the ground, and pass under station roofs.
-      const c0 = params.$.viewProj.mul(d.vec4f(ends.$[instanceIndex * 2].xyz, 1));
-      const c1 = params.$.viewProj.mul(d.vec4f(ends.$[instanceIndex * 2 + 1].xyz, 1));
+      const c0 = params.$.viewProj.mul(d.vec4f(ends.$[instanceIndex * 2]!.xyz, 1));
+      const c1 = params.$.viewProj.mul(d.vec4f(ends.$[instanceIndex * 2 + 1]!.xyz, 1));
       let dir = c1.xy.div(c1.w).sub(c0.xy.div(c0.w)).mul(params.$.viewPx);
       if (std.length(dir) < 0.0001) {
         dir = d.vec2f(1, 0);
       }
       dir = std.normalize(dir);
       const c = std.select(c0, c1, cy > 0);
-      const offset = d.vec2f(-dir.y, dir.x).mul(2 * 1.1 * cx).div(params.$.viewPx);
+      const offset = d
+        .vec2f(-dir.y, dir.x)
+        .mul(2 * 1.1 * cx)
+        .div(params.$.viewPx);
       return { pos: d.vec4f(c.xy.add(offset.mul(c.w)), c.z, c.w), across: cx };
     });
 
@@ -224,7 +252,7 @@ export async function createDayScene(canvas: HTMLCanvasElement, points: Float32A
       in: { across: d.f32 },
       out: d.vec4f,
     })(({ across }) => {
-      "use gpu";
+      'use gpu';
       return d.vec4f(liftColor, 0.9 * std.smoothstep(1, 0.3, std.abs(across)));
     });
 
@@ -233,37 +261,38 @@ export async function createDayScene(canvas: HTMLCanvasElement, points: Float32A
       fragment: cableFragment,
       targets: {
         blend: {
-          color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha", operation: "add" },
-          alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha", operation: "add" },
+          color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+          alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
         },
       },
-      primitive: { topology: "triangle-list", cullMode: "none" },
-      depthStencil: { format: DEPTH_FORMAT, depthWriteEnabled: false, depthCompare: "less-equal" },
+      primitive: { topology: 'triangle-list', cullMode: 'none' },
+      depthStencil: { format: DEPTH_FORMAT, depthWriteEnabled: false, depthCompare: 'less-equal' },
       multisample: { count: SAMPLES },
     });
 
     cables = {
-      draw: (color, depth) => cablePipeline
-        .withColorAttachment({ view: color, loadOp: "load", storeOp: "store" })
-        .withDepthStencilAttachment({ view: depth, depthLoadOp: "load", depthStoreOp: "store" })
-        .draw(6, count),
+      draw: (color, depth) =>
+        cablePipeline
+          .withColorAttachment({ view: color, loadOp: 'load', storeOp: 'store' })
+          .withDepthStencilAttachment({ view: depth, depthLoadOp: 'load', depthStoreOp: 'store' })
+          .draw(6, count),
     };
   };
 
   // Tracks in the snow: every piece of every run skied so far as a capsule in the texture over
   // the terrain square. Max blending, so crossing tracks do not dig deeper than one.
   const trackParams = root.createUniform(TrackParams);
-  const maxCount = Math.max(...runs.map(r => r.count));
+  const maxCount = Math.max(...runs.map((r) => r.count));
 
   const trackVertex = tgpu.vertexFn({
     in: { vertexIndex: d.builtin.vertexIndex, instanceIndex: d.builtin.instanceIndex },
     out: { pos: d.builtin.position, local: d.vec2f, length: d.f32, speed: d.f32 },
   })(({ vertexIndex, instanceIndex }) => {
-    "use gpu";
+    'use gpu';
     const tp = trackParams.$;
     const run = std.intdiv(instanceIndex, tp.maxCount);
     const i = instanceIndex % tp.maxCount;
-    const r = runData.$[run];
+    const r = runData.$[run]!;
     const now = (tp.time - tp.stagger * r.start) / tp.sampleS;
     let pos = d.vec4f(2, 2, 2, 1);
     let local = d.vec2f(0, 0);
@@ -305,7 +334,7 @@ export async function createDayScene(canvas: HTMLCanvasElement, points: Float32A
     in: { local: d.vec2f, length: d.f32, speed: d.f32 },
     out: d.vec4f,
   })(({ local, length, speed }) => {
-    "use gpu";
+    'use gpu';
     const halfM = trackParams.$.halfM;
     const dist = std.length(d.vec2f(local.x - std.clamp(local.x, 0, length), local.y));
     const groove = std.smoothstep(halfM, halfM * 0.7, dist);
@@ -320,11 +349,11 @@ export async function createDayScene(canvas: HTMLCanvasElement, points: Float32A
     targets: {
       format: TRACKS_FORMAT,
       blend: {
-        color: { srcFactor: "one", dstFactor: "one", operation: "max" },
-        alpha: { srcFactor: "one", dstFactor: "one", operation: "max" },
+        color: { srcFactor: 'one', dstFactor: 'one', operation: 'max' },
+        alpha: { srcFactor: 'one', dstFactor: 'one', operation: 'max' },
       },
     },
-    primitive: { topology: "triangle-list", cullMode: "none" },
+    primitive: { topology: 'triangle-list', cullMode: 'none' },
   });
 
   return {
@@ -334,28 +363,43 @@ export async function createDayScene(canvas: HTMLCanvasElement, points: Float32A
     settled: () => root.device.queue.onSubmittedWorkDone(),
     setTerrain: terrain.set,
     setCables,
-    render(value: d.Infer<typeof Params>, land: d.Infer<typeof TerrainParams>, scale: number, showLifts: boolean,
-           grooves: { halfM: number } | null, pointers: Pointer[], realTime: number) {
+    render(
+      value: d.Infer<typeof Params>,
+      land: d.Infer<typeof TerrainParams>,
+      scale: number,
+      showLifts: boolean,
+      grooves: { halfM: number } | null,
+      pointers: Pointer[],
+      realTime: number,
+    ) {
       if (!terrain.ready) return;
       const { color, depth } = targets.views();
-      const halfSize = (land.gridN - 1) * land.gridSpacing / 2;
+      const halfSize = ((land.gridN - 1) * land.gridSpacing) / 2;
       if (grooves) {
         trackParams.write({ time: value.time, stagger: value.stagger, sampleS: value.sampleS, halfSize, maxCount, halfM: grooves.halfM });
       }
       trackPipeline
-        .withColorAttachment({ view: tracks.texture, clearValue: [0, 0, 0, 0], loadOp: "clear", storeOp: "store" })
+        .withColorAttachment({ view: tracks.texture, clearValue: [0, 0, 0, 0], loadOp: 'clear', storeOp: 'store' })
         .draw(6, grooves ? runs.length * maxCount : 0);
       terrain.draw(land, color, depth);
       params.write(value);
-      const frame = { viewProj: value.viewProj, viewPx: value.viewPx, eye: land.eye, sunDir: land.sunDir, sunColor: land.sunColor, scale, time: realTime };
+      const frame = {
+        viewProj: value.viewProj,
+        viewPx: value.viewPx,
+        eye: land.eye,
+        sunDir: land.sunDir,
+        sunColor: land.sunColor,
+        scale,
+        time: realTime,
+      };
       figures.drawTrees(frame, color, depth);
       if (showLifts) {
         figures.drawFixed(frame, color, depth);
         cables?.draw(color, depth);
       }
       pipeline
-        .withColorAttachment({ view: color, loadOp: "load", storeOp: "store" })
-        .withDepthStencilAttachment({ view: depth, depthLoadOp: "load", depthStoreOp: "store" })
+        .withColorAttachment({ view: color, loadOp: 'load', storeOp: 'store' })
+        .withDepthStencilAttachment({ view: depth, depthLoadOp: 'load', depthStoreOp: 'store' })
         .draw(6, value.trailCount > 0 ? runs.length * (value.trailCount + 1) * (1 + value.outlined) : 0);
       figures.drawMoving(frame, color, depth);
       if (pointers.length) marker.draw(frame, pointers, realTime, color, depth);
