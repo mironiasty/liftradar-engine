@@ -149,7 +149,7 @@ pub enum LiftKind {
 }
 
 /// A downhill piste, in the samples' units: a line along it, or the area it covers, as outer rings.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Piste {
     pub colour: PisteColour,
     #[serde(skip_serializing_if = "Option::is_none")]

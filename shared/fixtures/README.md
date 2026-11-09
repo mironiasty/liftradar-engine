@@ -131,3 +131,61 @@ The frames are `lifts.test.ts`'s: replay time across the day, real seconds since
 Rust core (`core/trailrider-core/src/lifts.rs`) placed everything within a few picometres, and its
 WebAssembly wrote them again. A chair right at a bullwheel can come out on either side of it, its
 yaw a full turn different: `core/trailrider-core/tests/lifts_fixtures.rs` compares yaws so.
+
+## Motion
+
+`web/src/animation/motion.test.ts` writes, in `motion/<case>/`, what the engine's `createMotion()`
+(`web/src/animation/motion.ts`) makes of a day over the made-up land of the lifts above, with its
+lifts built: a ski day with lifts and highlights, one with a leap, Hintertux as a mountain bike ride
+(it climbs: climbs count as lifts), and Kasprowy as a run.
+
+| File | What |
+|---|---|
+| `input.json`, `land.f32` | The cartoon size unit `pxM`, the lifts' sizes, and the land, as for the lifts |
+| `motion.json` | `viewYaw` (the way down the day), `meanY`, `duration` (replay seconds), `longestRun`, and the runs `packed` as the scene draws them (`offset`, `count`, `start`, `person`) |
+| `points.f32` | The runs' samples on the land: `x, y, z, km/h` each, run after run |
+| `framed.f64` | The places the wide view fits: `x, y, z` each |
+| `parts.json` | Each tick's part of the day: 0 highlight, 1 run, 2 lift, 3 rest |
+| `ticks.f64` | Each tick's metres to the next, the hop a stop leaves, where you are (`x, y, z`), how far along the day (0 to 1), and the day's sample |
+| `pace.f64` | A 45 second replay: its length in real seconds; each tick's (plus 1 s) real time and replay speed; then the replay time every 0.1 s of real time from -0.5 s |
+| `shot-wide.f64`, `shot-tall.f64` | Its planned camera at 16:9 and 9:16, every 1/15 s from -0.2 s: `target x, y, z, yaw, zoom, reach` |
+| `figures.f64` | 120 frames: where the camera follows (`x, y, z`, heading `x, z`), then how many figures and each one's `x, y, z, yaw, body, pitch, lean, crouch, r, g, b, day, phase` |
+
+The frames are `motion.test.ts`'s: replay time across the day, real seconds since the frame before,
+the replay speed (fast every seventh frame, so poses start afresh), and the beat. The TypeScript
+wrote them first; the Rust core (`core/trailrider-core/src/motion.rs`) made the same parts of the
+day, runs and points, its pace, camera and figures within a relative 1e-12, and its WebAssembly
+wrote them again (`core/trailrider-core/tests/motion_fixtures.rs` holds the native build to them).
+
+## Props
+
+`web/src/animation/props.test.ts` writes, in `props/<case>/`, what stands around a day
+(`web/src/animation/props.ts`) over the made-up land of the lifts: pines on Hintertux's and
+Kasprowy's snow, clear of the runs, the lifts and the pistes; trees and houses along a ride on a
+made-up street map (`street-map.u8`).
+
+| File | What |
+|---|---|
+| `input.json`, `land.f32` | The cartoon size unit `pxM`, the look the props are spread by (`pines`, `props`, the pistes' painted width `widthM` and a pixel of their picture `pixelM`, in metres), and the land |
+| `on-piste.json` | `pisteTest` over the day's square every 25 m, row by row from the north-west: 1 on a piste |
+| `street-map.u8` | A ride's made-up street map, 512 × 512, north up: 0 nothing, 1 forest, 2 town |
+| `pines.f64` | What stands, in drawing order: `x, y, z, size, house (1 or 0), shade (-1 for none)` each |
+
+The Rust core (`core/trailrider-core/src/props.rs`) spreads the same, its WebAssembly to the bit
+(`core/trailrider-core/tests/props_fixtures.rs` holds the native build to them).
+
+## Camera
+
+`web/src/animation/camera.test.ts` writes, in `camera/<case>/`, what the camera
+(`web/src/animation/camera.ts`) makes of Hintertux and of Kasprowy as a run, in motion as above.
+
+| File | What |
+|---|---|
+| `wide.json` | The wide view before fitting (`target`, `distance`, `yaw`, `pitch`), and its distance fitted to 1400 × 900, 900 × 1600 and 640 × 360 pictures |
+| `views.f64` | 150 frames' views, `target x, y, z, distance, yaw, pitch` each, and every 30th frame its view-projection matrix (16 numbers, column-major, at 1400 × 900) after it |
+
+The frames are `camera.test.ts`'s: a planned shot for the first 60, following you for the next 50,
+the shot again, with the user's orbit turning and zooming and a jump every 25 frames. The TypeScript
+wrote them first; the Rust core (`core/trailrider-core/src/camera.rs`) frames them within a
+relative 1e-12, and its WebAssembly wrote them again
+(`core/trailrider-core/tests/camera_fixtures.rs` holds the native build to them).

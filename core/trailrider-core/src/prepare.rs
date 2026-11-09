@@ -88,6 +88,9 @@ pub struct DayMeta {
     /// The lifts recognised on the map (ski::recognise), when the day has been through it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lifts: Option<Vec<crate::ski::RecognisedLift>>,
+    /// The pistes painted on the snow (ski::recognise), when the day has been through it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pistes: Option<Vec<crate::ski::Piste>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -310,6 +313,7 @@ pub fn prepare(points: &[TrackPoint], activity: Activity, tz: &TimeZone) -> Resu
         samples: n,
         activities: vec![DayActivity { offset: 0, count: n, start_tod: tod }],
         lifts: None,
+        pistes: None,
     };
     Ok(Day { meta, samples: packed, altitude })
 }

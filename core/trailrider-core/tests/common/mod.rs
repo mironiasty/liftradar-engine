@@ -79,5 +79,6 @@ pub fn day_of(file: &str, activity: Activity, tz: &TimeZone) -> Day {
     }
     // As the app hands it to the engine: the samples with the rides' ends on their lifts, and the lifts in the meta.
     let lifts = (!found.lifts.is_empty()).then_some(found.lifts);
-    Day { samples: found.samples, meta: trailrider_core::DayMeta { lifts, ..day.meta }, ..day }
+    let pistes = (!found.pistes.is_empty()).then_some(found.pistes);
+    Day { samples: found.samples, meta: trailrider_core::DayMeta { lifts, pistes, ..day.meta }, ..day }
 }

@@ -471,3 +471,359 @@ impl Lifts {
         self.lifts.rider_place(t, person).map(|(at, [hx, hz])| vec![at[0], at[1], at[2], hx, hz])
     }
 }
+
+// The day in motion (core/trailrider-core/src/motion.rs): web/src/animation/motion.ts.
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MotionSettings {
+    /// A cartoon size unit, in metres.
+    px_m: f64,
+    /// The trail's colors from slow to fast, 0 to 1.
+    speed_colors: Vec<[f64; 3]>,
+    /// The land's n, x0, y0, step.
+    grid: [f64; 4],
+}
+
+/// The day in motion, over its land, with its lifts. Free it when the scene goes.
+#[wasm_bindgen]
+pub struct Motion {
+    motion: trailrider_core::motion::Motion,
+}
+
+const PARTS: [trailrider_core::motion::Part; 4] = [
+    trailrider_core::motion::Part::Highlight,
+    trailrider_core::motion::Part::Run,
+    trailrider_core::motion::Part::Lift,
+    trailrider_core::motion::Part::Rest,
+];
+
+/// The day in motion: its meta and samples, the land's heights (row by row), `settings` as JSON
+/// (MotionSettings), and its lifts.
+#[wasm_bindgen(js_name = createMotion)]
+pub fn create_motion(
+    meta: &str,
+    samples: &[f32],
+    altitude: &[f32],
+    land: Vec<f32>,
+    settings: &str,
+    lifts: &Lifts,
+) -> Result<Motion, JsError> {
+    let day = day_of(meta, samples, altitude)?;
+    let s: MotionSettings = serde_json::from_str(settings).map_err(|e| JsError::new(&format!("motion settings: {e}")))?;
+    let plan = trailrider_core::plan::plan_day(&day).ok_or_else(|| JsError::new("no run to show"))?;
+    let [n, x0, y0, step] = s.grid;
+    let ground = trailrider_core::heights::HeightGrid { n: n as usize, heights: land, x0, y0, step };
+    let motion = trailrider_core::motion::Motion::build(&day.meta, &plan, ground, &lifts.lifts, s.px_m, s.speed_colors);
+    Ok(Motion { motion })
+}
+
+#[wasm_bindgen]
+impl Motion {
+    /// viewYaw, meanY, duration, longestRun and the packed runs, as JSON.
+    pub fn json(&self) -> String {
+        let m = &self.motion;
+        serde_json::to_string(&serde_json::json!({
+            "viewYaw": m.view_yaw, "meanY": m.mean_y, "duration": m.duration, "longestRun": m.longest_run, "packed": m.packed,
+        }))
+        .expect("plain data")
+    }
+
+    /// The runs' samples on the land: `x, y, z, km/h` each.
+    pub fn points(&self) -> Vec<f32> {
+        self.motion.points.clone()
+    }
+
+    /// The places the wide view fits: `x, y, z` each.
+    pub fn framed(&self) -> Vec<f64> {
+        self.motion.framed.iter().flatten().copied().collect()
+    }
+
+    /// The run under way at replay time t, -1 for none.
+    #[wasm_bindgen(js_name = runAt)]
+    pub fn run_at(&self, t: f64) -> i32 {
+        self.motion.run_at(t).map_or(-1, |r| r as i32)
+    }
+
+    /// Where you are at replay time t: `x, y, z`.
+    #[wasm_bindgen(js_name = placeOf)]
+    pub fn place_of(&self, lifts: &Lifts, t: f64) -> Vec<f64> {
+        self.motion.place_of(&lifts.lifts, t).to_vec()
+    }
+
+    /// Who the camera follows: `x, y, z`, and the heading's `x, z`.
+    pub fn followed(&mut self, lifts: &Lifts, t: f64) -> Vec<f64> {
+        let (at, [hx, hz]) = self.motion.followed(&lifts.lifts, t);
+        vec![at[0], at[1], at[2], hx, hz]
+    }
+
+    /// The figures: `x, y, z, yaw, body, pitch, lean, crouch, r, g, b, day (-1 for none), phase` each.
+    #[wasm_bindgen(js_name = placeFigures)]
+    pub fn place_figures(&mut self, lifts: &Lifts, t: f64, dt: f64, rate: f64, phase: f64) -> Vec<f64> {
+        self.motion
+            .place_figures(&lifts.lifts, t, dt, rate, phase)
+            .into_iter()
+            .flat_map(|f| {
+                let [x, y, z] = f.at;
+                let [r, g, b] = f.tint;
+                [x, y, z, f.yaw, f.body, f.pitch, f.lean, f.crouch, r, g, b, f.day.map_or(-1.0, |d| d as f64), f.phase]
+            })
+            .collect()
+    }
+
+    /// The part of the day at replay time t: 0 highlight, 1 run, 2 lift, 3 rest.
+    #[wasm_bindgen(js_name = partOfDay)]
+    pub fn part_of_day(&self, lifts: &Lifts, t: f64) -> u8 {
+        let part = self.motion.part_of_day(&lifts.lifts, t);
+        PARTS.iter().position(|p| *p == part).unwrap_or(1) as u8
+    }
+
+    #[wasm_bindgen(js_name = metresAt)]
+    pub fn metres_at(&self, lifts: &Lifts, t: f64) -> f64 {
+        self.motion.metres_at(&lifts.lifts, t)
+    }
+
+    #[wasm_bindgen(js_name = hopAt)]
+    pub fn hop_at(&self, lifts: &Lifts, t: f64) -> f64 {
+        self.motion.hop_at(&lifts.lifts, t)
+    }
+
+    /// A set-length replay of `seconds`, hold included.
+    pub fn pace(&self, lifts: &Lifts, seconds: f64) -> Pace {
+        Pace { pace: self.motion.pace(&lifts.lifts, seconds) }
+    }
+
+    /// The planned camera for `pace`, in a picture `aspect` wide to high, tuned (each left out for its default).
+    pub fn shot(&self, lifts: &Lifts, pace: &Pace, aspect: f64, zoom: Option<f64>, reach_s: Option<f64>, frame: Option<f64>) -> Shot {
+        let d = trailrider_core::motion::ShotTuning::default();
+        let tuning = trailrider_core::motion::ShotTuning {
+            zoom: zoom.unwrap_or(d.zoom),
+            reach_s: reach_s.unwrap_or(d.reach_s),
+            frame: frame.unwrap_or(d.frame),
+        };
+        Shot { shot: self.motion.shot(&lifts.lifts, &pace.pace, aspect, tuning) }
+    }
+
+    #[wasm_bindgen(js_name = doneAt)]
+    pub fn done_at(&self, t: f64) -> f64 {
+        self.motion.done_at(t)
+    }
+
+    #[wasm_bindgen(js_name = sampleAt)]
+    pub fn sample_at(&self, t: f64) -> usize {
+        self.motion.sample_at(t)
+    }
+}
+
+/// The hold on the finished picture of a set-length replay of `seconds`.
+#[wasm_bindgen(js_name = holdOf)]
+pub fn hold_of(seconds: f64) -> f64 {
+    trailrider_core::motion::Motion::hold_of(seconds)
+}
+
+/// A set-length replay's pace. Free it when the scene goes.
+#[wasm_bindgen]
+pub struct Pace {
+    pace: trailrider_core::motion::Pace,
+}
+
+#[wasm_bindgen]
+impl Pace {
+    #[wasm_bindgen(getter)]
+    pub fn total(&self) -> f64 {
+        self.pace.total
+    }
+
+    #[wasm_bindgen(js_name = rateAt)]
+    pub fn rate_at(&self, t: f64) -> f64 {
+        self.pace.rate_at(t)
+    }
+
+    #[wasm_bindgen(js_name = clipAt)]
+    pub fn clip_at(&self, t: f64) -> f64 {
+        self.pace.clip_at(t)
+    }
+
+    #[wasm_bindgen(js_name = timeAt)]
+    pub fn time_at(&self, clip: f64) -> f64 {
+        self.pace.time_at(clip)
+    }
+}
+
+/// A set-length replay's planned camera. Free it when the scene goes.
+#[wasm_bindgen]
+pub struct Shot {
+    shot: trailrider_core::motion::Shot,
+}
+
+#[wasm_bindgen]
+impl Shot {
+    /// The camera `clip` real seconds in: `target x, y, z, yaw, zoom, reach`.
+    pub fn at(&self, clip: f64) -> Vec<f64> {
+        let at = self.shot.at(clip);
+        vec![at.target[0], at.target[1], at.target[2], at.yaw, at.zoom, at.reach]
+    }
+}
+
+// What stands around a day (core/trailrider-core/src/props.rs): web/src/animation/props.ts.
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PisteSpec {
+    pistes: Vec<ski::Piste>,
+    centre: [f64; 2],
+    ground_scale: f64,
+    width_m: f64,
+    pixel_m: f64,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PineSettings {
+    grid: [f64; 4],
+    ground_scale: f64,
+    px_m: f64,
+    view_yaw: f64,
+    count: usize,
+    treeline_m: f64,
+    size_px: f64,
+    clearance_px: f64,
+    pistes: Option<PisteSpec>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PropSettings {
+    grid: [f64; 4],
+    ground_scale: f64,
+    px_m: f64,
+    view_yaw: f64,
+    across: usize,
+    most: f64,
+    forest_chance: f64,
+    town_chance: f64,
+    tree_px: f64,
+    house_px: f64,
+    clearance_px: f64,
+    land_n: usize,
+}
+
+fn piste_test(spec: &PisteSpec) -> trailrider_core::props::PisteTest {
+    trailrider_core::props::PisteTest::new(&spec.pistes, spec.centre, spec.ground_scale, spec.width_m, spec.pixel_m)
+}
+
+fn grid_of(heights: Vec<f32>, [n, x0, y0, step]: [f64; 4]) -> trailrider_core::heights::HeightGrid {
+    trailrider_core::heights::HeightGrid { n: n as usize, heights, x0, y0, step }
+}
+
+fn props_out(props: Vec<trailrider_core::props::Prop>) -> Vec<f64> {
+    props
+        .into_iter()
+        .flat_map(|p| [p.foot[0], p.foot[1], p.foot[2], p.size, f64::from(u8::from(p.house)), p.shade.unwrap_or(-1.0)])
+        .collect()
+}
+
+/// Whether places are on a day's pistes. Free it after.
+#[wasm_bindgen]
+pub struct PisteTest {
+    test: trailrider_core::props::PisteTest,
+}
+
+#[wasm_bindgen]
+impl PisteTest {
+    /// The test for `spec` as JSON: pistes, centre, groundScale, widthM, pixelM.
+    #[wasm_bindgen(constructor)]
+    pub fn new(spec: &str) -> Result<PisteTest, JsError> {
+        let spec: PisteSpec = serde_json::from_str(spec).map_err(|e| JsError::new(&format!("piste test: {e}")))?;
+        Ok(PisteTest { test: piste_test(&spec) })
+    }
+
+    /// Whether `x, z` metres from the day's centre is on a piste.
+    pub fn on(&self, x: f64, z: f64) -> bool {
+        self.test.on(x, z)
+    }
+}
+
+/// A ski day's pines: `x, y, z, size, house, shade` each, far ones first. `settings` as JSON (PineSettings).
+#[wasm_bindgen(js_name = scatterPines)]
+pub fn scatter_pines(land: Vec<f32>, points: &[f32], paths: &[f64], settings: &str) -> Result<Vec<f64>, JsError> {
+    let s: PineSettings = serde_json::from_str(settings).map_err(|e| JsError::new(&format!("pine settings: {e}")))?;
+    let grid = grid_of(land, s.grid);
+    let paths: Vec<[f64; 3]> = paths.as_chunks::<3>().0.to_vec();
+    let look =
+        trailrider_core::props::PineLook { count: s.count, treeline_m: s.treeline_m, size_px: s.size_px, clearance_px: s.clearance_px };
+    let test = s.pistes.as_ref().map(piste_test);
+    Ok(props_out(trailrider_core::props::scatter_pines(&grid, points, &paths, s.ground_scale, s.px_m, s.view_yaw, look, test.as_ref())))
+}
+
+/// A ride's trees and houses on its street map (what may stand on each pixel, `landN` a side): `x, y,
+/// z, size, house, shade` each, far ones first. `settings` as JSON (PropSettings).
+#[wasm_bindgen(js_name = scatterProps)]
+pub fn scatter_props(land: Vec<f32>, points: &[f32], map: &[u8], settings: &str) -> Result<Vec<f64>, JsError> {
+    let s: PropSettings = serde_json::from_str(settings).map_err(|e| JsError::new(&format!("prop settings: {e}")))?;
+    let grid = grid_of(land, s.grid);
+    let look = trailrider_core::props::PropLook {
+        across: s.across,
+        most: s.most,
+        forest_chance: s.forest_chance,
+        town_chance: s.town_chance,
+        tree_px: s.tree_px,
+        house_px: s.house_px,
+        clearance_px: s.clearance_px,
+    };
+    Ok(props_out(trailrider_core::props::scatter_props(&grid, points, map, s.land_n, s.ground_scale, s.px_m, s.view_yaw, look)))
+}
+
+// The camera (core/trailrider-core/src/camera.rs): web/src/animation/camera.ts. A view is
+// `target x, y, z, distance, yaw, pitch`.
+
+fn view_of(v: &[f64]) -> trailrider_core::camera::View {
+    trailrider_core::camera::View { target: [v[0], v[1], v[2]], distance: v[3], yaw: v[4], pitch: v[5] }
+}
+
+fn view_out(v: trailrider_core::camera::View) -> Vec<f64> {
+    vec![v.target[0], v.target[1], v.target[2], v.distance, v.yaw, v.pitch]
+}
+
+/// How far back the wide view must be for every place in `framed` (`x, y, z` each) to fit a `w` by `h` picture.
+#[wasm_bindgen(js_name = fitDistance)]
+pub fn fit_distance(wide: &[f64], framed: &[f64], w: f64, h: f64) -> f64 {
+    trailrider_core::camera::fit_distance(&view_of(wide), framed.as_chunks::<3>().0, w, h)
+}
+
+/// A view's view-projection matrix, column-major, for a picture `aspect` wide to high.
+#[wasm_bindgen(js_name = viewProjection)]
+pub fn view_projection(view: &[f64], aspect: f64) -> Vec<f64> {
+    trailrider_core::camera::view_projection(&view_of(view), aspect).to_vec()
+}
+
+/// The camera from frame to frame. Free it when the scene goes.
+#[wasm_bindgen]
+pub struct CameraRig {
+    rig: trailrider_core::camera::Rig,
+}
+
+impl Default for CameraRig {
+    fn default() -> CameraRig {
+        CameraRig::new()
+    }
+}
+
+#[wasm_bindgen]
+impl CameraRig {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> CameraRig {
+        CameraRig { rig: trailrider_core::camera::Rig::new() }
+    }
+
+    /// The planned view: `shot` is `target x, y, z, yaw, zoom, reach`.
+    pub fn planned(&mut self, cam: &[f64], wide: &[f64], shot: &[f64], clip: f64, total: f64, dt: f64) -> Vec<f64> {
+        let shot = trailrider_core::motion::ShotAt { target: [shot[0], shot[1], shot[2]], yaw: shot[3], zoom: shot[4], reach: shot[5] };
+        view_out(self.rig.planned(&view_of(cam), &view_of(wide), &shot, clip, total, dt))
+    }
+
+    /// Following you, `at` (`x, y, z`) heading `hx, hz`.
+    pub fn follow(&mut self, cam: &[f64], at: &[f64], hx: f64, hz: f64, dt: f64) -> Vec<f64> {
+        view_out(self.rig.follow(&view_of(cam), [at[0], at[1], at[2]], [hx, hz], dt))
+    }
+}

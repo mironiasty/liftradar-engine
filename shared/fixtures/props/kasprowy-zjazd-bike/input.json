@@ -1,0 +1,28 @@
+{
+  "pxM": 8.062239398535727,
+  "look": {
+    "pines": {
+      "count": 800,
+      "treelineM": 1900,
+      "sizePx": 12,
+      "clearancePx": 10
+    },
+    "props": {
+      "across": 240,
+      "most": 6000,
+      "forestChance": 0.35,
+      "townChance": 0.4,
+      "treePx": 7,
+      "housePx": 6.5,
+      "clearancePx": 10
+    },
+    "widthM": 40,
+    "pixelM": 7.873280662632546
+  },
+  "grid": {
+    "n": 161,
+    "x0": -10862.51486455005,
+    "y0": -6070.143600383852,
+    "step": 154.44625911612627
+  }
+}

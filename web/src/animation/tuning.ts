@@ -7,7 +7,6 @@ export const RIDE_MAP_PX = 2048; // the street map's width: one picture of the w
 export const PISTE_MAP_PX = 2048; // the pistes' picture, over the same square: a few metres a pixel on a ski day
 export const RIDE_PARTS_S = 21; // seconds around a moment that say if a mountain ride is climbing there
 export const RIDE_CLIMB_MPS = 0.15;
-export const FIT_REACH = 0.82; // the wide view fits the day into this much of the free space
 export const FIT_TRACK_S = 30; // how often along the day it checks you are in it
 export const PITCH = 0.55; // ~31 degrees: steep enough to see the runs, low enough to feel the slopes
 export const HOLD_S = 2; // pause on the finished picture before the race restarts

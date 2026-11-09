@@ -57,15 +57,7 @@ export function paintPistes(meta: DayMeta, cx: number, cy: number, half: number,
       ctx.stroke();
     }
   }
-  const image = ctx.getImageData(0, 0, size, size);
-  /** Whether world (x, z), metres from the square's centre, is on a piste. */
-  const onPiste = (x: number, z: number, halfM: number) => {
-    const [i, j] = [Math.floor((x / (2 * halfM) + 0.5) * size), Math.floor((z / (2 * halfM) + 0.5) * size)];
-    if (i < 0 || j < 0 || i >= size || j >= size) return false;
-    const k = (j * size + i) * 4;
-    return image.data[k]! < 250 || image.data[k + 1]! < 250 || image.data[k + 2]! < 250;
-  };
-  return { image, onPiste };
+  return { image: ctx.getImageData(0, 0, size, size) };
 }
 
 function darker(hex: string, by: number) {

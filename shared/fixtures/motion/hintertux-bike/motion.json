@@ -1,0 +1,14 @@
+{
+  "viewYaw": 0.2311163185113476,
+  "meanY": 1824.92814597701,
+  "duration": 8790,
+  "longestRun": 2891,
+  "packed": [
+    {
+      "offset": 0,
+      "count": 2891,
+      "start": 60,
+      "person": 0
+    }
+  ]
+}

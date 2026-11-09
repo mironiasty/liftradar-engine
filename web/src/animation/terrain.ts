@@ -4,6 +4,7 @@
 import { type DayMeta, MAP_TILES } from './common.ts';
 import { type HeightGrid, HeightGridBuilder, heightTileUrl } from './heights.ts';
 import { LOOK } from './look.ts';
+import { FOREST, HOUSE, NONE } from './props.ts';
 
 const TILE_SIZE = 256;
 const MAP_WATER = [170, 211, 223] as const; // the color OpenStreetMap paints water
@@ -192,12 +193,13 @@ function paintLand(image: ImageData) {
     data[k * 4 + 1] = paint[1];
     data[k * 4 + 2] = paint[2];
   }
-  /** What's at a spot of the map, from 0 to 1 across it. */
-  const landAt = (u: number, v: number) => {
-    const k = Math.min(n - 1, Math.max(0, Math.floor(v * n))) * n + Math.min(n - 1, Math.max(0, Math.floor(u * n)));
-    return data[k * 4 + 3]! > 0 ? 'water' : (MAP_AREAS[smooth[k]!]?.[3] ?? 'ground');
-  };
-  return { image, landAt };
+  // What may stand on each pixel: trees in forests, houses in towns, nothing on water or elsewhere.
+  const props = new Uint8Array(n * n);
+  for (let k = 0; k < n * n; k++) {
+    const kind = data[k * 4 + 3]! > 0 ? 'water' : (MAP_AREAS[smooth[k]!]?.[3] ?? 'ground');
+    props[k] = kind === 'town' || kind === 'roofs' ? HOUSE : kind === 'forest' ? FOREST : NONE;
+  }
+  return { image, land: { n, props } };
 }
 export type MapLand = ReturnType<typeof paintLand>;
 

@@ -87,7 +87,7 @@ export function buildLifts(
     return { at: [x!, y!, z!] as Vec3, heading: [hx!, hz!] as const };
   };
 
-  return { parts, stations, paths, cables: lifts.cables(), placeChairs, riderAt, riderPlace, free: () => lifts.free() };
+  return { parts, stations, paths, cables: lifts.cables(), placeChairs, riderAt, riderPlace, handle: lifts, free: () => lifts.free() };
 }
 
 export type Lifts = ReturnType<typeof buildLifts>;

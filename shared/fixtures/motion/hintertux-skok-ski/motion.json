@@ -1,0 +1,68 @@
+{
+  "viewYaw": 2.6277963186458138,
+  "meanY": 1837.5589350815053,
+  "duration": 7146,
+  "longestRun": 157,
+  "packed": [
+    {
+      "offset": 0,
+      "count": 118,
+      "start": 60,
+      "person": 0
+    },
+    {
+      "offset": 118,
+      "count": 157,
+      "start": 1029,
+      "person": 0
+    },
+    {
+      "offset": 275,
+      "count": 50,
+      "start": 2979,
+      "person": 0
+    },
+    {
+      "offset": 325,
+      "count": 50,
+      "start": 3498,
+      "person": 0
+    },
+    {
+      "offset": 375,
+      "count": 43,
+      "start": 4086,
+      "person": 0
+    },
+    {
+      "offset": 418,
+      "count": 38,
+      "start": 4587,
+      "person": 0
+    },
+    {
+      "offset": 456,
+      "count": 38,
+      "start": 5214,
+      "person": 0
+    },
+    {
+      "offset": 494,
+      "count": 42,
+      "start": 5697,
+      "person": 0
+    },
+    {
+      "offset": 536,
+      "count": 42,
+      "start": 6201,
+      "person": 0
+    },
+    {
+      "offset": 578,
+      "count": 104,
+      "start": 6777,
+      "person": 0
+    }
+  ]
+}
