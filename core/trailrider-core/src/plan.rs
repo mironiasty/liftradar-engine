@@ -18,7 +18,7 @@ const JOIN_TOLERANCE_M: f64 = 10.0; // barometer noise: it may start this much h
 const JOIN_MIN_DROP_M: f64 = 20.0; // it must itself go downhill (shuffling in a lift queue does not)
 const JOIN_MAX_PAUSE_S: f64 = 600.0; // a longer break (lunch at a hut) starts a new run
 
-// The land around the day, and the track (tuning.ts).
+// The land around the day, and the track.
 const MARGIN_M: f64 = 700.0; // terrain around the runs
 const RIDE_MARGIN_M: f64 = 1500.0; // land around a ride
 const RIDE_MARGIN: f64 = 0.3; // ...and this part of its width on top

@@ -6,17 +6,15 @@
 import * as core from '../core/wasm/core.js';
 import type { DayMeta } from './common.ts';
 import type { HeightGrid } from './heights.ts';
-import { LOOK } from './look.ts';
 import type { LiftParts } from './meshes.ts';
 import type { LiftType, Pylon, Stage, Station, Vec3 } from './stage.ts';
 
 const KINDS: LiftType[] = ['chair', 'gondola', 'tbar'];
 
-type Sizes = Record<'cableHeight' | 'cableGap' | 'pylonSpacing' | 'chairSpacing' | 'middleGap', number>;
-
 /**
- * The lifts ridden that day, over `grid`'s land. Ride times are in replay seconds (since
- * `dayStart`); places are the scene's, around (cx, cy). Free it when the scene goes.
+ * The lifts ridden that day, over `grid`'s land, sized as look.json's `lift3d` with a cartoon unit
+ * of `pxM` metres. Ride times are in replay seconds (since `dayStart`); places are the scene's,
+ * around (cx, cy). Free it when the scene goes.
  */
 export function buildLifts(
   meta: DayMeta,
@@ -27,7 +25,7 @@ export function buildLifts(
   groundScale: number,
   grid: HeightGrid,
   dayStart: number,
-  { cableHeight, cableGap, pylonSpacing, chairSpacing, middleGap }: Sizes,
+  pxM: number,
   people: number,
 ) {
   const lifts = core.buildLifts(
@@ -40,7 +38,7 @@ export function buildLifts(
       groundScale,
       dayStart,
       people,
-      sizes: [cableHeight, cableGap, pylonSpacing, chairSpacing, middleGap, LOOK.lift3d.cableHeight],
+      pxM,
       grid: [grid.n, grid.x0, grid.y0, grid.step],
     }),
   );

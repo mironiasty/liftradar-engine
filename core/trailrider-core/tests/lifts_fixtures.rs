@@ -6,7 +6,7 @@ use serde_json::{Value, json as to_json};
 use std::f64::consts::PI;
 use std::fs;
 use trailrider_core::heights::HeightGrid;
-use trailrider_core::lifts::{LiftSizes, Lifts};
+use trailrider_core::lifts::Lifts;
 use trailrider_core::plan::plan_day;
 use trailrider_core::ski::LiftKind;
 use trailrider_core::{Activity, Day, TimeZone, parse_gpx, prepare};
@@ -50,17 +50,9 @@ fn builds_the_lifts_as_the_engine_did() {
             y0: num(&g["y0"]),
             step: num(&g["step"]),
         };
-        let s = &input["sizes"];
-        let sizes = LiftSizes {
-            cable_height: num(&s["cableHeight"]),
-            cable_gap: num(&s["cableGap"]),
-            pylon_spacing: num(&s["pylonSpacing"]),
-            chair_spacing: num(&s["chairSpacing"]),
-            middle_gap: num(&s["middleGap"]),
-            model_cable_height: 27.0,
-        };
+        let px_m = num(&input["pxM"]);
         let mut lifts =
-            Lifts::build(&day.meta, &plan.samples, &day.altitude, plan.centre, plan.ground_scale, grid, plan.day_start, sizes, 1);
+            Lifts::build(&day.meta, &plan.samples, &day.altitude, plan.centre, plan.ground_scale, grid, plan.day_start, px_m, 1);
 
         // The stations, and each kind's parts.
         let stations: Vec<Value> = lifts

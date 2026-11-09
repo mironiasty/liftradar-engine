@@ -3,9 +3,10 @@
 
 use serde_json::Value;
 use std::fs;
-use trailrider_core::camera::{Rig, View, fit_distance, view_projection};
+use trailrider_core::camera::{Rig, View, WIDE_PITCH, fit_distance, view_projection};
 use trailrider_core::heights::HeightGrid;
-use trailrider_core::lifts::{LiftSizes, Lifts};
+use trailrider_core::lifts::Lifts;
+use trailrider_core::look::cartoon_unit;
 use trailrider_core::motion::{Motion, ShotTuning};
 use trailrider_core::plan::plan_day;
 use trailrider_core::{Activity, Day, TimeZone, parse_gpx, prepare};
@@ -50,22 +51,13 @@ fn frames_the_days_as_the_engine_did() {
         };
         let plan = plan_day(&day).unwrap();
         let grid = land(plan.centre[0], plan.centre[1], plan.half_m / plan.ground_scale);
-        let px_m = 2.0 * plan.half_m / 1000.0 * 0.5; // LOOK.figureScale
-        let unit = [27.0, 8.0, 100.0, 52.0, 34.0].map(|v| v * px_m);
-        let sizes = LiftSizes {
-            cable_height: unit[0],
-            cable_gap: unit[1],
-            pylon_spacing: unit[2],
-            chair_spacing: unit[3],
-            middle_gap: unit[4],
-            model_cable_height: 27.0,
-        };
+        let px_m = cartoon_unit(plan.half_m, None);
         let lifts =
-            Lifts::build(&day.meta, &plan.samples, &day.altitude, plan.centre, plan.ground_scale, grid.clone(), plan.day_start, sizes, 1);
-        let mut motion = Motion::build(&day.meta, &plan, grid, &lifts, px_m, vec![[0.0; 3]; 6]);
+            Lifts::build(&day.meta, &plan.samples, &day.altitude, plan.centre, plan.ground_scale, grid.clone(), plan.day_start, px_m, 1);
+        let mut motion = Motion::build(&day.meta, &plan, grid, &lifts, px_m);
 
         let want = json(&dir.join("wide.json"));
-        let mut wide = View { target: [0.0, motion.mean_y, 0.0], distance: plan.half_m * 2.5, yaw: motion.view_yaw, pitch: 0.55 };
+        let mut wide = View { target: [0.0, motion.mean_y, 0.0], distance: plan.half_m * 2.5, yaw: motion.view_yaw, pitch: WIDE_PITCH };
         let fitted: Vec<f64> =
             [(1400.0, 900.0), (900.0, 1600.0), (640.0, 360.0)].iter().map(|&(w, h)| fit_distance(&wide, &motion.framed, w, h)).collect();
         near(

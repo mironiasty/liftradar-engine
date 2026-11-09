@@ -4,6 +4,7 @@
 //! the plan's centre.
 
 use crate::heights::HeightGrid;
+use crate::look::look;
 use crate::plan::js_round;
 use crate::ski::{LiftKind, RecognisedLift};
 use crate::{DayMeta, LIFT};
@@ -63,13 +64,28 @@ fn unit(a: Point) -> Point {
 
 /// The lifts' sizes, in metres; `model_cable_height` is the cable's height in the models' own units.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct LiftSizes {
-    pub cable_height: f64,
-    pub cable_gap: f64,
-    pub pylon_spacing: f64,
-    pub chair_spacing: f64,
-    pub middle_gap: f64,
-    pub model_cable_height: f64,
+struct LiftSizes {
+    cable_height: f64,
+    cable_gap: f64,
+    pylon_spacing: f64,
+    chair_spacing: f64,
+    middle_gap: f64,
+    model_cable_height: f64,
+}
+
+impl LiftSizes {
+    /// look.json's lift, its cartoon sizes `px_m` metres each.
+    fn of(px_m: f64) -> LiftSizes {
+        let l = &look().lift3d;
+        LiftSizes {
+            cable_height: l.cable_height * px_m,
+            cable_gap: l.cable_gap * px_m,
+            pylon_spacing: l.pylon_spacing * px_m,
+            chair_spacing: l.chair_spacing * px_m,
+            middle_gap: l.middle_gap * px_m,
+            model_cable_height: l.cable_height,
+        }
+    }
 }
 
 /// A station: at a lift's end, or a middle one two lifts share (tipped to the slope between them).
@@ -189,7 +205,8 @@ impl Lifts {
     /// stations and never dipping below it over the ground in between, with pylons and chairs that go
     /// all the way round, over the bullwheels. A lift ending where the next one starts shares a middle
     /// station with it, `middle_gap` long. Ride times are in replay seconds (since `day_start`). `s`
-    /// are the plan's samples, `ground` the land, `centre` the plan's.
+    /// are the plan's samples, `ground` the land, `centre` the plan's; the sizes are look.json's
+    /// `lift3d`, `px_m` metres a cartoon unit (look::cartoon_unit).
     #[allow(clippy::too_many_arguments)]
     pub fn build(
         meta: &DayMeta,
@@ -199,9 +216,10 @@ impl Lifts {
         ground_scale: f64,
         ground: HeightGrid,
         day_start: f64,
-        sizes: LiftSizes,
+        px_m: f64,
         people: usize,
     ) -> Lifts {
+        let sizes = LiftSizes::of(px_m);
         let sample_s = f64::from(meta.sample_s);
         let at_sample = |i: usize| [f64::from(s[i * 4]), f64::from(s[i * 4 + 1])];
         let height = |i: usize| f64::from(altitude[i]);

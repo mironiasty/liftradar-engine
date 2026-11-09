@@ -5,7 +5,7 @@
 use serde_json::{Value, json as to_json};
 use std::fs;
 use trailrider_core::heights::HeightGrid;
-use trailrider_core::lifts::{LiftSizes, Lifts};
+use trailrider_core::lifts::Lifts;
 use trailrider_core::motion::{Motion, Part, ShotTuning};
 use trailrider_core::plan::plan_day;
 use trailrider_core::{Activity, Day, TimeZone, parse_gpx, prepare};
@@ -19,9 +19,6 @@ const CASES: [(&str, &str, Activity); 4] = [
     ("hintertux-bike", "samples/hintertux.gpx", Activity::Bike),
     ("kasprowy-zjazd-run", "samples/kasprowy-zjazd.gpx", Activity::Run),
 ];
-
-/// LOOK.trail.speedColors, as rgb() reads them.
-const SPEED_COLORS: [u32; 6] = [0xec8583, 0xe34948, 0xc8302f, 0xa3211f, 0x7d1715, 0x5c0f0d];
 
 /// Each value within a relative 1e-6 (or 1e-6 near zero) of the fixture's.
 fn near(what: &str, got: &[f64], want: &[f64]) {
@@ -54,20 +51,10 @@ fn moves_through_the_days_as_the_engine_did() {
             y0: num(&g["y0"]),
             step: num(&g["step"]),
         };
-        let s = &input["sizes"];
-        let sizes = LiftSizes {
-            cable_height: num(&s["cableHeight"]),
-            cable_gap: num(&s["cableGap"]),
-            pylon_spacing: num(&s["pylonSpacing"]),
-            chair_spacing: num(&s["chairSpacing"]),
-            middle_gap: num(&s["middleGap"]),
-            model_cable_height: 27.0,
-        };
         let px_m = num(&input["pxM"]);
         let lifts =
-            Lifts::build(&day.meta, &plan.samples, &day.altitude, plan.centre, plan.ground_scale, grid.clone(), plan.day_start, sizes, 1);
-        let colors = SPEED_COLORS.iter().map(|c| [c >> 16, (c >> 8) & 255, c & 255].map(|v| f64::from(v) / 255.0)).collect();
-        let mut motion = Motion::build(&day.meta, &plan, grid, &lifts, px_m, colors);
+            Lifts::build(&day.meta, &plan.samples, &day.altitude, plan.centre, plan.ground_scale, grid.clone(), plan.day_start, px_m, 1);
+        let mut motion = Motion::build(&day.meta, &plan, grid, &lifts, px_m);
         let sample_s = f64::from(day.meta.sample_s);
 
         let got = to_json!({

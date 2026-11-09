@@ -8,11 +8,6 @@ import * as core from '../core/wasm/core.js';
 import type { HeightGrid } from './heights.ts';
 import type { Pine, Vec3 } from './stage.ts';
 
-/** How a ride's props are spread: a grid `across` cells wide, at most `most` of them, sizes in pixels. */
-export type PropLook = Record<'across' | 'most' | 'forestChance' | 'townChance' | 'treePx' | 'housePx' | 'clearancePx', number>;
-/** How a ski day's pines are spread: how many, up to what height, sizes in pixels. */
-export type PineLook = Record<'count' | 'treelineM' | 'sizePx' | 'clearancePx', number>;
-
 /** What may stand on each pixel of a ride's street map, `n` by `n`, north up: NONE, FOREST or HOUSE. */
 export type PropLand = { n: number; props: Uint8Array };
 export const NONE = 0;
@@ -21,10 +16,10 @@ export const HOUSE = 2;
 
 /**
  * A day's pistes as the pines keep off them: within the painted width of a piste's line
- * (`widthM`), or in or on the edge of its area. `centre` is the day's, in the samples' units;
- * `pixelM` a pixel of the pistes' picture, in metres.
+ * (look.json's `pistes.widthM`), or in or on the edge of its area. `centre` is the day's, in the
+ * samples' units; `pixelM` a pixel of the pistes' picture, in metres.
  */
-export type PisteSpec = { pistes: Piste[]; centre: [number, number]; groundScale: number; widthM: number; pixelM: number };
+export type PisteSpec = { pistes: Piste[]; centre: [number, number]; groundScale: number; pixelM: number };
 
 /** Whether a place, `x, z` metres from the day's centre, is on one of its pistes. */
 export function pisteTest(spec: PisteSpec) {
@@ -41,21 +36,13 @@ const props = (flat: Float64Array): Pine[] =>
 
 const gridOf = (grid: HeightGrid) => [grid.n, grid.x0, grid.y0, grid.step];
 
-/** Trees where a ride's street map has forest and houses where it has towns, clear of the route, far ones first. */
-export function scatterProps(
-  grid: HeightGrid,
-  points: Float32Array,
-  land: PropLand,
-  groundScale: number,
-  pxM: number,
-  viewYaw: number,
-  look: PropLook,
-) {
-  const settings = { grid: gridOf(grid), groundScale, pxM, viewYaw, landN: land.n, ...look };
+/** Trees where a ride's street map has forest and houses where it has towns (as look.json's `rides.props` says), clear of the route, far ones first. */
+export function scatterProps(grid: HeightGrid, points: Float32Array, land: PropLand, groundScale: number, pxM: number, viewYaw: number) {
+  const settings = { grid: gridOf(grid), groundScale, pxM, viewYaw, landN: land.n };
   return props(core.scatterProps(grid.heights, points, land.props, JSON.stringify(settings)));
 }
 
-/** Forests on the snow: clumps of pines below the treeline, clear of your runs and lifts and the pistes, far ones first. */
+/** Forests on the snow: clumps of pines below the treeline (as look.json's `pines` says), clear of your runs and lifts and the pistes, far ones first. */
 export function scatterPines(
   grid: HeightGrid,
   points: Float32Array,
@@ -63,9 +50,8 @@ export function scatterPines(
   groundScale: number,
   pxM: number,
   viewYaw: number,
-  look: PineLook,
   pistes?: PisteSpec,
 ) {
-  const settings = { grid: gridOf(grid), groundScale, pxM, viewYaw, ...look, pistes: pistes ?? null };
+  const settings = { grid: gridOf(grid), groundScale, pxM, viewYaw, pistes: pistes ?? null };
   return props(core.scatterPines(grid.heights, points, Float64Array.from(paths.flat()), JSON.stringify(settings)));
 }

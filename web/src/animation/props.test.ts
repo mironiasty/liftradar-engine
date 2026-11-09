@@ -22,9 +22,10 @@ import { createMotion } from './motion.ts';
 import { planDay } from './plan.ts';
 import { type PropLand, pisteTest, scatterPines, scatterProps } from './props.ts';
 import type { Pine } from './stage.ts';
+import { cartoonUnit } from './tuning.ts';
 
 const OUT = join(SHARED, 'fixtures/props');
-const PISTE_PX = 2048;
+const PISTE_PX = LOOK.pistes.mapPx;
 
 /** Ski days with pistes (Hintertux, with lifts; Kasprowy, with none), and a ride on a street map. */
 const CASES: [string, string, Activity][] = [
@@ -62,19 +63,11 @@ describe('prop fixtures', () => {
       const plan = planDay(day)!;
       const [cx, cy] = plan.centre;
       const grid = land(cx, cy, plan.halfM / plan.groundScale);
-      const pxM = ((2 * plan.halfM) / 1000) * LOOK.figureScale;
-      const { cableHeight, cableGap, chairSpacing, middleGap, pylonSpacing } = LOOK.lift3d;
-      const sizes = {
-        cableHeight: cableHeight * pxM,
-        cableGap: cableGap * pxM,
-        pylonSpacing: pylonSpacing * pxM,
-        chairSpacing: chairSpacing * pxM,
-        middleGap: middleGap * pxM,
-      };
-      const lifts = buildLifts(day.meta, plan.samples, day.altitude, cx, cy, plan.groundScale, grid, plan.dayStart, sizes, 1);
+      const pxM = cartoonUnit(plan.halfM);
+      const lifts = buildLifts(day.meta, plan.samples, day.altitude, cx, cy, plan.groundScale, grid, plan.dayStart, pxM, 1);
       const motion = createMotion(day, grid, lifts, pxM);
-      const look = { pines: LOOK.pines, props: LOOK.rides.props, widthM: LOOK.pistes.widthM, pixelM: (2 * plan.halfM) / PISTE_PX };
-      keep(dir, 'input.json', json({ pxM, look, grid: { n: grid.n, x0: grid.x0, y0: grid.y0, step: grid.step } }));
+      const pixelM = (2 * plan.halfM) / PISTE_PX;
+      keep(dir, 'input.json', json({ pxM, pixelM, grid: { n: grid.n, x0: grid.x0, y0: grid.y0, step: grid.step } }));
       keep(dir, 'land.f32', bytes(grid.heights));
 
       if (activity === 'ski') {
@@ -82,8 +75,7 @@ describe('prop fixtures', () => {
           pistes: day.meta.pistes ?? [],
           centre: plan.centre,
           groundScale: plan.groundScale,
-          widthM: look.widthM,
-          pixelM: look.pixelM,
+          pixelM,
         };
         const onPiste = pisteTest(spec);
         // The piste test over the square, every 25 m.
@@ -91,13 +83,13 @@ describe('prop fixtures', () => {
         for (let z = -plan.halfM; z <= plan.halfM; z += 25)
           for (let x = -plan.halfM; x <= plan.halfM; x += 25) tested.push(onPiste(x, z) ? 1 : 0);
         keep(dir, 'on-piste.json', json(tested));
-        const pines = scatterPines(grid, motion.points, lifts.paths, plan.groundScale, pxM, motion.viewYaw, look.pines, spec);
+        const pines = scatterPines(grid, motion.points, lifts.paths, plan.groundScale, pxM, motion.viewYaw, spec);
         onPiste.free();
         keep(dir, 'pines.f64', bytes(flat(pines)));
       } else {
         const map = streetMap();
         keep(dir, 'street-map.u8', map.props);
-        const props = scatterProps(grid, motion.points, map, plan.groundScale, pxM, motion.viewYaw, look.props);
+        const props = scatterProps(grid, motion.points, map, plan.groundScale, pxM, motion.viewYaw);
         keep(dir, 'pines.f64', bytes(flat(props)));
       }
       motion.free();

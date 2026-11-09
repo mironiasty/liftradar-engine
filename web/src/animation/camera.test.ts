@@ -18,9 +18,9 @@ import { createRig, fitDistance, type View, viewProjection } from './camera.ts';
 import type { Day } from './common.ts';
 import type { HeightGrid } from './heights.ts';
 import { buildLifts } from './lifts.ts';
-import { LOOK } from './look.ts';
 import { createMotion } from './motion.ts';
 import { planDay } from './plan.ts';
+import { cartoonUnit, TUNING } from './tuning.ts';
 
 const OUT = join(SHARED, 'fixtures/camera');
 const PICTURES: [number, number][] = [
@@ -55,20 +55,12 @@ describe('camera fixtures', () => {
       const plan = planDay(day)!;
       const [cx, cy] = plan.centre;
       const grid = land(cx, cy, plan.halfM / plan.groundScale);
-      const pxM = ((2 * plan.halfM) / 1000) * LOOK.figureScale;
-      const { cableHeight, cableGap, chairSpacing, middleGap, pylonSpacing } = LOOK.lift3d;
-      const sizes = {
-        cableHeight: cableHeight * pxM,
-        cableGap: cableGap * pxM,
-        pylonSpacing: pylonSpacing * pxM,
-        chairSpacing: chairSpacing * pxM,
-        middleGap: middleGap * pxM,
-      };
-      const lifts = buildLifts(day.meta, plan.samples, day.altitude, cx, cy, plan.groundScale, grid, plan.dayStart, sizes, 1);
+      const pxM = cartoonUnit(plan.halfM);
+      const lifts = buildLifts(day.meta, plan.samples, day.altitude, cx, cy, plan.groundScale, grid, plan.dayStart, pxM, 1);
       const motion = createMotion(day, grid, lifts, pxM);
 
       // The wide view, fitted to each picture.
-      const wide: View = { target: [0, motion.meanY, 0], distance: plan.halfM * 2.5, yaw: motion.viewYaw, pitch: 0.55 };
+      const wide: View = { target: [0, motion.meanY, 0], distance: plan.halfM * 2.5, yaw: motion.viewYaw, pitch: TUNING.widePitch };
       keep(dir, 'wide.json', json({ wide, fitted: PICTURES.map(([w, h]) => fitDistance(wide, motion.framed, w, h)) }));
       wide.distance = fitDistance(wide, motion.framed, 1400, 900);
 

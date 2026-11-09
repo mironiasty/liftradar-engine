@@ -6,6 +6,7 @@ import * as d from 'typegpu/data';
 export type { Day, DayMeta } from '../animation-api';
 
 import type { DayMeta } from '../animation-api';
+import { LOOK } from './look.ts';
 
 export const STATE_RUN = 0;
 export const STATE_LIFT = 1;
@@ -27,7 +28,8 @@ export function projection(meta: DayMeta) {
   };
 }
 
-export const SPEED_STOPS = [5, 15, 25, 35, 45, 60];
+/** The speeds, in km/h, the trail's colors are at. */
+export const SPEED_STOPS = LOOK.trail.speedStops;
 
 /** A hex color as [r, g, b], 0 to 1. */
 export const rgb = (hex: string): [number, number, number] => {

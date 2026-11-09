@@ -17,10 +17,10 @@ import { recognise } from '../core/ski';
 import type { Day } from './common.ts';
 import type { HeightGrid } from './heights.ts';
 import { buildLifts } from './lifts.ts';
-import { LOOK } from './look.ts';
 import { createMotion } from './motion.ts';
 import { planDay } from './plan.ts';
 import type { Stage } from './stage.ts';
+import { cartoonUnit } from './tuning.ts';
 
 const OUT = join(SHARED, 'fixtures/motion');
 const PARTS = ['highlight', 'run', 'lift', 'rest'];
@@ -52,19 +52,11 @@ describe('motion fixtures', () => {
       const plan = planDay(day)!;
       const [cx, cy] = plan.centre;
       const grid = land(cx, cy, plan.halfM / plan.groundScale);
-      const pxM = ((2 * plan.halfM) / 1000) * LOOK.figureScale;
-      const { cableHeight, cableGap, chairSpacing, middleGap, pylonSpacing } = LOOK.lift3d;
-      const sizes = {
-        cableHeight: cableHeight * pxM,
-        cableGap: cableGap * pxM,
-        pylonSpacing: pylonSpacing * pxM,
-        chairSpacing: chairSpacing * pxM,
-        middleGap: middleGap * pxM,
-      };
-      const lifts = buildLifts(day.meta, plan.samples, day.altitude, cx, cy, plan.groundScale, grid, plan.dayStart, sizes, 1);
+      const pxM = cartoonUnit(plan.halfM);
+      const lifts = buildLifts(day.meta, plan.samples, day.altitude, cx, cy, plan.groundScale, grid, plan.dayStart, pxM, 1);
       const motion = createMotion(day, grid, lifts, pxM);
       const sampleS = day.meta.sample_s;
-      keep(dir, 'input.json', json({ pxM, sizes, grid: { n: grid.n, x0: grid.x0, y0: grid.y0, step: grid.step } }));
+      keep(dir, 'input.json', json({ pxM, grid: { n: grid.n, x0: grid.x0, y0: grid.y0, step: grid.step } }));
       keep(dir, 'land.f32', bytes(grid.heights));
       keep(
         dir,

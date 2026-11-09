@@ -8,6 +8,7 @@ pub mod camera;
 mod gpx;
 pub mod heights;
 pub mod lifts;
+pub mod look;
 mod model;
 pub mod motion;
 pub mod plan;

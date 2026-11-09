@@ -3,8 +3,10 @@
 //! replay's pace and its planned camera, and how far along the day you are
 //! (web/src/animation/motion.ts). Places are the scene's, as for the lifts.
 
+use crate::camera::FOLLOW_PITCH;
 use crate::heights::HeightGrid;
 use crate::lifts::{Lifts, Vec3};
+use crate::look::{Trail, look};
 use crate::plan::{DayPlan, Track, js_round};
 use crate::{DayActivity, DayKind, DayMeta};
 use std::collections::HashMap;
@@ -12,11 +14,14 @@ use std::f64::consts::{LN_2, PI};
 
 /// Tracks are drawn slightly above the ground so they are not swallowed by it.
 pub const CLEAR_M: f64 = 6.0;
+/// The hold on the finished picture of a replay at a set speed, in real seconds, before it starts again.
+pub const HOLD_S: f64 = 2.0;
+/// The figures' beat, in radians a real second: about 90 turns of a crank, or 86 strides, a minute.
+pub const CYCLE_RATE: f64 = 9.0;
 const LEAD_S: f64 = 60.0; // "as skied" starts this long before the first run (and ends this long after the last)
 const FIT_TRACK_S: f64 = 30.0; // how often along the day the wide view checks you are in it
 const RIDE_PARTS_S: f64 = 21.0; // seconds around a moment that say if a mountain ride is climbing there
 const RIDE_CLIMB_MPS: f64 = 0.15;
-const FOLLOW_PITCH: f64 = 0.75; // the follow camera's pitch, which the planned camera frames for
 const FOLLOW_HEADING_SAMPLES: f64 = 6.0; // your direction, over this many samples each way: the turns of a run are too quick to chase
 const MAX_LEAN: f64 = 0.6;
 const TRACK_HEADING_S: f64 = 9.0; // off the runs and lifts, your direction and speed are taken over this many seconds each way
@@ -35,7 +40,6 @@ const SHOT_FRAME: f64 = 0.27; // you stay within this part of the camera's dista
 const SHOT_TURN_S: f64 = 4.0; // it lines up with the way you are travelling over about this long each way...
 const SHOT_OPEN_S: f64 = 2.5; // zooming in from the whole mountain
 const SHOT_CLOSE_S: f64 = 3.0; // ...and back out to the finished day
-const SPEED_STOPS: [f64; 6] = [5.0, 15.0, 25.0, 35.0, 45.0, 60.0];
 
 fn shot_max_turn() -> f64 {
     45.0 * PI / 180.0 // ...this far at most from the wide view, so you never lose the mountain...
@@ -153,7 +157,6 @@ pub struct Motion {
     track: Track,
     activities: Vec<DayActivity>,
     day_start: f64,
-    speed_colors: Vec<[f64; 3]>,
     ski_headings: Vec<f32>,
     body_headings: Vec<f32>,
     highlights: Vec<usize>,
@@ -233,8 +236,8 @@ fn smooth_headings(points: &[f32], runs: &[PackedRun], (samples, max_degrees): (
 
 impl Motion {
     /// The day in motion: `plan` from plan_day, `ground` its land, `lifts` built over it, `px_m` a
-    /// cartoon size unit in metres, `speed_colors` the trail's colors from slow to fast (one per SPEED_STOPS).
-    pub fn build(meta: &DayMeta, plan: &DayPlan, ground: HeightGrid, lifts: &Lifts, px_m: f64, speed_colors: Vec<[f64; 3]>) -> Motion {
+    /// cartoon size unit in metres (look::cartoon_unit).
+    pub fn build(meta: &DayMeta, plan: &DayPlan, ground: HeightGrid, lifts: &Lifts, px_m: f64) -> Motion {
         let s = &plan.samples;
         let [cx, cy] = plan.centre;
         let gs = plan.ground_scale;
@@ -294,7 +297,6 @@ impl Motion {
             track: plan.track.clone(),
             activities: meta.activities.clone(),
             day_start: plan.day_start,
-            speed_colors,
             ski_headings,
             body_headings,
             highlights,
@@ -379,13 +381,13 @@ impl Motion {
         (at, [self.facing.sin(), self.facing.cos()])
     }
 
-    /// The trail's color at a speed.
+    /// The trail's color at a speed: look.json's `trail.speedColors`, one per `speedStops` (km/h).
     fn speed_rgb(&self, kmh: f64) -> [f64; 3] {
-        let ramp = &self.speed_colors;
+        let Trail { speed_stops: stops, speed_colors: ramp } = &look().trail;
         let mut color = ramp[0];
-        for i in 1..SPEED_STOPS.len() {
-            if kmh > SPEED_STOPS[i - 1] {
-                let k = ((kmh - SPEED_STOPS[i - 1]) / (SPEED_STOPS[i] - SPEED_STOPS[i - 1])).min(1.0);
+        for i in 1..stops.len() {
+            if kmh > stops[i - 1] {
+                let k = ((kmh - stops[i - 1]) / (stops[i] - stops[i - 1])).min(1.0);
                 let (lo, hi) = (ramp[i - 1], ramp[i]);
                 color = [lo[0] + (hi[0] - lo[0]) * k, lo[1] + (hi[1] - lo[1]) * k, lo[2] + (hi[2] - lo[2]) * k];
             }

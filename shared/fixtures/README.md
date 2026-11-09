@@ -12,6 +12,10 @@ cd core && cargo test        # ...or the native core
 cd web && npm run fixtures   # writes them again from the WebAssembly, after a deliberate change
 ```
 
+The engine's fixtures (lifts, motion, props, camera) also hold to `shared/look.json`: the core
+spreads and colors by its `lift3d`, `pines`, `rides.props`, `pistes.widthM` and `trail`, so a change
+there is a deliberate change too.
+
 `inputs/` holds GPX files made only for the fixtures. `hintertux-przerwy.gpx` is points 500–1299
 of `samples/hintertux.gpx` with two holes cut out: points 520–759, a lift ridden with the watch
 paused, after which every time is 5 minutes later (queueing), and points 950–1049, a stretch of a
@@ -119,7 +123,7 @@ unrecorded.
 
 | File | What |
 |---|---|
-| `input.json`, `land.f32` | The lifts' sizes in metres, and the made-up land: the grid's `n`, `x0`, `y0`, `step`, and its heights row by row |
+| `input.json`, `land.f32` | The cartoon size unit `pxM` the lifts are sized by (`lift3d` of `shared/look.json`, 1.9 m a unit), and the made-up land: the grid's `n`, `x0`, `y0`, `step`, and its heights row by row |
 | `lifts.json` | The `stations` (`kind` 0 chair, 1 gondola, 2 T-bar) and each kind's `parts`: pylons, stations and how many chairs |
 | `cables.f32` | The cables, as `buildLifts` gives them to the scene: two points a piece, `x, y, z, 0` each |
 | `paths.f64` | Every lift's line, sampled, `x, y, z` each, for trees to keep clear of |
@@ -141,7 +145,7 @@ lifts built: a ski day with lifts and highlights, one with a leap, Hintertux as 
 
 | File | What |
 |---|---|
-| `input.json`, `land.f32` | The cartoon size unit `pxM`, the lifts' sizes, and the land, as for the lifts |
+| `input.json`, `land.f32` | The cartoon size unit `pxM` (`cartoonUnit`), and the land, as for the lifts |
 | `motion.json` | `viewYaw` (the way down the day), `meanY`, `duration` (replay seconds), `longestRun`, and the runs `packed` as the scene draws them (`offset`, `count`, `start`, `person`) |
 | `points.f32` | The runs' samples on the land: `x, y, z, km/h` each, run after run |
 | `framed.f64` | The places the wide view fits: `x, y, z` each |
@@ -166,7 +170,7 @@ made-up street map (`street-map.u8`).
 
 | File | What |
 |---|---|
-| `input.json`, `land.f32` | The cartoon size unit `pxM`, the look the props are spread by (`pines`, `props`, the pistes' painted width `widthM` and a pixel of their picture `pixelM`, in metres), and the land |
+| `input.json`, `land.f32` | The cartoon size unit `pxM`, a pixel of the pistes' picture `pixelM` in metres, and the land. The look the props are spread by (`pines`, `rides.props`, the pistes' painted width `pistes.widthM`) is `shared/look.json`'s |
 | `on-piste.json` | `pisteTest` over the day's square every 25 m, row by row from the north-west: 1 on a piste |
 | `street-map.u8` | A ride's made-up street map, 512 × 512, north up: 0 nothing, 1 forest, 2 town |
 | `pines.f64` | What stands, in drawing order: `x, y, z, size, house (1 or 0), shade (-1 for none)` each |

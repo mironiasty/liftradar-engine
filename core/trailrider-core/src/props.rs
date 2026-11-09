@@ -5,12 +5,14 @@
 
 use crate::heights::HeightGrid;
 use crate::lifts::Vec3;
+use crate::look::look;
 use crate::plan::js_round;
 use crate::ski::Piste;
 use std::collections::HashMap;
 
-/// How a ski day's pines are spread: how many, up to what height, sizes in pixels.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// How a ski day's pines are spread: how many, up to what height, sizes in pixels (look.json's `pines`).
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PineLook {
     pub count: usize,
     pub treeline_m: f64,
@@ -18,8 +20,10 @@ pub struct PineLook {
     pub clearance_px: f64,
 }
 
-/// How a ride's props are spread: a grid `across` cells wide, at most `most` of them, sizes in pixels.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// How a ride's props are spread: a grid `across` cells wide, at most `most` of them, sizes in pixels
+/// (look.json's `rides.props`).
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PropLook {
     pub across: usize,
     pub most: f64,
@@ -72,7 +76,7 @@ enum PistePart {
 }
 
 /// Whether a place, `x, z` metres from the day's centre, is on one of its pistes as the engine paints
-/// them: within its painted width of a piste's line (`width_m`, wider where a harder piste shares
+/// them: within its painted width of a piste's line (look.json's `pistes.widthM`, wider where a harder piste shares
 /// it), or inside or on the edge of its area. `pixel_m` is a pixel of the pistes' picture, in metres:
 /// nothing painted is thinner than a pixel or two.
 pub struct PisteTest {
@@ -101,7 +105,8 @@ fn inside(x: f64, z: f64, ring: &[[f64; 2]]) -> bool {
 }
 
 impl PisteTest {
-    pub fn new(pistes: &[Piste], centre: [f64; 2], ground_scale: f64, width_m: f64, pixel_m: f64) -> PisteTest {
+    pub fn new(pistes: &[Piste], centre: [f64; 2], ground_scale: f64, pixel_m: f64) -> PisteTest {
+        let width_m = look().pistes.width_m;
         let metres = |[x, y]: [f64; 2]| [(x - centre[0]) * ground_scale, (y - centre[1]) * ground_scale];
         let mut test = PisteTest { parts: Vec::new(), cells: HashMap::new() };
         let cell_of = |v: f64| (v / PISTE_CELL_M).floor() as i64;
@@ -153,7 +158,6 @@ impl PisteTest {
 
 /// Trees where a ride's street map has forest and houses where it has towns, clear of the route, far
 /// ones first. `land` is what may stand on each pixel of the map, `land_n` by `land_n`, north up.
-#[allow(clippy::too_many_arguments)]
 pub fn scatter_props(
     grid: &HeightGrid,
     points: &[f32],
@@ -162,8 +166,8 @@ pub fn scatter_props(
     ground_scale: f64,
     px_m: f64,
     view_yaw: f64,
-    look: PropLook,
 ) -> Vec<Prop> {
+    let look = look().rides.props;
     let n = grid.n;
     let step = grid.step * ground_scale;
     let half = (n - 1) as f64 * step / 2.0;
@@ -210,7 +214,6 @@ pub fn scatter_props(
 
 /// Forests on the snow: clumps of pines below the treeline, clear of your runs and lifts (`paths`,
 /// the lifts' lines) and the pistes, far ones first.
-#[allow(clippy::too_many_arguments)]
 pub fn scatter_pines(
     grid: &HeightGrid,
     points: &[f32],
@@ -218,9 +221,9 @@ pub fn scatter_pines(
     ground_scale: f64,
     px_m: f64,
     view_yaw: f64,
-    look: PineLook,
     on_piste: Option<&PisteTest>,
 ) -> Vec<Prop> {
+    let look = look().pines;
     let n = grid.n;
     let step = grid.step * ground_scale;
     let half = (n - 1) as f64 * step / 2.0;

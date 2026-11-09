@@ -5,10 +5,9 @@
 
 import type { ShotTuning } from '../animation-api';
 import * as core from '../core/wasm/core.js';
-import { type Day, rgb } from './common.ts';
+import type { Day } from './common.ts';
 import type { HeightGrid } from './heights.ts';
 import type { Lifts } from './lifts.ts';
-import { LOOK } from './look.ts';
 import type { Stage, Vec3 } from './stage.ts';
 
 /** Tracks are drawn slightly above the ground so they are not swallowed by it. */
@@ -48,7 +47,7 @@ export function createMotion(day: Day, grid: HeightGrid, lifts: Lifts, pxM: numb
     day.samples,
     day.altitude,
     grid.heights,
-    JSON.stringify({ pxM, speedColors: LOOK.trail.speedColors.map(rgb), grid: [grid.n, grid.x0, grid.y0, grid.step] }),
+    JSON.stringify({ pxM, grid: [grid.n, grid.x0, grid.y0, grid.step] }),
     lifts.handle,
   );
   const { viewYaw, meanY, duration, longestRun, packed } = JSON.parse(motion.json()) as {

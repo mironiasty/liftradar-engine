@@ -1,0 +1,184 @@
+{
+  "figureScale": 0.5,
+  "wideViewPx": 1000,
+  "toon": {
+    "ink": "#1d2436",
+    "pine": "#3f9d6b",
+    "pineShade": "#2b7a54",
+    "trunk": "#7a5238",
+    "trackHalfPx": 3.4,
+    "followZoom": 4
+  },
+  "lift3d": {
+    "cableHeight": 27,
+    "cableGap": 8,
+    "pylonSpacing": 100,
+    "chairSpacing": 52,
+    "middleGap": 34,
+    "inkWidth": 0.42,
+    "haloWidth": 0.28
+  },
+  "skierMesh": {
+    "scale": 0.65,
+    "minHeightPx": 16,
+    "inkMinPx": 1,
+    "haloMinPx": 1,
+    "poleLength": 12.5
+  },
+  "rides": {
+    "road": {
+      "jacket": "#2a78d6"
+    },
+    "mountain": {
+      "jacket": "#2fae7a"
+    },
+    "riderMaxM": 2.7,
+    "land": {
+      "ground": "#f1ead2",
+      "field": "#ece5a6",
+      "meadow": "#c4e28e",
+      "forest": "#74b873",
+      "scrub": "#a9cf85",
+      "park": "#a2dc82",
+      "town": "#ecd9c3",
+      "roofs": "#dcbd9f",
+      "works": "#e3d3d3",
+      "beach": "#fae6a6",
+      "road": "#fff8e8",
+      "bigRoad": "#ffd98f"
+    },
+    "props": {
+      "across": 240,
+      "most": 6000,
+      "forestChance": 0.35,
+      "townChance": 0.4,
+      "treePx": 7,
+      "housePx": 6.5,
+      "clearancePx": 10
+    },
+    "hillScale": 2.5,
+    "trailWidthPx": 6,
+    "mapPx": 2048
+  },
+  "dayColors": ["#e8483f", "#3b8de0", "#f2a31b", "#2fae7a", "#8a5cf6", "#ff4f9a", "#13a8b8", "#7a5238"],
+  "pointer": {
+    "sizePx": 21,
+    "gapPx": 14,
+    "bobPx": 3
+  },
+  "pistes": {
+    "widthM": 40,
+    "mapPx": 2048,
+    "green": "#c4ecc4",
+    "blue": "#bdd3ff",
+    "red": "#ffc7c2",
+    "black": "#a9adba",
+    "orange": "#ffd9a8",
+    "edge": 0.9,
+    "sharedEdge": 0.9
+  },
+  "pines": {
+    "count": 800,
+    "treelineM": 1900,
+    "sizePx": 12,
+    "clearancePx": 10
+  },
+  "fantasyMap": {
+    "paper": "#f3e7c9",
+    "paperStain": "#dcc497",
+    "lowland": "#d9d29c",
+    "rock": "#a9875c",
+    "ink": "#4b3321",
+    "shade": "#b59067",
+    "sky": "#d8c39a",
+    "water": "#a8bca8",
+    "waterDeep": "#8ea79a",
+    "forest": "#c2bf86",
+    "contourM": 50,
+    "trail": ["#e0703a", "#d4552d", "#c23d24", "#ab2a1e", "#931d19", "#7a1414"],
+    "trailOutline": "#f4e8cc",
+    "rope": "#7d6343"
+  },
+  "fantasy": {
+    "thatch": "#c9a254",
+    "thatchDark": "#a07b3a",
+    "plaster": "#eee2c6",
+    "timber": "#5c3f2c",
+    "stone": "#a39d92",
+    "stoneDark": "#77736c",
+    "slate": "#6b5a8e",
+    "banner": "#9e2b25",
+    "lamp": "#f6c25e",
+    "leaf": "#4f7d35",
+    "leafDark": "#3b6128",
+    "fir": "#2e5a46",
+    "birch": "#ece7dc",
+    "birchMark": "#3b3a37",
+    "birchLeaf": "#93b84c",
+    "deadWood": "#6e5c4d",
+    "moss": "#73903e",
+    "sail": "#e6d9bb",
+    "rope": "#8f7350",
+    "tunic": "#8a4a32",
+    "hood": "#55604a",
+    "trousers": "#5a4636",
+    "boot": "#3d2a1f",
+    "glove": "#6b4a32",
+    "woodSki": "#a5713f",
+    "staff": "#8a6239",
+    "eye": "#1d2436",
+    "horse": "#8b5a36",
+    "pony": "#c9b08c",
+    "mane": "#3a2a20",
+    "saddle": "#6e3b26",
+    "meadow": "#9cbf62"
+  },
+  "colors": {
+    "boots": "#292b33",
+    "steel": "#808794",
+    "tower": "#526e94",
+    "crossarm": "#db4238",
+    "wheel": "#34373f",
+    "wall": "#f7f0e0",
+    "roof": "#d63d33",
+    "window": "#4d80c7",
+    "concrete": "#a7a8a6",
+    "deck": "#a9764a"
+  },
+  "skierLook": {
+    "torso": "#dcc08f",
+    "leg": "#b8955f",
+    "ski": "#c4520f",
+    "pole": "#ff4f9a",
+    "helmet": "#141414",
+    "skin": "#f2c3a0",
+    "gear": "#1b2336",
+    "lens": "#3b8de0"
+  },
+  "chair": {
+    "seat": "#3875db"
+  },
+  "lifts": {
+    "cabin": "#e8483f",
+    "glass": "#a9d8f2",
+    "tbar": "#f2a31b"
+  },
+  "sports": {
+    "board": "#c2530f",
+    "frame": "#c2530f",
+    "mtbFrame": "#f2a31b",
+    "mtbHelmet": "#3a4152",
+    "tyre": "#1b2338",
+    "crank": "#e0661a",
+    "shoe": "#c2530f"
+  },
+  "lift": {
+    "cable": "#3f4046"
+  },
+  "trail": {
+    "speedStops": [5, 15, 25, 35, 45, 60],
+    "speedColors": ["#ec8583", "#e34948", "#c8302f", "#a3211f", "#7d1715", "#5c0f0d"],
+    "fadePower": 0.6,
+    "minAlpha": 0.55
+  }
+}

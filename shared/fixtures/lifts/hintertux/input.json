@@ -1,11 +1,5 @@
 {
-  "sizes": {
-    "cableHeight": 51.3,
-    "cableGap": 15.2,
-    "pylonSpacing": 190,
-    "chairSpacing": 98.8,
-    "middleGap": 64.6
-  },
+  "pxM": 1.9,
   "grid": {
     "n": 161,
     "x0": -1506.970547655253,

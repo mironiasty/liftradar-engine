@@ -1,215 +1,234 @@
-// How the day looks: the place to change colors (hex) and proportions. The solid shapes are in
+// How the day looks: colors (hex) and proportions. The numbers live in shared/look.json, which the
+// Rust core reads too (core/trailrider-core/src/look.rs) and tools/look.mjs turns into Swift and
+// Kotlin; this file only types them and says what each one is. The solid shapes are in
 // liftModel.ts (the lift) and the figure files (skierMesh.ts, cyclistMesh.ts and the rest, on
 // rig.ts and parts.ts); the flat ones in toonFigures.ts (trees, houses, the marker). `npm run dev`
-// shows changes at once on /figures-cartoon.html, /figures-fantasy.html, /sheet.html and the real scene. Afterwards run
-// `npm run build` and generate.py again for the finished pages.
+// shows changes to look.json at once on /figures-cartoon.html, /figures-fantasy.html, /sheet.html
+// and the real scene; what the core spreads by them (lifts, pines, the trail's colors) after it
+// is built again, which `npm run dev` does as it starts.
 
-export const LOOK = {
-  // Lifts, skiers and trees against the mountain: 1 is toy-sized. generate.py --figure-scale, or
-  // ?scale= in the address, overrides it for a page.
-  figureScale: 0.5,
+import look from '../../../shared/look.json';
 
-  // Sizes are screen pixels in the wide view; figures grow as the camera comes closer.
+type Color = string;
+
+export type Look = {
+  /** Lifts, skiers and trees against the mountain: 1 is toy-sized. ?scale= in the address overrides it for a page. */
+  figureScale: number;
+  /** Cartoon sizes are pixels of a wide view this wide across the scene. */
+  wideViewPx: number;
+
+  /** Sizes are screen pixels in the wide view; figures grow as the camera comes closer. */
   toon: {
-    ink: '#1d2436', // the outline around everything
-    pine: '#3f9d6b',
-    pineShade: '#2b7a54',
-    trunk: '#7a5238',
-    trackHalfPx: 3.4, // a groove in the snow in the wide view, its dark outline half as wide again; it narrows
-    // as the camera comes closer (by the square root), so it reads from afar without becoming a road up close
-    followZoom: 4, // how much closer the follow camera is than the wide view
-  },
+    /** The outline around everything. */
+    ink: Color;
+    pine: Color;
+    pineShade: Color;
+    trunk: Color;
+    /**
+     * A groove in the snow in the wide view, its dark outline half as wide again; it narrows as the
+     * camera comes closer (by the square root), so it reads from afar without becoming a road up close.
+     */
+    trackHalfPx: number;
+    /** How much closer the follow camera is than the wide view. */
+    followZoom: number;
+  };
 
-  // The lift (liftModel.ts). Sizes are the same pixels as above.
+  /** The lift (liftModel.ts). Sizes are the same pixels as above. */
   lift3d: {
-    cableHeight: 27, // the chair and its rider's skis have to clear the ground under it
-    cableGap: 8, // half the gap between the up and down cables, also the bullwheel's radius
-    pylonSpacing: 100,
-    chairSpacing: 52,
-    middleGap: 34, // between the two bullwheels of a middle station
-    inkWidth: 0.42, // the outline
-    haloWidth: 0.28, // the white line around it
-  },
+    /** The chair and its rider's skis have to clear the ground under it. */
+    cableHeight: number;
+    /** Half the gap between the up and down cables, also the bullwheel's radius. */
+    cableGap: number;
+    pylonSpacing: number;
+    chairSpacing: number;
+    /** Between the two bullwheels of a middle station. */
+    middleGap: number;
+    /** The outline. */
+    inkWidth: number;
+    /** The white line around it. */
+    haloWidth: number;
+  };
 
-  // The skier (skierMesh.ts). Built at the chair's scale, like the rider on it, and brought down by
-  // `scale`, so both are the same person.
+  /** The skier (skierMesh.ts). Built at the chair's scale, like the rider on it, and brought down by `scale`, so both are the same person. */
   skierMesh: {
-    scale: 0.65,
-    minHeightPx: 16, // never shorter than this on screen, or you'd lose them in the wide view
-    inkMinPx: 1, // the outline never gets thinner than this on screen...
-    haloMinPx: 1, // ...nor the white line around it
-    poleLength: 12.5,
-  },
+    scale: number;
+    /** Never shorter than this on screen, or you'd lose them in the wide view. */
+    minHeightPx: number;
+    /** The outline never gets thinner than this on screen... */
+    inkMinPx: number;
+    /** ...nor the white line around it. */
+    haloMinPx: number;
+    poleLength: number;
+  };
 
-  // Bike rides, regular and mountain biking: the rider's jacket for each, and the street map under
-  // them, repainted flat.
+  /** Bike rides, regular and mountain biking: the rider's jacket for each, and the street map under them, repainted flat. */
   rides: {
-    road: { jacket: '#2a78d6' }, // the cyclists themselves are cyclistMesh.ts, colored in `sports`
-    mountain: { jacket: '#2fae7a' },
-    riderMaxM: 2.7, // a figure unit in metres, at most: on a long ride the map's scale would make a giant
-    land: {
-      // regular rides: the map's areas, repainted flat
-      ground: '#f1ead2',
-      field: '#ece5a6',
-      meadow: '#c4e28e',
-      forest: '#74b873',
-      scrub: '#a9cf85',
-      park: '#a2dc82',
-      town: '#ecd9c3',
-      roofs: '#dcbd9f',
-      works: '#e3d3d3',
-      beach: '#fae6a6',
-      road: '#fff8e8',
-      bigRoad: '#ffd98f',
-    },
-    // Pines on the map's forests and houses on its towns, for depth: a grid over the scene, loosely.
-    props: { across: 240, most: 6000, forestChance: 0.35, townChance: 0.4, treePx: 7, housePx: 6.5, clearancePx: 10 },
-    hillScale: 2.5, // regular rides are mostly gentle ground: hills this much taller give them some shape
-    trailWidthPx: 6, // with a white outline, to stand out from the roads
-  },
+    /** The cyclists themselves are cyclistMesh.ts, colored in `sports`. */
+    road: { jacket: Color };
+    mountain: { jacket: Color };
+    /** A figure unit in metres, at most: on a long ride the map's scale would make a giant. */
+    riderMaxM: number;
+    /** Regular rides: the map's areas, repainted flat. */
+    land: Record<
+      'ground' | 'field' | 'meadow' | 'forest' | 'scrub' | 'park' | 'town' | 'roofs' | 'works' | 'beach' | 'road' | 'bigRoad',
+      Color
+    >;
+    /** Pines on the map's forests and houses on its towns, for depth: a grid over the scene, loosely. */
+    props: Record<'across' | 'most' | 'forestChance' | 'townChance' | 'treePx' | 'housePx' | 'clearancePx', number>;
+    /** Regular rides are mostly gentle ground: hills this much taller give them some shape. */
+    hillScale: number;
+    /** With a white outline, to stand out from the roads. */
+    trailWidthPx: number;
+    /** The street map's width: one picture of the whole ride, about 64 tiles. */
+    mapPx: number;
+  };
 
-  // A trip's days, in order: each skier's jacket and marker.
-  dayColors: ['#e8483f', '#3b8de0', '#f2a31b', '#2fae7a', '#8a5cf6', '#ff4f9a', '#13a8b8', '#7a5238'],
+  /** A trip's days, in order: each skier's jacket and marker. */
+  dayColors: Color[];
 
-  // The marker over you, in screen pixels whatever the zoom.
+  /** The marker over you, in screen pixels whatever the zoom. */
   pointer: {
-    sizePx: 21, // half its box
-    gapPx: 14, // kept clear of your head
-    bobPx: 3, // how far it floats up and down
-  },
+    /** Half its box. */
+    sizePx: number;
+    /** Kept clear of your head. */
+    gapPx: number;
+    /** How far it floats up and down. */
+    bobPx: number;
+  };
 
-  // Cartoon forests, for looks: there is no data on where trees really stand.
-  // The pistes painted on the snow (pistes.ts): each colour multiplies the snow, so light and shade
-  // stay; pale, so the tracks and figures still stand out on them.
+  /**
+   * The pistes painted on the snow (pistes.ts): each colour multiplies the snow, so light and shade
+   * stay; pale, so the tracks and figures still stand out on them.
+   */
   pistes: {
-    widthM: 40, // a piste mapped as a line, painted this wide
-    green: '#c4ecc4',
-    blue: '#bdd3ff',
-    red: '#ffc7c2',
-    black: '#a9adba',
-    orange: '#ffd9a8',
-    edge: 0.9, // its edge a little darker than the piste, as a groomer leaves it
-    sharedEdge: 0.9, // a stretch two pistes share: its edges in the harder one's colour, this much darker
-  },
+    /** A piste mapped as a line, painted this wide. */
+    widthM: number;
+    /** The pistes' picture, over the same square as the street map: a few metres a pixel on a ski day. */
+    mapPx: number;
+    green: Color;
+    blue: Color;
+    red: Color;
+    black: Color;
+    orange: Color;
+    /** Its edge a little darker than the piste, as a groomer leaves it. */
+    edge: number;
+    /** A stretch two pistes share: its edges in the harder one's colour, this much darker. */
+    sharedEdge: number;
+  };
 
+  /** Cartoon forests, for looks: there is no data on where trees really stand. */
   pines: {
-    count: 800, // 0 for none
-    treelineM: 1900,
-    sizePx: 12,
-    clearancePx: 10, // kept this far from your runs and lifts
-  },
+    /** 0 for none. */
+    count: number;
+    treelineM: number;
+    sizePx: number;
+    /** Kept this far from your runs and lifts. */
+    clearancePx: number;
+  };
 
-  // The fantasy map (terrainLayer.ts, the frame's finish in createTargets): the land drawn like a map in
-  // an old book, on parchment, shaded with brown ink and hatching, with contour lines, the whole
-  // frame toned warm, grained like paper and darkened toward its edges.
+  /**
+   * The fantasy map (terrainLayer.ts, the frame's finish in createTargets): the land drawn like a map
+   * in an old book, on parchment, shaded with brown ink and hatching, with contour lines, the whole
+   * frame toned warm, grained like paper and darkened toward its edges.
+   */
   fantasyMap: {
-    paper: '#f3e7c9',
-    paperStain: '#dcc497', // soft blotches of age across the paper
-    lowland: '#d9d29c', // a touch of olive below the treeline
-    rock: '#a9875c',
-    ink: '#4b3321', // ridges, contours, hatching
-    shade: '#b59067', // what the paper turns to in shadow
-    sky: '#d8c39a', // the paper beyond the land
-    water: '#a8bca8',
-    waterDeep: '#8ea79a',
-    forest: '#c2bf86', // the ride map's woods
-    contourM: 50, // between contour lines; every fifth is bolder
-    trail: ['#e0703a', '#d4552d', '#c23d24', '#ab2a1e', '#931d19', '#7a1414'], // slow to fast, vermilion to crimson ink
-    trailOutline: '#f4e8cc',
-    rope: '#7d6343',
-  },
+    paper: Color;
+    /** Soft blotches of age across the paper. */
+    paperStain: Color;
+    /** A touch of olive below the treeline. */
+    lowland: Color;
+    rock: Color;
+    /** Ridges, contours, hatching. */
+    ink: Color;
+    /** What the paper turns to in shadow. */
+    shade: Color;
+    /** The paper beyond the land. */
+    sky: Color;
+    water: Color;
+    waterDeep: Color;
+    /** The ride map's woods. */
+    forest: Color;
+    /** Between contour lines; every fifth is bolder. */
+    contourM: number;
+    /** Slow to fast, vermilion to crimson ink. */
+    trail: Color[];
+    trailOutline: Color;
+    rope: Color;
+  };
 
-  // The fantasy world's models (fantasyModel.ts): an old, lived-in countryside of thatch, timber
-  // and stone, with the canvas's muted purple on the castle's roofs.
-  fantasy: {
-    thatch: '#c9a254',
-    thatchDark: '#a07b3a',
-    plaster: '#eee2c6',
-    timber: '#5c3f2c',
-    stone: '#a39d92',
-    stoneDark: '#77736c',
-    slate: '#6b5a8e', // the castle's roofs
-    banner: '#9e2b25',
-    lamp: '#f6c25e', // lit windows
-    leaf: '#4f7d35',
-    leafDark: '#3b6128',
-    fir: '#2e5a46',
-    birch: '#ece7dc',
-    birchMark: '#3b3a37',
-    birchLeaf: '#93b84c',
-    deadWood: '#6e5c4d',
-    moss: '#73903e',
-    sail: '#e6d9bb',
-    rope: '#8f7350', // the rope lift's rope and lashings
-    // The fantasy figures: the same people, dressed for it (DRESS in parts.ts).
-    tunic: '#8a4a32', // where a figure's own color isn't given
-    hood: '#55604a',
-    trousers: '#5a4636',
-    boot: '#3d2a1f',
-    glove: '#6b4a32',
-    woodSki: '#a5713f',
-    staff: '#8a6239',
-    eye: '#1d2436',
-    horse: '#8b5a36', // a bay, under the road riders
-    pony: '#c9b08c', // a dun, sturdier, under the mountain riders
-    mane: '#3a2a20',
-    saddle: '#6e3b26',
-    meadow: '#9cbf62',
-  },
+  /**
+   * The fantasy world's models (fantasyModel.ts): an old, lived-in countryside of thatch, timber and
+   * stone, with the canvas's muted purple on the castle's roofs. The figures are the same people,
+   * dressed for it (DRESS in parts.ts): `tunic` where a figure's own color isn't given, `horse` a bay
+   * under the road riders, `pony` a dun, sturdier, under the mountain riders.
+   */
+  fantasy: Record<
+    | 'thatch'
+    | 'thatchDark'
+    | 'plaster'
+    | 'timber'
+    | 'stone'
+    | 'stoneDark'
+    | 'slate'
+    | 'banner'
+    | 'lamp'
+    | 'leaf'
+    | 'leafDark'
+    | 'fir'
+    | 'birch'
+    | 'birchMark'
+    | 'birchLeaf'
+    | 'deadWood'
+    | 'moss'
+    | 'sail'
+    | 'rope'
+    | 'tunic'
+    | 'hood'
+    | 'trousers'
+    | 'boot'
+    | 'glove'
+    | 'woodSki'
+    | 'staff'
+    | 'eye'
+    | 'horse'
+    | 'pony'
+    | 'mane'
+    | 'saddle'
+    | 'meadow',
+    Color
+  >;
 
-  colors: {
-    boots: '#292b33', // also gloves
-    steel: '#808794',
-    tower: '#526e94',
-    crossarm: '#db4238',
-    wheel: '#34373f',
-    wall: '#f7f0e0',
-    roof: '#d63d33',
-    window: '#4d80c7',
-    concrete: '#a7a8a6',
-    deck: '#a9764a',
-  },
+  /** `boots` are also the gloves. */
+  colors: Record<'boots' | 'steel' | 'tower' | 'crossarm' | 'wheel' | 'wall' | 'roof' | 'window' | 'concrete' | 'deck', Color>;
 
-  // The cartoon skier, near side then far side, a shade darker, of each part.
-  skierLook: {
-    torso: '#dcc08f',
-    leg: '#b8955f',
-    ski: '#c4520f',
-    pole: '#ff4f9a',
-    helmet: '#141414',
-    skin: '#f2c3a0',
-    gear: '#1b2336', // gloves and the goggles' frame
-    lens: '#3b8de0',
-  },
+  /** The cartoon skier, near side then far side, a shade darker, of each part. `gear` is the gloves and the goggles' frame. */
+  skierLook: Record<'torso' | 'leg' | 'ski' | 'pole' | 'helmet' | 'skin' | 'gear' | 'lens', Color>;
 
-  chair: {
-    seat: '#3875db',
-  },
+  chair: { seat: Color };
 
-  // The other kinds of lift (liftModel.ts): the gondola's cabin and the T-bar.
-  lifts: {
-    cabin: '#e8483f',
-    glass: '#a9d8f2',
-    tbar: '#f2a31b',
-  },
+  /** The other kinds of lift (liftModel.ts): the gondola's cabin and the T-bar. */
+  lifts: Record<'cabin' | 'glass' | 'tbar', Color>;
 
-  // The other sports' figures (snowboarderMesh.ts, cyclistMesh.ts, runnerMesh.ts), after the
-  // trailrider app's icons. They share the skier's face, outfit and gloves.
-  sports: {
-    board: '#c2530f',
-    frame: '#c2530f',
-    mtbFrame: '#f2a31b', // the mountain bike
-    mtbHelmet: '#3a4152', // its rider's full-face helmet
-    tyre: '#1b2338',
-    crank: '#e0661a',
-    shoe: '#c2530f',
-  },
+  /**
+   * The other sports' figures (snowboarderMesh.ts, cyclistMesh.ts, runnerMesh.ts), after the
+   * trailrider app's icons. They share the skier's face, outfit and gloves. `mtbFrame` is the
+   * mountain bike, `mtbHelmet` its rider's full-face helmet.
+   */
+  sports: Record<'board' | 'frame' | 'mtbFrame' | 'mtbHelmet' | 'tyre' | 'crank' | 'shoe', Color>;
 
-  lift: {
-    cable: '#3f4046',
-  },
+  lift: { cable: Color };
 
+  /** A ride draws itself, and stays (a ski day leaves grooves instead). */
   trail: {
-    speedColors: ['#ec8583', '#e34948', '#c8302f', '#a3211f', '#7d1715', '#5c0f0d'], // slow to fast, one per SPEED_STOPS
-  },
+    /** The speeds, in km/h, the colors below are at (and the fantasy map's `trail`). */
+    speedStops: number[];
+    /** Slow to fast, one per speed stop. */
+    speedColors: Color[];
+    /** How fast the trail fades behind you... */
+    fadePower: number;
+    /** ...down to this. */
+    minAlpha: number;
+  };
 };
+
+export const LOOK: Look = look;

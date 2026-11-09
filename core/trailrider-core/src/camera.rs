@@ -7,6 +7,11 @@ use crate::lifts::Vec3;
 use crate::motion::ShotAt;
 use std::f64::consts::PI;
 
+/// The wide view's pitch, ~31 degrees: steep enough to see the runs, low enough to feel the slopes.
+pub const WIDE_PITCH: f64 = 0.55;
+/// The follow camera's pitch, higher than the wide view's, so the slope behind you doesn't get in the
+/// way; the planned camera frames for it too.
+pub const FOLLOW_PITCH: f64 = 0.75;
 const FIT_REACH: f64 = 0.82; // the wide view fits the day into this much of the free space
 const MARGIN_PX: f64 = 16.0; // ...that far in from each edge
 const FOLLOW_SETTLE_S: f64 = 0.15; // real seconds for the camera to catch up with you

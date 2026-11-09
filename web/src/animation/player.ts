@@ -35,7 +35,7 @@ import { createToonStage } from './sprites.ts';
 import type { Pine, Stage } from './stage.ts';
 import { sunLight, sunPosition } from './sun.ts';
 import { loadHeightGrid, loadMapImage } from './terrain.ts';
-import { CYCLE_RATE, FOLLOW_PITCH, HOLD_S, PISTE_MAP_PX, PITCH, RIDE_MAP_PX, TRAILS, WIDE_VIEW_PX } from './tuning.ts';
+import { cartoonUnit, TUNING } from './tuning.ts';
 
 class PlayerError extends Error {
   constructor(
@@ -224,7 +224,7 @@ async function start(canvas: HTMLCanvasElement, day: Day, options: PlayerOptions
   options.onStatus('terrain');
   const figureScale = meta.figure_scale ?? LOOK.figureScale;
   // Sized from the pixels of the wide view, so figures look the same on any route.
-  const pxM = ((2 * halfM) / WIDE_VIEW_PX) * figureScale; // a cartoon size unit, in metres
+  const pxM = cartoonUnit(halfM, figureScale); // a cartoon size unit, in metres
   const { n: gridN, zoom: heightZoom } = terrainSize(plan);
   const grid = await loadHeightGrid(meta, cx, cy, halfM / groundScale, gridN, heightZoom).catch((err) => {
     throw new PlayerError('tiles', err.message);
@@ -235,29 +235,21 @@ async function start(canvas: HTMLCanvasElement, day: Day, options: PlayerOptions
   // A ride or a run goes over the street map, repainted in flat colors.
   if (ride) options.onStatus('map');
   const mapLand = ride
-    ? await loadMapImage(meta, cx, cy, halfM / groundScale, RIDE_MAP_PX, () => {}).catch((err) => {
+    ? await loadMapImage(meta, cx, cy, halfM / groundScale, LOOK.rides.mapPx, () => {}).catch((err) => {
         throw new PlayerError('tiles', err.message);
       })
     : null;
   if (control.destroyed()) return;
   // A ski day's pistes, painted on the snow; the trees keep off them.
-  const pisteMap = ride ? null : paintPistes(meta, cx, cy, halfM / groundScale, groundScale, PISTE_MAP_PX);
-  const { cableHeight, cableGap, chairSpacing, middleGap, pylonSpacing } = LOOK.lift3d;
-  const liftSizes = {
-    cableHeight: cableHeight * pxM,
-    cableGap: cableGap * pxM,
-    pylonSpacing: pylonSpacing * pxM,
-    chairSpacing: chairSpacing * pxM,
-    middleGap: middleGap * pxM,
-  };
-  const lifts = buildLifts(meta, s, altitudes, cx, cy, groundScale, grid, dayStart, liftSizes, 1);
+  const pisteMap = ride ? null : paintPistes(meta, cx, cy, halfM / groundScale, groundScale, LOOK.pistes.mapPx);
+  const lifts = buildLifts(meta, s, altitudes, cx, cy, groundScale, grid, dayStart, pxM, 1);
   control.onCleanup(lifts.free);
   const motion = createMotion(day, grid, lifts, pxM);
   control.onCleanup(motion.free);
   const { points, packed, viewYaw, duration } = motion;
   const jackets = ride === 'road' || ride === 'mountain' ? [rgb(LOOK.rides[ride].jacket)] : undefined;
   const pines = mapLand
-    ? scatterProps(grid, points, mapLand.land, groundScale, pxM, viewYaw, LOOK.rides.props)
+    ? scatterProps(grid, points, mapLand.land, groundScale, pxM, viewYaw)
     : scatterPines(
         grid,
         points,
@@ -265,9 +257,8 @@ async function start(canvas: HTMLCanvasElement, day: Day, options: PlayerOptions
         groundScale,
         pxM,
         viewYaw,
-        LOOK.pines,
         meta.pistes?.length
-          ? { pistes: meta.pistes, centre: plan.centre, groundScale, widthM: LOOK.pistes.widthM, pixelM: (2 * halfM) / PISTE_MAP_PX }
+          ? { pistes: meta.pistes, centre: plan.centre, groundScale, pixelM: (2 * halfM) / LOOK.pistes.mapPx }
           : undefined,
       );
   // Solid figures among the trees and houses; on the snow, the lift too. The fantasy map swaps each
@@ -306,7 +297,12 @@ async function start(canvas: HTMLCanvasElement, day: Day, options: PlayerOptions
 
   // The wide view: on the downhill side of the route, looking back up the slopes, pulled back until
   // all of it fits. The camera follows the rider; drag to look around, pinch to zoom.
-  const wideView = { target: [0, motion.meanY, 0] as [number, number, number], distance: halfM * 2.5, yaw: viewYaw, pitch: PITCH };
+  const wideView = {
+    target: [0, motion.meanY, 0] as [number, number, number],
+    distance: halfM * 2.5,
+    yaw: viewYaw,
+    pitch: TUNING.widePitch,
+  };
   let wideDistance = 0; // the camera's distance when the route just fits, where cartoon figures have their set size
   const fitWide = () => {
     const [w, h] = control.size();
@@ -318,7 +314,7 @@ async function start(canvas: HTMLCanvasElement, day: Day, options: PlayerOptions
   fitWide();
   const { cam } = createOrbit(
     canvas,
-    { target: [...wideView.target], yaw: 0, pitch: FOLLOW_PITCH, distance: (wideDistance * figureScale) / LOOK.toon.followZoom },
+    { target: [...wideView.target], yaw: 0, pitch: TUNING.followPitch, distance: (wideDistance * figureScale) / LOOK.toon.followZoom },
     { wheel: false },
   );
   options.onStatus('ready');
@@ -337,7 +333,7 @@ async function start(canvas: HTMLCanvasElement, day: Day, options: PlayerOptions
     const quick = pace.kind === 'fixed' ? motion.fitted(pace.seconds) : null;
     const factor = pace.kind === 'speed' ? pace.factor : 1;
     // The whole animation, hold included, in real seconds, and where in it replay time `time` is.
-    const totalS = quick ? quick.total + motion.holdOf(pace.kind === 'fixed' ? pace.seconds : 0) : duration / factor + HOLD_S;
+    const totalS = quick ? quick.total + motion.holdOf(pace.kind === 'fixed' ? pace.seconds : 0) : duration / factor + TUNING.holdS;
     const clipOf = (t: number) => (quick ? quick.clipAt(t) : t / factor);
     const timeOf = (clip: number) => (quick ? quick.timeAt(clip) : clip * factor);
     const seek = control.takeSeek();
@@ -362,10 +358,9 @@ async function start(canvas: HTMLCanvasElement, day: Day, options: PlayerOptions
       view = rig.follow(cam, at, heading, dt);
     }
     const { viewProj, eye } = cameraMatrices(view, w / h);
-    const trail = TRAILS.day;
     stage.clear();
     lifts.placeChairs(stage, t, 0, swayTime, true, playing ? dt : 0);
-    const cycle = (now / 1000) * CYCLE_RATE; // pedals and strides keep a steady beat
+    const cycle = (now / 1000) * TUNING.cycleRate; // pedals and strides keep a steady beat
     motion.placeFigures(stage, t, dt, rate, cycle);
     scene.render(
       {
@@ -374,9 +369,9 @@ async function start(canvas: HTMLCanvasElement, day: Day, options: PlayerOptions
         time: t,
         stagger: 1,
         sampleS: meta.sample_s,
-        trailCount: ride ? Math.min(motion.longestRun, Math.round(trail.seconds / meta.sample_s)) : 0, // a ski day has only its grooves
-        fadePower: trail.fadePower,
-        minAlpha: trail.minAlpha,
+        trailCount: ride ? motion.longestRun : 0, // a ride draws all of itself; a ski day has only its grooves
+        fadePower: LOOK.trail.fadePower,
+        minAlpha: LOOK.trail.minAlpha,
         trailWidthPx: LOOK.rides.trailWidthPx,
         outlined: ride ? 1 : 0,
       },

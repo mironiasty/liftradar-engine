@@ -56,10 +56,10 @@ describe('lift fixtures', () => {
       const plan = planDay(day)!;
       const [cx, cy] = plan.centre;
       const grid = land(cx, cy, plan.halfM / plan.groundScale);
-      const sizes = { cableHeight: 27 * 1.9, cableGap: 8 * 1.9, pylonSpacing: 100 * 1.9, chairSpacing: 52 * 1.9, middleGap: 34 * 1.9 };
-      keep(dir, 'input.json', json({ sizes, grid: { n: grid.n, x0: grid.x0, y0: grid.y0, step: grid.step } }));
+      const pxM = 1.9; // look.json's lift, 1.9 m a cartoon unit
+      keep(dir, 'input.json', json({ pxM, grid: { n: grid.n, x0: grid.x0, y0: grid.y0, step: grid.step } }));
       keep(dir, 'land.f32', bytes(grid.heights));
-      const lifts = buildLifts(day.meta, plan.samples, day.altitude, cx, cy, plan.groundScale, grid, plan.dayStart, sizes, 1);
+      const lifts = buildLifts(day.meta, plan.samples, day.altitude, cx, cy, plan.groundScale, grid, plan.dayStart, pxM, 1);
 
       const kind = (k: string) => KINDS.indexOf(k);
       keep(

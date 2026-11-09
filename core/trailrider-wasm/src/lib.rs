@@ -384,8 +384,8 @@ struct LiftSettings {
     ground_scale: f64,
     day_start: f64,
     people: usize,
-    /// cableHeight, cableGap, pylonSpacing, chairSpacing, middleGap, the model's cable height.
-    sizes: [f64; 6],
+    /// A cartoon size unit, in metres (cartoonUnit): the lifts are look.json's.
+    px_m: f64,
     /// The land's n, x0, y0, step.
     grid: [f64; 4],
 }
@@ -410,8 +410,6 @@ pub fn build_lifts(meta: &str, samples: &[f32], altitude: &[f32], land: Vec<f32>
     let s: LiftSettings = serde_json::from_str(settings).map_err(|e| JsError::new(&format!("lift settings: {e}")))?;
     let [n, x0, y0, step] = s.grid;
     let ground = trailrider_core::heights::HeightGrid { n: n as usize, heights: land, x0, y0, step };
-    let [cable_height, cable_gap, pylon_spacing, chair_spacing, middle_gap, model_cable_height] = s.sizes;
-    let sizes = trailrider_core::lifts::LiftSizes { cable_height, cable_gap, pylon_spacing, chair_spacing, middle_gap, model_cable_height };
     let lifts = trailrider_core::lifts::Lifts::build(
         &day.meta,
         &day.samples,
@@ -420,7 +418,7 @@ pub fn build_lifts(meta: &str, samples: &[f32], altitude: &[f32], land: Vec<f32>
         s.ground_scale,
         ground,
         s.day_start,
-        sizes,
+        s.px_m,
         s.people,
     );
     Ok(Lifts { lifts })
@@ -479,8 +477,6 @@ impl Lifts {
 struct MotionSettings {
     /// A cartoon size unit, in metres.
     px_m: f64,
-    /// The trail's colors from slow to fast, 0 to 1.
-    speed_colors: Vec<[f64; 3]>,
     /// The land's n, x0, y0, step.
     grid: [f64; 4],
 }
@@ -514,7 +510,7 @@ pub fn create_motion(
     let plan = trailrider_core::plan::plan_day(&day).ok_or_else(|| JsError::new("no run to show"))?;
     let [n, x0, y0, step] = s.grid;
     let ground = trailrider_core::heights::HeightGrid { n: n as usize, heights: land, x0, y0, step };
-    let motion = trailrider_core::motion::Motion::build(&day.meta, &plan, ground, &lifts.lifts, s.px_m, s.speed_colors);
+    let motion = trailrider_core::motion::Motion::build(&day.meta, &plan, ground, &lifts.lifts, s.px_m);
     Ok(Motion { motion })
 }
 
@@ -673,7 +669,6 @@ struct PisteSpec {
     pistes: Vec<ski::Piste>,
     centre: [f64; 2],
     ground_scale: f64,
-    width_m: f64,
     pixel_m: f64,
 }
 
@@ -684,10 +679,6 @@ struct PineSettings {
     ground_scale: f64,
     px_m: f64,
     view_yaw: f64,
-    count: usize,
-    treeline_m: f64,
-    size_px: f64,
-    clearance_px: f64,
     pistes: Option<PisteSpec>,
 }
 
@@ -698,18 +689,11 @@ struct PropSettings {
     ground_scale: f64,
     px_m: f64,
     view_yaw: f64,
-    across: usize,
-    most: f64,
-    forest_chance: f64,
-    town_chance: f64,
-    tree_px: f64,
-    house_px: f64,
-    clearance_px: f64,
     land_n: usize,
 }
 
 fn piste_test(spec: &PisteSpec) -> trailrider_core::props::PisteTest {
-    trailrider_core::props::PisteTest::new(&spec.pistes, spec.centre, spec.ground_scale, spec.width_m, spec.pixel_m)
+    trailrider_core::props::PisteTest::new(&spec.pistes, spec.centre, spec.ground_scale, spec.pixel_m)
 }
 
 fn grid_of(heights: Vec<f32>, [n, x0, y0, step]: [f64; 4]) -> trailrider_core::heights::HeightGrid {
@@ -731,7 +715,7 @@ pub struct PisteTest {
 
 #[wasm_bindgen]
 impl PisteTest {
-    /// The test for `spec` as JSON: pistes, centre, groundScale, widthM, pixelM.
+    /// The test for `spec` as JSON: pistes, centre, groundScale, pixelM (their width is look.json's).
     #[wasm_bindgen(constructor)]
     pub fn new(spec: &str) -> Result<PisteTest, JsError> {
         let spec: PisteSpec = serde_json::from_str(spec).map_err(|e| JsError::new(&format!("piste test: {e}")))?;
@@ -750,10 +734,8 @@ pub fn scatter_pines(land: Vec<f32>, points: &[f32], paths: &[f64], settings: &s
     let s: PineSettings = serde_json::from_str(settings).map_err(|e| JsError::new(&format!("pine settings: {e}")))?;
     let grid = grid_of(land, s.grid);
     let paths: Vec<[f64; 3]> = paths.as_chunks::<3>().0.to_vec();
-    let look =
-        trailrider_core::props::PineLook { count: s.count, treeline_m: s.treeline_m, size_px: s.size_px, clearance_px: s.clearance_px };
     let test = s.pistes.as_ref().map(piste_test);
-    Ok(props_out(trailrider_core::props::scatter_pines(&grid, points, &paths, s.ground_scale, s.px_m, s.view_yaw, look, test.as_ref())))
+    Ok(props_out(trailrider_core::props::scatter_pines(&grid, points, &paths, s.ground_scale, s.px_m, s.view_yaw, test.as_ref())))
 }
 
 /// A ride's trees and houses on its street map (what may stand on each pixel, `landN` a side): `x, y,
@@ -762,16 +744,30 @@ pub fn scatter_pines(land: Vec<f32>, points: &[f32], paths: &[f64], settings: &s
 pub fn scatter_props(land: Vec<f32>, points: &[f32], map: &[u8], settings: &str) -> Result<Vec<f64>, JsError> {
     let s: PropSettings = serde_json::from_str(settings).map_err(|e| JsError::new(&format!("prop settings: {e}")))?;
     let grid = grid_of(land, s.grid);
-    let look = trailrider_core::props::PropLook {
-        across: s.across,
-        most: s.most,
-        forest_chance: s.forest_chance,
-        town_chance: s.town_chance,
-        tree_px: s.tree_px,
-        house_px: s.house_px,
-        clearance_px: s.clearance_px,
-    };
-    Ok(props_out(trailrider_core::props::scatter_props(&grid, points, map, s.land_n, s.ground_scale, s.px_m, s.view_yaw, look)))
+    Ok(props_out(trailrider_core::props::scatter_props(&grid, points, map, s.land_n, s.ground_scale, s.px_m, s.view_yaw)))
+}
+
+// The look and the core's own tuning (core/trailrider-core/src/look.rs).
+
+/// A cartoon size unit in metres, for a day whose land is `half_m` either side of its centre;
+/// `figure_scale` overrides look.json's (?scale=).
+#[wasm_bindgen(js_name = cartoonUnit)]
+pub fn cartoon_unit(half_m: f64, figure_scale: Option<f64>) -> f64 {
+    trailrider_core::look::cartoon_unit(half_m, figure_scale)
+}
+
+/// The core's numbers the engine draws by, as JSON: the wide view's and the follow camera's
+/// `widePitch` and `followPitch`, the `holdS` on the finished picture of a replay at a set speed,
+/// and the figures' beat `cycleRate` (radians a real second).
+#[wasm_bindgen]
+pub fn tuning() -> String {
+    serde_json::to_string(&serde_json::json!({
+        "widePitch": trailrider_core::camera::WIDE_PITCH,
+        "followPitch": trailrider_core::camera::FOLLOW_PITCH,
+        "holdS": trailrider_core::motion::HOLD_S,
+        "cycleRate": trailrider_core::motion::CYCLE_RATE,
+    }))
+    .expect("plain data")
 }
 
 // The camera (core/trailrider-core/src/camera.rs): web/src/animation/camera.ts. A view is
