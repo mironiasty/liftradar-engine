@@ -3,6 +3,7 @@
 //! core to put together itself, this puts the scene together here (what web/src/animation/player.ts
 //! does), so a phone only fetches tiles, decodes pictures and draws:
 //!
+//! 0. `read_gpx` sums a GPX file up for the screen where its sport and pace are picked.
 //! 1. `DayLoader` reads the GPX file and prepares the day, says which ski tiles and elevation
 //!    tiles to fetch, and takes them as fetched.
 //! 2. `DayLoader::scene` builds the `Scene`: the land, the lifts, the trees and houses, the runs and
@@ -10,11 +11,13 @@
 //! 3. `Scene::frame` moves it on each frame: the camera's matrix, the sun, the chairs and figures
 //!    where they are now, and how far along the replay is.
 
+mod gpx;
 mod kits;
 mod loader;
 mod look;
 mod scene;
 
+pub use gpx::{GpxSummary, read_gpx};
 pub use loader::{DayLoader, TileRequest};
 pub use scene::{FigureInfo, Frame, Ground, MeshLayer, MovingLayer, PaceSetting, PisteMap, PisteShape, Run, Scene, Sizing, Terrain, World};
 

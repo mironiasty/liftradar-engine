@@ -1,7 +1,8 @@
 #!/bin/sh
-# Builds the Rust core (core/trailrider-ffi) for iPhones and the simulator as
-# build/core/TrailRiderCore.xcframework, and its Swift bindings as build/core/TrailRiderCore.swift.
-# Xcode runs it before every build (project.yml); cargo only rebuilds what changed.
+# Builds the Rust core (core/trailrider-ffi) for iPhones and the simulator, as static libraries in
+# core/target/<target>/release that the app links, and its Swift bindings: build/core/TrailRiderCore.swift
+# and the C side they call, build/core/include. Xcode runs it before every build, as the Core target
+# (project.yml); cargo only rebuilds what changed.
 set -e
 cd "$(dirname "$0")/../core"
 export PATH="$HOME/.cargo/bin:/opt/homebrew/opt/rustup/bin:$PATH"
@@ -12,16 +13,15 @@ export IPHONEOS_DEPLOYMENT_TARGET=17.0
 for target in aarch64-apple-ios aarch64-apple-ios-sim; do
   cargo build -p trailrider-ffi --release --target $target
 done
-gen=$out/generated
-rm -rf "$gen" && mkdir -p "$gen/include"
+# The bindings are made in a scratch folder and copied over only where they changed: Xcode precompiles
+# the header as a module, and a header rewritten unchanged would still be "modified since" it.
+work=$out/work
+rm -rf "$work" && mkdir -p "$work" "$out/include"
 cargo run -q -p uniffi-bindgen -- generate --library target/aarch64-apple-ios/release/libtrailrider_ffi.a \
-  --language swift --out-dir "$gen"
-mv "$gen/TrailRiderCoreFFI.h" "$gen/include/"
+  --language swift --out-dir "$work"
 # Xcode looks for module.modulemap by that name.
-mv "$gen/TrailRiderCoreFFI.modulemap" "$gen/include/module.modulemap"
-cp "$gen/TrailRiderCore.swift" "$out/TrailRiderCore.swift"
-rm -rf "$out/TrailRiderCore.xcframework"
-xcodebuild -create-xcframework \
-  -library target/aarch64-apple-ios/release/libtrailrider_ffi.a -headers "$gen/include" \
-  -library target/aarch64-apple-ios-sim/release/libtrailrider_ffi.a -headers "$gen/include" \
-  -output "$out/TrailRiderCore.xcframework" >/dev/null
+mv "$work/TrailRiderCoreFFI.modulemap" "$work/module.modulemap"
+for file in include/TrailRiderCoreFFI.h include/module.modulemap TrailRiderCore.swift; do
+  cmp -s "$work/${file#include/}" "$out/$file" || cp "$work/${file#include/}" "$out/$file"
+done
+rm -rf "$work" "$out/generated" "$out/TrailRiderCore.xcframework"

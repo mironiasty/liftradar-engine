@@ -1,13 +1,15 @@
 # Plan: wspólny rdzeń, modele 3D i natywne silniki
 
 **Cel:** trzy aplikacje (web, iOS, Android), każda z własnym silnikiem animacji (WebGPU, Metal,
-Vulkan/Filament), które pokazują ten sam dzień tak samo. Logika jest jedna, w Ruście (`core/`), a
+OpenGL ES), które pokazują ten sam dzień tak samo. Logika jest jedna, w Ruście (`core/`), a
 wygląd ma jedno źródło prawdy. Na telefonach nie ma JavaScriptu.
 
-## Stan na 9 listopada 2026
+## Stan na 10 listopada 2026
 
 Rdzeń (`core/trailrider-core`) liczy wszystko, co nie jest rysowaniem. Web uruchamia go jako
-WebAssembly (`core/trailrider-wasm`), a telefony jeszcze z niego nie korzystają.
+WebAssembly (`core/trailrider-wasm`), a telefony przez UniFFI (`core/trailrider-ffi`, #19): składają
+z niego scenę i odtwarzają dzień na żywo, a ekran wyboru czyta GPX rdzeniem. Krok 4 jest zamknięty.
+Zostało: krok 3 w całości i reszta kroku 5 (mapa ulic, gesty, MP4). Szczegóły w sekcji niżej i przy krokach.
 
 | Moduł | Co liczy | PR |
 |---|---|---|
@@ -57,7 +59,8 @@ Decyzje, które ta próba podjęła:
   do nich kompilatora materiałów (`matc`). GLSL to prawie 1:1 z WGSL.
 
 Czego jeszcze nie ma: mapy ulic pod rowerem i biegiem (klasyfikacja kolorów OSM, krok 3.2, a do tego
-polityka kafli OSM), gestów orbity, zapisu MP4, złotych klatek i budowy w CI. Na emulatorze Pixela
+polityka kafli OSM), gestów orbity, zapisu MP4 i złotych klatek. Budowa w CI doszła przy domknięciu
+kroku 4. Na emulatorze Pixela
 klatka trwa około 21 ms (mediana).
 
 ## Krok 1: wygląd jako dane (`shared/look.json`)
@@ -172,6 +175,31 @@ Shaderów nie da się przenieść 1:1 między WGSL, Metalem i GLSL/Filamentem, w
 **Gotowe, gdy:** obie aplikacje czytają GPX rdzeniem, a testy jednostkowe na telefonach
 przechodzą fixtury z `shared/fixtures/core`.
 
+**Stan (10 listopada, #19):** zrobione 1–4, inaczej niż w planie:
+
+- API jest wyższego poziomu niż `trailrider-wasm`: `DayLoader` (GPX, ski, kafle wysokości) i `Scene`
+  (scena i `frame()`), a nie osobne funkcje modułów.
+- iOS: zamiast pakietu Swift bindingi kompilują się w moduł aplikacji, a rdzeń buduje `ios/core.sh`
+  przed każdym buildem Xcode (XCFramework odpadł przy domknięciu, niżej). Android: Gradle sam woła `cargo ndk` i generator bindingów.
+- Kafle OSM jeszcze nie są pobierane, bo nie ma mapy ulic (krok 3.2).
+
+**Domknięcie (10 listopada):** krok 4 zrobiony.
+
+- Podsumowanie na ekranie „Nowa animacja” (km, czas, spadek, typ jazdy) liczy rdzeń: `read_gpx` w
+  `trailrider-ffi`, osobna funkcja, a nie `DayLoader`, bo sport jest wtedy jeszcze niewybrany.
+  `Gpx.swift` i `Gpx.kt` zniknęły, a `GpxTrack` na telefonach to już tylko model ekranu.
+- Testy telefonów czytają `shared/fixtures/core/*/gpx.json` przez wygenerowane bindingi:
+  `CoreTests.swift` (symulator czyta pliki repozytorium w miejscu) i `CoreTest.kt` (rdzeń zbudowany na
+  komputer, zadanie Gradle `coreHostLibrary`). Przypadki, które sprawdzały tylko telefony (nazwy
+  sportów, ułamki sekund, punkty trasy), są w `trailrider-ffi/tests/gpx.rs`. Każdy test wywraca
+  celowa zmiana dystansu w rdzeniu.
+- CI: workflow Phones (`.github/workflows/phones.yml`) buduje obie aplikacje z rdzeniem i uruchamia
+  ich testy jednostkowe.
+- iOS bez XCFramework: aplikacja linkuje bibliotekę statyczną wprost z `core/target/<cel>/release`, a
+  `core.sh` jest osobnym celem `Core` i podmienia tylko pliki, które się zmieniły. Wcześniej świeży
+  klon się nie budował (Xcode szukał XCFramework przed skryptem), a pierwszy build po zmianie API
+  rdzenia brał stary nagłówek.
+
 ## Krok 5: natywne silniki
 
 Silnik dostaje od rdzenia wszystko poza samym rysowaniem: plan dnia, teren, wyciągi z
@@ -182,9 +210,14 @@ krzesełkami na klatkę, figury z pozami, drzewa i domy oraz widok kamery. Sam r
 - ślady i rowki z próbek (`motion.points`),
 - gesty orbity i macierze, nagrywanie wideo (AVFoundation, MediaCodec).
 
-Proponowana kolejność: iOS (Metal albo RealityKit), potem Android (Filament). Pierwszy
-kamień milowy to szeroki widok Hintertux ze stojącymi wyciągami i sosnami, porównany ze złotą
-klatką. Drugi to pełny przejazd z figurą i kamerą.
+~~Proponowana kolejność: iOS (Metal albo RealityKit), potem Android (Filament).~~ Oba silniki
+powstały naraz: iOS w Metalu, Android w OpenGL ES 3.0 (dlaczego nie Filament, opisuje sekcja
+„Próba na telefonach”). Kamień milowy „pełny przejazd z figurą i kamerą” jest osiągnięty bez złotej
+klatki, a zgodność z webem sprawdzono tylko na oko, porównując zrzuty Hintertux i Kasprowego.
+
+Brakuje: mapy ulic pod rowerem i biegiem, gestów orbity, nagrywania wideo (AVFoundation, MediaCodec)
+i porównania ze złotymi klatkami (krok 3). Siatki idą z rdzenia jako bufory, więc modele „z kroku 2”
+to `Scene::mesh`, nie pliki glTF.
 
 ## Porządki po drodze
 

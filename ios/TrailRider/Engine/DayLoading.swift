@@ -2,6 +2,31 @@ import CoreGraphics
 import Foundation
 import ImageIO
 
+/// What the options screen shows of a GPX file, as the core reads it (`readGpx`).
+struct GpxTrack: Equatable {
+    var fileName: String
+    var pointCount: Int
+    var distanceMeters: Double
+    /// Nil when the file has no usable timestamps.
+    var durationSeconds: Double?
+    /// Nil when the file has no elevation data.
+    var descentMeters: Double?
+    /// Nil when the file doesn't name a recognised activity.
+    var activity: Activity?
+
+    /// Throws `CoreError` for a file that isn't a GPX track.
+    static func read(_ data: Data, fileName: String, timeZone: String = TimeZone.current.identifier) throws -> GpxTrack {
+        let summary = try readGpx(gpx: String(decoding: data, as: UTF8.self), fileName: fileName, timeZone: timeZone)
+        return GpxTrack(
+            fileName: summary.fileName,
+            pointCount: Int(summary.pointCount),
+            distanceMeters: summary.distanceM,
+            durationSeconds: summary.durationS,
+            descentMeters: summary.descentM,
+            activity: summary.activity.flatMap(Activity.init(rawValue:)))
+    }
+}
+
 /// Why a day couldn't be made into a scene.
 enum LoadError: Error {
     case unreadable
