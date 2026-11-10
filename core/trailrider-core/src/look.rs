@@ -48,6 +48,38 @@ pub struct SkierMesh {
 pub struct Rides {
     /// A ride's trees and houses.
     pub props: PropLook,
+    /// The flat colors a ride's street map is repainted in.
+    pub land: RideLand,
+}
+
+/// A ride's street map's colors, by what is on the ground, as `[r, g, b]` bytes.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RideLand {
+    #[serde(deserialize_with = "bytes")]
+    pub ground: [u8; 3],
+    #[serde(deserialize_with = "bytes")]
+    pub field: [u8; 3],
+    #[serde(deserialize_with = "bytes")]
+    pub meadow: [u8; 3],
+    #[serde(deserialize_with = "bytes")]
+    pub forest: [u8; 3],
+    #[serde(deserialize_with = "bytes")]
+    pub scrub: [u8; 3],
+    #[serde(deserialize_with = "bytes")]
+    pub park: [u8; 3],
+    #[serde(deserialize_with = "bytes")]
+    pub town: [u8; 3],
+    #[serde(deserialize_with = "bytes")]
+    pub roofs: [u8; 3],
+    #[serde(deserialize_with = "bytes")]
+    pub works: [u8; 3],
+    #[serde(deserialize_with = "bytes")]
+    pub beach: [u8; 3],
+    #[serde(deserialize_with = "bytes")]
+    pub road: [u8; 3],
+    #[serde(deserialize_with = "bytes")]
+    pub big_road: [u8; 3],
 }
 
 #[derive(Debug, Deserialize)]
@@ -71,6 +103,17 @@ pub struct Trail {
 pub fn rgb(hex: &str) -> Option<[f64; 3]> {
     let n = u32::from_str_radix(hex.strip_prefix('#')?, 16).ok()?;
     Some([f64::from((n >> 16) & 255) / 255.0, f64::from((n >> 8) & 255) / 255.0, f64::from(n & 255) / 255.0])
+}
+
+/// `#rrggbb` as `[r, g, b]` bytes.
+fn bytes<'de, D: serde::Deserializer<'de>>(d: D) -> Result<[u8; 3], D::Error> {
+    let hex = String::deserialize(d)?;
+    let n = hex
+        .strip_prefix('#')
+        .filter(|h| h.len() == 6)
+        .and_then(|h| u32::from_str_radix(h, 16).ok())
+        .ok_or_else(|| serde::de::Error::custom(format!("not a #rrggbb color: {hex}")))?;
+    Ok([(n >> 16) as u8, (n >> 8) as u8, n as u8])
 }
 
 fn colors<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<[f64; 3]>, D::Error> {

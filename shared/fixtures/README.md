@@ -220,3 +220,21 @@ wide view: x to the model's right, y up, z forward.
 | `figures.json` | The `poses` (`crouch`, `lean`, `turn`, `slope`, `phase`), and each figure's `bones`, `height` at a middling pose (scaled model units) and vertex `count` |
 | `figures/<name>.f32` | Each figure's mesh, every part in its bone's frame |
 | `figures/<name>.poses.f32` | Its bones in each pose, one after another: 16 float32 a bone, column-major |
+
+## Street map
+
+`web/src/animation/streetMap.test.ts` writes, in `street-map/`, what a ride's street map is made of
+(`core/trailrider-core/src/street_map.rs`, which `web/src/animation/streetMap.ts` wraps): a made-up
+street map in OpenStreetMap's colors that holds every case it handles (a lake with a ferry line
+across it, an island, a thin and a thick label on the water, sea off the edge, forest, fields, a
+town with roofs, roads, text, and the soft edges a scaled tile leaves), repainted; and the tiles
+that make each planned ride's map. The TypeScript (`markWater` and `paintLand` in `terrain.ts`)
+wrote them first; the Rust core paints the same bytes natively and as WebAssembly.
+`core/trailrider-core/tests/street_map_fixtures.rs` holds the native build to them.
+
+| File | What |
+|---|---|
+| `map.rgba` | The made-up map, 256 × 256 RGBA pixels, north up, as the platform hands it over |
+| `painted.rgba` | It repainted in `shared/look.json`'s `rides.land`, each pixel's distance from land in the alpha (0 is land, up to 255) |
+| `props.u8` | What may stand on each pixel: 0 nothing, 1 forest, 2 a house |
+| `tiles.json` | For each planned ride (`plan/<case>`): the square (`cx`, `cy`, `half`, the picture's `size`), the tiles' `zoom`, and each tile's `x`, `y` and where it is drawn: `left`, `top`, `size` in the picture's pixels |

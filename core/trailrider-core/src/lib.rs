@@ -19,6 +19,7 @@ mod prepare;
 pub mod props;
 pub mod samples;
 pub mod ski;
+pub mod street_map;
 pub mod sun;
 
 /// The clock a day's dates and times of day are read on: `TimeZone::get("Europe/Warsaw")`.

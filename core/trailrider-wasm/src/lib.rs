@@ -16,3 +16,4 @@ pub mod motion;
 pub mod plan;
 pub mod props;
 pub mod ski;
+pub mod street_map;

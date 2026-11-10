@@ -23,6 +23,7 @@ Zostało: krok 3 w całości i reszta kroku 5 (mapa ulic, gesty, MP4). Szczegó�
 | `props` | sosny, drzewa i domy | #14 |
 | `look` | wygląd z `shared/look.json` w czasie kompilacji, paleta modeli | `look-json` |
 | `models` | modele 3D: wyciągi, drzewa, domy, świat fantasy, figury ze szkieletem i pozami | `look-json` |
+| `street_map` | kolory mapy ulic z kafli OSM, woda, co stoi na pikselu, które kafle | krok 3.2 |
 
 Każdy krok szedł tak samo: najpierw refaktor w TS do czystego modułu, potem fixtury w
 `shared/fixtures/` (kontrakt), port do Rusta z testem natywnym, a na końcu przełączenie webu na
@@ -34,8 +35,8 @@ W silniku (`web/src/animation`) zostało rysowanie:
   płaskie drzewa, domy i znacznik nad tobą to shadery w `toonFigures.ts`.
 - **Wygląd:** kolory i proporcje (`look.ts`), shadery TypeGPU (`meshes.ts`, `sprites.ts`,
   `terrainLayer.ts`, `scene.ts`).
-- **Obrazy:** obrazek tras na śniegu (`pistes.ts`) oraz składanie i kolorowanie mapy ulic
-  (`terrain.ts`: `loadMapImage`, `paintLand`, `markWater`).
+- **Obrazy:** obrazek tras na śniegu (`pistes.ts`) i składanie kafli mapy ulic na płótnie
+  (`terrain.ts`: `loadMapImage`). Kolory mapy liczy rdzeń.
 - **Obsługa:** gesty orbity i macierze GPU (`orbit.ts`), odtwarzacz i nagrywanie MP4 (`player.ts`).
 
 ## Próba na telefonach (10 listopada 2026)
@@ -157,6 +158,21 @@ Shaderów nie da się przenieść 1:1 między WGSL, Metalem i GLSL/Filamentem, w
    wybiera rdzeń (czas, kamera), więc są te same na każdej platformie.
 
 **Gotowe, gdy:** jest spec i zestaw złotych klatek z webu, uruchamiany w CI.
+
+**Stan 3.2 (10 listopada):** kolory mapy ulic są w rdzeniu (`street_map`): `paint_street_map`
+(dawne `markWater` i `paintLand`: woda w alfie, kolory z `rides.land` w `look.json`, co może stać na
+pikselu) oraz `map_tiles`, czyli które kafle OSM składają obraz i gdzie każdy narysować. Web składa
+kafle na płótnie i woła rdzeń przez WASM (`streetMap.ts`). Fixtury w `shared/fixtures/street-map`
+to zmyślona mapa z każdym przypadkiem. WASM maluje ją bajt w bajt jak TS, natywnie też, bo cała
+logika to liczby całkowite i float32 jak w `Float32Array`. Test sprawdzono celową zmianą
+`SPECK_RADIUS`, `LABEL_LAND_SHARE`, `WATER_GAP_PX`, `AREA_MATCH` i `WATER_MATCH`. Obrazek tras
+liczył rdzeń już wcześniej (`PisteShape` w `trailrider-ffi`).
+
+Zostało w 3.2: podać `map_tiles` i `paint_street_map` telefonom przez `trailrider-ffi` i narysować
+mapę w obu silnikach (krok 5). Wcześniej trzeba zdecydować o polityce kafli OSM
+(<https://operations.osmfoundation.org/policies/tiles/>: widoczne uznanie autorstwa, User-Agent
+aplikacji, żadnego pobierania na zapas). Uwaga: szare skały w górach klasyfikują się jako miasto
+(`town`), więc na graniach stoją domki. Tak było też przed portem.
 
 ## Krok 4: rdzeń na telefonach (UniFFI)
 
