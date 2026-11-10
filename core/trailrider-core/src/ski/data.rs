@@ -2,10 +2,11 @@
 //! merged (web/src/core/ski/data.ts). The platform fetches them; only the tiles' numbers leave the
 //! device, never the route.
 
-use super::geo::{Frame, mercator, sample_bounds};
+use super::geo::{Frame, sample_bounds};
 use super::types::{SkiArea, SkiLift, SkiRun, Tile};
 use crate::Day;
-use std::collections::HashMap;
+use crate::earth::{M_PER_DEG, to_mercator as mercator};
+use std::collections::{HashMap, HashSet};
 
 pub const SKI_BASE: &str = "https://liftradar.eu/ski/v1/";
 pub const LIFTRADAR: &str = "https://liftradar.eu/";
@@ -51,9 +52,9 @@ pub fn tiles_for(day: &Day) -> Vec<[u32; 2]> {
     if !x0.is_finite() {
         return Vec::new();
     }
-    let [west, north] = frame.to_lon_lat(x0, y0);
-    let [east, south] = frame.to_lon_lat(x1, y1);
-    let pad = MARGIN_M / 111_320.0;
+    let [west, north] = frame.to_lon_lat([x0, y0]);
+    let [east, south] = frame.to_lon_lat([x1, y1]);
+    let pad = MARGIN_M / M_PER_DEG;
     let pad_lon = pad / ((north + south) / 2.0 * std::f64::consts::PI / 180.0).cos();
     let n = f64::from(1u32 << ZOOM);
     let tile = |lon: f64, lat: f64| {
@@ -77,7 +78,7 @@ pub fn tiles_for(day: &Day) -> Vec<[u32; 2]> {
 
 /// The tiles to fetch for a day: its tiles if it's a ski day (with lifts to find), else none.
 pub fn ski_tiles(day: &Day) -> Vec<[u32; 2]> {
-    if day.meta.kind.is_some() || day.meta.one_run == Some(true) { Vec::new() } else { tiles_for(day) }
+    if day.meta.kind.is_some() || day.meta.one_run { Vec::new() } else { tiles_for(day) }
 }
 
 /// A tile that isn't one (its JSON broken): the day is then read as if liftradar.eu were down.
@@ -104,7 +105,7 @@ impl SkiData {
     /// broken fails all of them.
     pub fn merge(attribution: &str, tiles: &[Option<&str>]) -> Result<SkiData, TileError> {
         let mut data = SkiData { lifts: Vec::new(), areas: Vec::new(), runs: Vec::new(), attribution: attribution.to_owned() };
-        let (mut area_keys, mut lift_keys, mut run_keys) = (HashMap::new(), HashMap::new(), HashMap::new());
+        let (mut area_keys, mut lift_keys, mut run_keys) = (HashMap::new(), HashSet::new(), HashSet::new());
         for (t, text) in tiles.iter().enumerate() {
             let Some(text) = text else { continue };
             let value: serde_json::Value = serde_json::from_str(text).map_err(|_| TileError)?;
@@ -128,10 +129,10 @@ impl SkiData {
                 .collect();
             for (k, lift) in tile.lifts.into_iter().enumerate() {
                 let key = lift.osm.clone().unwrap_or_else(|| format!("{t}:{k}"));
-                if lift_keys.contains_key(&key) || lift.c.len() < 2 {
+                // A lift too short to be one leaves its key free.
+                if lift.c.len() < 2 || !lift_keys.insert(key) {
                     continue;
                 }
-                lift_keys.insert(key, ());
                 data.lifts.push(SkiLift {
                     kind: lift.kind,
                     name: lift.name,
@@ -153,10 +154,9 @@ impl SkiData {
                     },
                     None => format!("{t}:{k}"),
                 };
-                if run_keys.contains_key(&key) {
+                if !run_keys.insert(key) {
                     continue;
                 }
-                run_keys.insert(key, ());
                 data.runs.push(run);
             }
         }

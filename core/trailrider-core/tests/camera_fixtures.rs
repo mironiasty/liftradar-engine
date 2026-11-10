@@ -2,20 +2,20 @@
 //! shared/fixtures/README.md): the wide view fitted to three pictures, and 150 frames' views.
 
 use serde_json::Value;
-use std::fs;
+use trailrider_core::Activity;
 use trailrider_core::camera::{Rig, View, WIDE_PITCH, fit_distance, view_projection};
 use trailrider_core::heights::HeightGrid;
-use trailrider_core::lifts::Lifts;
 use trailrider_core::look::cartoon_unit;
-use trailrider_core::motion::{Motion, ShotTuning};
-use trailrider_core::plan::plan_day;
-use trailrider_core::{Activity, Day, TimeZone, parse_gpx, prepare};
+use trailrider_core::motion::ShotTuning;
 
+#[macro_use]
 mod common;
-use common::{day_of, f64s, json, shared};
+use common::{Scene, day_of, f64s, json, near, shared};
 
-const CASES: [(&str, &str, Activity); 2] =
-    [("hintertux-ski", "samples/hintertux.gpx", Activity::Ski), ("kasprowy-zjazd-run", "samples/kasprowy-zjazd.gpx", Activity::Run)];
+cases!(frames_the_days_as_the_engine_did: frames {
+    hintertux_ski: ("hintertux-ski", "samples/hintertux.gpx", Activity::Ski),
+    kasprowy_zjazd_run: ("kasprowy-zjazd-run", "samples/kasprowy-zjazd.gpx", Activity::Run),
+});
 
 /// Made-up land over the plan's square, as camera.test.ts makes it.
 fn land(cx: f64, cy: f64, half: f64) -> HeightGrid {
@@ -31,65 +31,40 @@ fn land(cx: f64, cy: f64, half: f64) -> HeightGrid {
     HeightGrid { n, heights, x0: cx - half, y0: cy - half, step }
 }
 
-fn near(what: &str, got: &[f64], want: &[f64]) {
-    assert_eq!(got.len(), want.len(), "{what}: how many");
-    for (i, (g, w)) in got.iter().zip(want).enumerate() {
-        assert!((g - w).abs() <= 1e-6 * w.abs().max(1.0), "{what} [{i}]: {g} but the fixture has {w}");
-    }
-}
+fn frames(name: &str, file: &str, activity: Activity) {
+    let dir = shared().join("fixtures/camera").join(name);
+    let Scene { plan, lifts, mut motion, .. } = Scene::new(day_of(file, activity), |plan| {
+        (land(plan.centre[0], plan.centre[1], plan.half_m / plan.ground_scale), cartoon_unit(plan.half_m, None))
+    });
 
-#[test]
-fn frames_the_days_as_the_engine_did() {
-    let tz = TimeZone::get("Europe/Warsaw").unwrap();
-    for (name, file, activity) in CASES {
-        let dir = shared().join("fixtures/camera").join(name);
-        let day: Day = if activity == Activity::Ski {
-            day_of(file, activity, &tz)
+    let want = json(&dir.join("wide.json"));
+    let mut wide = View { target: [0.0, motion.mean_y, 0.0], distance: plan.half_m * 2.5, yaw: motion.view_yaw, pitch: WIDE_PITCH };
+    let fitted: Vec<f64> =
+        [(1400.0, 900.0), (900.0, 1600.0), (640.0, 360.0)].iter().map(|&(w, h)| fit_distance(&wide, &motion.framed, w, h)).collect();
+    let want_fitted: Vec<f64> = want["fitted"].as_array().unwrap().iter().map(|v: &Value| v.as_f64().unwrap()).collect();
+    near(&format!("{name} fitted"), &fitted, &want_fitted, 1e-6);
+    wide.distance = fitted[0];
+
+    let mut rig = Rig::new();
+    let pace = motion.pace(&lifts, 45.0);
+    let shot = motion.shot(&lifts, &pace, 1400.0 / 900.0, ShotTuning::default());
+    let mut views = Vec::new();
+    for k in 0..150 {
+        let kf = f64::from(k);
+        let dt = if k % 25 == 0 { 0.0 } else { 1.0 / 30.0 + f64::from(k % 3) * 0.01 };
+        let cam = View { target: [0.0; 3], distance: wide.distance * (0.12 + 0.002 * kf), yaw: 0.01 * kf - 0.4, pitch: 0.75 - 0.001 * kf };
+        let clip = pace.total * kf / 150.0;
+        let t = pace.time_at(clip);
+        let view = if !(60..110).contains(&k) {
+            rig.planned(&cam, &wide, &shot.at(clip), clip, pace.total, dt)
         } else {
-            let text = fs::read_to_string(shared().join(file)).unwrap();
-            prepare(&parse_gpx(&text, file, &tz).unwrap().points, activity, &tz).unwrap()
+            let (at, heading) = motion.followed(&lifts, t);
+            rig.follow(&cam, at, heading, dt)
         };
-        let plan = plan_day(&day).unwrap();
-        let grid = land(plan.centre[0], plan.centre[1], plan.half_m / plan.ground_scale);
-        let px_m = cartoon_unit(plan.half_m, None);
-        let lifts =
-            Lifts::build(&day.meta, &plan.samples, &day.altitude, plan.centre, plan.ground_scale, grid.clone(), plan.day_start, px_m, 1);
-        let mut motion = Motion::build(&day.meta, &plan, grid, &lifts, px_m);
-
-        let want = json(&dir.join("wide.json"));
-        let mut wide = View { target: [0.0, motion.mean_y, 0.0], distance: plan.half_m * 2.5, yaw: motion.view_yaw, pitch: WIDE_PITCH };
-        let fitted: Vec<f64> =
-            [(1400.0, 900.0), (900.0, 1600.0), (640.0, 360.0)].iter().map(|&(w, h)| fit_distance(&wide, &motion.framed, w, h)).collect();
-        near(
-            &format!("{name} fitted"),
-            &fitted,
-            &want["fitted"].as_array().unwrap().iter().map(|v: &Value| v.as_f64().unwrap()).collect::<Vec<_>>(),
-        );
-        wide.distance = fitted[0];
-
-        let mut rig = Rig::new();
-        let pace = motion.pace(&lifts, 45.0);
-        let shot = motion.shot(&lifts, &pace, 1400.0 / 900.0, ShotTuning::default());
-        let mut views = Vec::new();
-        for k in 0..150 {
-            let kf = f64::from(k);
-            let dt = if k % 25 == 0 { 0.0 } else { 1.0 / 30.0 + f64::from(k % 3) * 0.01 };
-            let cam =
-                View { target: [0.0; 3], distance: wide.distance * (0.12 + 0.002 * kf), yaw: 0.01 * kf - 0.4, pitch: 0.75 - 0.001 * kf };
-            let clip = pace.total * kf / 150.0;
-            let t = pace.time_at(clip);
-            let view = if !(60..110).contains(&k) {
-                rig.planned(&cam, &wide, &shot.at(clip), clip, pace.total, dt)
-            } else {
-                let (at, heading) = motion.followed(&lifts, t);
-                rig.follow(&cam, at, heading, dt)
-            };
-            views.extend(view.target);
-            views.extend([view.distance, view.yaw, view.pitch]);
-            if k % 30 == 0 {
-                views.extend(view_projection(&view, 1400.0 / 900.0));
-            }
+        views.extend(view.packed());
+        if k % 30 == 0 {
+            views.extend(view_projection(&view, 1400.0 / 900.0));
         }
-        near(&format!("{name} views"), &views, &f64s(&dir.join("views.f64")));
     }
+    near(&format!("{name} views"), &views, &f64s(&dir.join("views.f64")), 1e-6);
 }

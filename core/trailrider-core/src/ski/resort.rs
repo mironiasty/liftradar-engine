@@ -1,9 +1,10 @@
 //! The resort the day was in: liftradar.eu's, else the ski area's (web/src/core/ski/resort.ts).
 
 use super::data::{SkiData, resort_page};
-use super::geo::{Frame, inside};
-use super::types::{LiftRide, P, Resort, SkiArea};
+use super::geo::{Frame, inside, metres_apart_via_degrees};
+use super::types::{LiftRide, Point2, Resort, SkiArea};
 use crate::Day;
+use crate::samples::Samples;
 
 const AREA_NEAR_M: f64 = 3000.0; // a day with no lift recognised is at a resort whose point is this close...
 const AREA_SHARE: f64 = 0.3; // ...unless this much of the route is inside one resort's outline
@@ -40,7 +41,7 @@ impl ResortFinding {
 /// The resort the day was at: liftradar's, of most of the rides' lifts; else OpenSkiData's area of
 /// most of them; else the area most of the route is inside, or whose point is nearest, within
 /// AREA_NEAR_M. A liftradar resort a tile names no area for is looked up by its id.
-pub fn resort_of(day: &Day, rides: &[LiftRide], data: &SkiData) -> ResortFinding {
+pub(super) fn resort_of(day: &Day, rides: &[LiftRide], data: &SkiData) -> ResortFinding {
     let lr = most_common(rides.iter().filter_map(|r| data.lifts[r.lift].lr.clone().filter(|lr| !lr.is_empty())));
     let otherwise = || by_area(day, rides, data);
     match lr {
@@ -70,8 +71,7 @@ fn by_area(day: &Day, rides: &[LiftRide], data: &SkiData) -> Option<Resort> {
     let frame = Frame::of(day);
     let n = day.meta.samples;
     let step = (n / 300).max(1);
-    let route: Vec<P> =
-        (0..n).step_by(step).map(|i| frame.to_lon_lat(f64::from(day.samples[i * 4]), f64::from(day.samples[i * 4 + 1]))).collect();
+    let route: Vec<Point2> = (0..n).step_by(step).map(|i| frame.to_lon_lat(day.samples.xy(i))).collect();
     let named: Vec<usize> = (0..data.areas.len()).filter(|&a| named(&data.areas[a])).collect();
     let inside_of: Vec<usize> = route
         .iter()
@@ -92,12 +92,11 @@ fn by_area(day: &Day, rides: &[LiftRide], data: &SkiData) -> Option<Resort> {
             top = i;
         }
     }
-    let highest = frame.to_lon_lat(f64::from(day.samples[top * 4]), f64::from(day.samples[top * 4 + 1]));
-    let metres = |a: P, b: P| ((a[0] - b[0]) * (a[1] * std::f64::consts::PI / 180.0).cos()).hypot(a[1] - b[1]) * 111_320.0;
-    let nearest_to = |points: &[P]| {
+    let highest = frame.to_lon_lat(day.samples.xy(top));
+    let nearest_to = |points: &[Point2]| {
         let mut nearest: Option<(usize, f64)> = None;
         for &area in &named {
-            let d = points.iter().map(|&p| metres(p, data.areas[area].p)).fold(f64::INFINITY, f64::min);
+            let d = points.iter().map(|&p| metres_apart_via_degrees(p, data.areas[area].p)).fold(f64::INFINITY, f64::min);
             if d <= AREA_NEAR_M && nearest.is_none_or(|(_, best)| d < best) {
                 nearest = Some((area, d));
             }

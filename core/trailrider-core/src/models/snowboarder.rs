@@ -4,14 +4,14 @@
 //! slope. The board runs along z, the rider faces +x (the toe edge), left foot forward. Ported from
 //! the engine's snowboarderMesh.ts.
 
-use super::parts::{Dress, FOREARM, SHIN, THIGH, TORSO, UPPER_ARM, head, hips, limb, torso};
-use super::rig::{Figure, FigurePose, M4, Rig, SIDES, about, aim, apply, clamp, joint, mul, pitch_by, roll_by, write, yaw_by};
-use super::shapes::{Part, V3, add, build_parts, times, unit};
+use super::parts::{Dress, FOREARM, SHIN, SHOULDER, THIGH, TORSO, UPPER_ARM, limb, trunk};
+use super::rig::{Figure, FigurePose, M4, Rig, SIDES, about, aim, aim_limb, apply, clamp, joint, mul, pitch_by, roll_by, write, yaw_by};
+use super::shapes::{Part, add, build_parts, times, unit};
+use crate::math::Vec3;
 
 const STANCE: f64 = 2.8; // each foot from the middle of the board
 const ANKLE: f64 = 2.0; // above the snow
 const HIP_APART: f64 = 1.6; // each leg from the middle of the hips
-const SHOULDER: V3 = [2.7, 5.0, 0.0]; // on the torso, from the hip
 const OPEN: f64 = 0.35; // the shoulders open this far toward the nose
 const MAX_TURN: f64 = 0.6;
 const LEAN: f64 = 0.4; // radians per unit of lean: the whole rider...
@@ -48,9 +48,7 @@ pub fn snowboarder(c: &Dress) -> Figure {
         parts.push(Part::tinted(FOREARM_B + k, |s| s.rod_to([0.0, 0.0, 0.0], [0.0, FOREARM - 0.3, 0.0], 1.0, "torso", 0.95)));
         parts.push(Part::new(FOREARM_B + k, |s| s.ball([0.0, FOREARM, 0.0], 1.15, c.glove)));
     }
-    parts.push(Part::new(TORSO_B, |s| hips(s, c.leg)));
-    parts.push(Part::tinted(TORSO_B, torso));
-    parts.push(Part::new(HEAD_B, |s| head(s, c.helmet())));
+    parts.extend(trunk(TORSO_B, HEAD_B, c.leg, c.helmet()));
     Figure::new(build_parts(&parts), BONES, Rig::Snowboarder, HEAD_B)
 }
 
@@ -61,15 +59,14 @@ pub fn pose(&FigurePose { crouch: c, lean, turn, slope, .. }: &FigurePose, out: 
     let board = pitch_by(-slope);
     let ankles = [apply(&board, [0.0, ANKLE, STANCE]), apply(&board, [0.0, ANKLE, -STANCE])];
     let mid = times(add(ankles[0], ankles[1]), 0.5);
-    let hip: V3 = [-0.4 - 0.9 * c, mid[1] + (THIGH + SHIN) * (0.86 - 0.24 * c), mid[2]];
+    let hip: Vec3 = [-0.4 - 0.9 * c, mid[1] + (THIGH + SHIN) * (0.86 - 0.24 * c), mid[2]];
 
     let mut bones: [M4; BONES] = [[0.0; 16]; BONES];
     bones[BOARD] = board;
     for (k, s) in SIDES.into_iter().enumerate() {
         let hip_side = add(hip, [0.0, 0.0, -s * HIP_APART]);
         let knee = joint(hip_side, ankles[k], THIGH, SHIN, [1.0, 0.0, -s * 0.35]);
-        bones[THIGH_B + k] = aim(hip_side, knee, [1.0, 0.0, 0.0]);
-        bones[SHIN_B + k] = aim(knee, ankles[k], [1.0, 0.0, 0.0]);
+        aim_limb(&mut bones, THIGH_B + k, SHIN_B + k, [hip_side, knee, ankles[k]], [1.0, 0.0, 0.0]);
     }
 
     let lean0 = 0.15 + 0.3 * c;
@@ -79,9 +76,9 @@ pub fn pose(&FigurePose { crouch: c, lean, turn, slope, .. }: &FigurePose, out: 
     bones[TORSO_B] = mul(&upper, &torso_m);
     // The head turns further, to look down the board.
     bones[HEAD_B] = mul(&upper, &aim(neck, add(neck, [0.2, 1.0, 0.1]), unit([0.9, -0.1, 1.0])));
-    let across: V3 = [torso_m[0], torso_m[1], torso_m[2]];
-    let up: V3 = [torso_m[4], torso_m[5], torso_m[6]];
-    let chest: V3 = [torso_m[8], torso_m[9], torso_m[10]];
+    let across: Vec3 = [torso_m[0], torso_m[1], torso_m[2]];
+    let up: Vec3 = [torso_m[4], torso_m[5], torso_m[6]];
+    let chest: Vec3 = [torso_m[8], torso_m[9], torso_m[10]];
     for (k, s) in SIDES.into_iter().enumerate() {
         // Arms out to the sides for balance, the front one a little higher, elbows bent forward.
         let shoulder = apply(&torso_m, [s * SHOULDER[0], SHOULDER[1], SHOULDER[2]]);

@@ -1,0 +1,185 @@
+//! Ski days (core/trailrider-core/src/ski): web/src/core/ski/index.ts fetches, this reads.
+
+use crate::boundary::{day_of, to_json};
+use serde::Serialize;
+use serde_json::{Map, Value};
+use trailrider_core::ski::{self, Descents, LiftRide, Piste, RecognisedLift, Resort, SkiArea, SkiData, SkiLiftOut, SkiRun};
+use wasm_bindgen::prelude::*;
+
+fn flat(tiles: Vec<[u32; 2]>) -> Vec<u32> {
+    tiles.into_iter().flatten().collect()
+}
+
+/// The zoom-10 tiles under a day, `x, y` after each other.
+#[wasm_bindgen(js_name = tilesFor)]
+pub fn tiles_for(meta: &str, samples: &[f32], altitude: &[f32]) -> Result<Vec<u32>, JsError> {
+    Ok(flat(ski::tiles_for(&day_of(meta, samples, altitude)?)))
+}
+
+/// The tiles to fetch for a day: none unless it's a ski day.
+#[wasm_bindgen(js_name = skiTiles)]
+pub fn ski_tiles(meta: &str, samples: &[f32], altitude: &[f32]) -> Result<Vec<u32>, JsError> {
+    Ok(flat(ski::ski_tiles(&day_of(meta, samples, altitude)?)))
+}
+
+#[wasm_bindgen(js_name = skiBase)]
+pub fn ski_base() -> String {
+    ski::SKI_BASE.to_owned()
+}
+
+#[wasm_bindgen(js_name = skiMetaUrl)]
+pub fn ski_meta_url() -> String {
+    ski::META_URL.to_owned()
+}
+
+#[wasm_bindgen(js_name = skiTileUrl)]
+pub fn ski_tile_url(x: u32, y: u32, build: &str) -> String {
+    ski::tile_url([x, y], build)
+}
+
+#[wasm_bindgen(js_name = resortJsonUrl)]
+pub fn resort_json_url(lr: &str) -> String {
+    ski::resort_json_url(lr)
+}
+
+/// The engine's kind of lift for OpenSkiData's type.
+#[wasm_bindgen(js_name = liftKind)]
+pub fn lift_kind(kind: Option<String>) -> String {
+    ski::lift_kind(kind.as_deref()).as_str().to_owned()
+}
+
+/// A piste's colour on the signs, or undefined.
+#[wasm_bindgen(js_name = pisteColour)]
+pub fn piste_colour(difficulty: Option<String>, conv: Option<String>) -> Option<String> {
+    ski::piste_colour(difficulty.as_deref(), conv.as_deref()).map(|c| c.as_str().to_owned())
+}
+
+fn lift_out<'a>(data: &'a SkiData, k: usize) -> SkiLiftOut<'a> {
+    let lift = &data.lifts[k];
+    SkiLiftOut {
+        kind: &lift.kind,
+        name: &lift.name,
+        reference: &lift.reference,
+        osm: &lift.osm,
+        lr: &lift.lr,
+        areas: lift.areas.iter().map(|&a| &data.areas[a]).collect(),
+        c: &lift.c,
+    }
+}
+
+/// SkiData in types.ts: the merged tiles, their lifts' areas written out.
+#[derive(Serialize)]
+struct TilesOut<'a> {
+    lifts: Vec<SkiLiftOut<'a>>,
+    areas: &'a [SkiArea],
+    runs: &'a [SkiRun],
+    attribution: &'a str,
+}
+
+/// The tiles under a day, merged: then `recognise` the day on them. Free it after.
+#[wasm_bindgen]
+pub struct SkiTiles {
+    data: SkiData,
+}
+
+/// Merges the tiles as fetched (their JSON text, "" for a 404); throws when one is broken.
+#[wasm_bindgen(js_name = mergeSkiTiles)]
+pub fn merge_ski_tiles(attribution: &str, tiles: Vec<String>) -> Result<SkiTiles, JsError> {
+    let tiles: Vec<Option<&str>> = tiles.iter().map(|t| (!t.is_empty()).then_some(t.as_str())).collect();
+    let data = SkiData::merge(attribution, &tiles).map_err(|_| JsError::new("a ski tile is broken"))?;
+    Ok(SkiTiles { data })
+}
+
+#[wasm_bindgen]
+impl SkiTiles {
+    /// All of it, as SkiData in types.ts: lifts (their areas written out), areas, runs, attribution.
+    pub fn json(&self) -> String {
+        let data = &self.data;
+        to_json(&TilesOut {
+            lifts: (0..data.lifts.len()).map(|k| lift_out(data, k)).collect(),
+            areas: &data.areas,
+            runs: &data.runs,
+            attribution: &data.attribution,
+        })
+    }
+
+    /// What the day is recognised as on these tiles.
+    pub fn recognise(&self, meta: &str, samples: &[f32], altitude: &[f32]) -> Result<SkiRecognition, JsError> {
+        let day = day_of(meta, samples, altitude)?;
+        let mut found = ski::recognise(&day, &self.data);
+        // The lifts and runs it points to, written out now: they don't wait on the resort.
+        let mut lifts = Map::new();
+        for ride in &found.rides {
+            lifts.entry(ride.lift.to_string()).or_insert_with(|| to_value(lift_out(&self.data, ride.lift)));
+        }
+        let mut runs = Map::new();
+        for run in found.descents.iter().flat_map(|d| &d.stretches).filter_map(|s| s.run) {
+            runs.entry(run.to_string()).or_insert_with(|| to_value(&self.data.runs[run]));
+        }
+        Ok(SkiRecognition {
+            lookup: found.resort.lookup().map(str::to_owned),
+            // Moved out: `finish` writes neither.
+            samples: std::mem::take(&mut found.samples),
+            stretch_at: found.descents.as_mut().map(|d| std::mem::take(&mut d.stretch_at)).unwrap_or_default(),
+            found,
+            lifts,
+            runs,
+            attribution: self.data.attribution.clone(),
+        })
+    }
+}
+
+fn to_value(v: impl Serialize) -> Value {
+    serde_json::to_value(v).expect("plain data")
+}
+
+/// A recognised ski day: ask for `lookup`'s name if there is one, then `finish`. Free it after.
+#[wasm_bindgen(getter_with_clone)]
+pub struct SkiRecognition {
+    /// The liftradar resort (<country>/<id>) whose name is to be looked up, at resortJsonUrl.
+    #[wasm_bindgen(readonly)]
+    pub lookup: Option<String>,
+    /// The day's samples, its rides' flat ends on their lift too.
+    #[wasm_bindgen(readonly)]
+    pub samples: Vec<f32>,
+    /// Each sample's descent stretch, -1 for none; empty without descents.
+    #[wasm_bindgen(readonly, js_name = stretchAt)]
+    pub stretch_at: Vec<i32>,
+    found: ski::Recognition,
+    lifts: Map<String, Value>,
+    runs: Map<String, Value>,
+    attribution: String,
+}
+
+/// What `finish` writes: Finished in web/src/core/ski/index.ts.
+#[derive(Serialize)]
+struct Finished<'a> {
+    rides: &'a [LiftRide],
+    lifts: &'a Map<String, Value>,
+    runs: &'a Map<String, Value>,
+    recognised: &'a [RecognisedLift],
+    pistes: &'a [Piste],
+    descents: Option<&'a Descents>,
+    attribution: Option<&'a str>,
+    resort: Option<Resort>,
+}
+
+#[wasm_bindgen]
+impl SkiRecognition {
+    /// Everything else, as JSON, with the looked-up name (or none, when it wasn't found): `rides`
+    /// and descents' `stretches` point into `lifts` and `runs` by index.
+    pub fn finish(&self, name: Option<String>) -> String {
+        let found = &self.found;
+        let resort = found.resort.with_name(name.as_deref());
+        to_json(&Finished {
+            rides: &found.rides,
+            lifts: &self.lifts,
+            runs: &self.runs,
+            recognised: &found.lifts,
+            pistes: &found.pistes,
+            descents: found.descents.as_ref(),
+            attribution: found.credits(resort.as_ref()).then_some(self.attribution.as_str()),
+            resort,
+        })
+    }
+}

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use trailrider_core::{Activity, GpxTrack, parse_gpx, prepare};
 
 mod common;
-use common::{close, f32s, f64s, json, matches, shared};
+use common::{close, f32s, f64s, json, matches, same_samples, shared, tz, within};
 
 struct Case {
     file: String,
@@ -16,7 +16,7 @@ struct Case {
 
 fn cases() -> (Vec<Case>, TimeZone) {
     let manifest = json(&shared().join("fixtures/core/manifest.json"));
-    let tz = TimeZone::get(manifest["timeZone"].as_str().unwrap()).unwrap();
+    let tz = tz();
     let cases = manifest["cases"]
         .as_array()
         .unwrap()
@@ -75,8 +75,7 @@ fn prepares_every_file_as_the_typescript_does() {
         let (track, dir) = parsed(case, &tz);
         for &activity in &case.activities {
             let what = format!("{} as {activity:?}", case.file);
-            let sport = serde_json::to_value(activity).unwrap();
-            let base = dir.join(format!("prepare-{}", sport.as_str().unwrap()));
+            let base = dir.join(format!("prepare-{}", activity.as_str()));
             let day = prepare(&track.as_ref().unwrap().points, activity, &tz).unwrap();
 
             let want = json(&base.with_extension("json"));
@@ -87,22 +86,9 @@ fn prepares_every_file_as_the_typescript_does() {
             }
             assert_eq!(day.meta.activities[0].start_tod, want["activities"][0]["start_tod"].as_f64().unwrap(), "{what}: start_tod");
 
-            let samples = f32s(&base.with_extension("samples.f32"));
-            assert_eq!(day.samples.len(), samples.len(), "{what}: samples");
-            let mut worst = [0f32; 3];
-            for (i, (g, w)) in day.samples.as_chunks::<4>().0.iter().zip(samples.as_chunks::<4>().0).enumerate() {
-                assert_eq!(g[3], w[3], "{what}: sample {i}'s state");
-                for k in 0..3 {
-                    worst[k] = worst[k].max((g[k] - w[k]).abs());
-                }
-            }
-            assert!(worst[0] <= 1e-3 && worst[1] <= 1e-3, "{what}: x, y off by up to {:?} m", &worst[..2]);
-            assert!(worst[2] <= 1e-2, "{what}: speed off by up to {} km/h", worst[2]);
-
-            let altitude = f32s(&base.with_extension("altitude.f32"));
-            assert_eq!(day.altitude.len(), altitude.len(), "{what}: altitude");
-            let off = day.altitude.iter().zip(&altitude).map(|(g, w)| (g - w).abs()).fold(0f32, f32::max);
-            assert!(off <= 1e-3, "{what}: altitude off by up to {off} m");
+            // x, y within a millimetre, speed within 0.01 km/h, altitude within a millimetre.
+            same_samples(&what, &day.samples, &f32s(&base.with_extension("samples.f32")), 1e-3, Some(1e-2));
+            within(&format!("{what}: altitude"), &day.altitude, &f32s(&base.with_extension("altitude.f32")), 1e-3);
             checked += 1;
         }
     }

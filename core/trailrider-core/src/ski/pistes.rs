@@ -1,9 +1,10 @@
 //! The pistes around a ski day, painted on the snow, and which one each stretch of a descent was on
 //! (web/src/core/ski/pistes.ts). Runs are their index in the merged data.
 
-use super::geo::{Frame, inside, sample_bounds, to_segment};
-use super::types::{ColourMetres, DescentStretch, Descents, P, Piste, PisteColour, SkiRun};
-use crate::{Day, RUN};
+use super::geo::{Frame, inside, metres_apart, sample_bounds, to_segment};
+use super::types::{ColourMetres, DescentStretch, Descents, Piste, PisteColour, Point2, SkiRun};
+use crate::Day;
+use crate::samples::{Samples, State};
 use std::collections::HashMap;
 
 const PISTE_NEAR_M: f64 = 3000.0; // pistes this far around the route are painted (the scene is smaller)
@@ -35,18 +36,18 @@ fn colour_of(run: &SkiRun) -> Option<PisteColour> {
 }
 
 /// The downhill pistes within PISTE_NEAR_M of the route, in the samples' units, for the engine to paint.
-pub fn pistes_of(day: &Day, runs: &[SkiRun]) -> Vec<Piste> {
+pub(super) fn pistes_of(day: &Day, runs: &[SkiRun]) -> Vec<Piste> {
     let frame = Frame::of(day);
     let [x0, y0, x1, y1] = sample_bounds(day);
     let pad = PISTE_NEAR_M / frame.ground;
-    let near = |points: &[P]| points.iter().any(|&[x, y]| x >= x0 - pad && x <= x1 + pad && y >= y0 - pad && y <= y1 + pad);
-    let to_local = |points: &[P]| points.iter().map(|&[lon, lat]| frame.local(lon, lat)).collect::<Vec<P>>();
+    let near = |points: &[Point2]| points.iter().any(|&[x, y]| x >= x0 - pad && x <= x1 + pad && y >= y0 - pad && y <= y1 + pad);
+    let to_local = |points: &[Point2]| points.iter().map(|&[lon, lat]| frame.local(lon, lat)).collect::<Vec<Point2>>();
     let mut out = Vec::new();
     for run in runs {
         let Some(colour) = colour_of(run) else { continue };
         let also = shared_with(run, colour, runs);
         if let Some(poly) = run.poly.as_ref().filter(|p| !p.is_empty()) {
-            let areas: Vec<Vec<P>> = poly.iter().map(|ring| to_local(ring)).collect();
+            let areas: Vec<Vec<Point2>> = poly.iter().map(|ring| to_local(ring)).collect();
             if areas.iter().any(|ring| near(ring)) {
                 out.push(Piste { colour, line: None, areas: Some(areas), also });
             }
@@ -109,25 +110,28 @@ fn shared_with(run: &SkiRun, colour: PisteColour, runs: &[SkiRun]) -> Option<Pis
     hardest
 }
 
-/// Ground metres between two [lon, lat] points close together.
-fn metres_apart(a: P, b: P) -> f64 {
-    let kx = (a[1] * std::f64::consts::PI / 180.0).cos() * 111_320.0;
-    ((a[0] - b[0]) * kx).hypot((a[1] - b[1]) * 111_320.0)
-}
-
 /// What is near a cell: a piste's area whole, or one segment of its line.
 #[derive(Clone, Copy)]
 enum Near {
-    Ring(usize, usize),   // piste, ring
-    Segment(usize, P, P), // piste, a, b
+    Ring(usize, usize),             // piste, ring
+    Segment(usize, Point2, Point2), // piste, a, b
 }
 
 /// A piste in ground metres.
 struct Ground {
     run: usize,
     colour: PisteColour,
-    rings: Option<Vec<Vec<P>>>,
-    line: Option<Vec<P>>,
+    rings: Option<Vec<Vec<Point2>>>,
+    line: Option<Vec<Point2>>,
+}
+
+/// What a sample was on: no descent (a lift or a gap), off the pistes, or a piste (its index in
+/// the pistes in ground metres).
+#[derive(Clone, Copy, PartialEq)]
+enum On {
+    NoDescent,
+    Off,
+    Piste(usize),
 }
 
 /// A stretch of samples of one value of `on`.
@@ -135,7 +139,7 @@ struct Ground {
 struct Stretch {
     from: usize,
     to: usize,
-    k: i32,
+    k: On,
     metres: f64,
 }
 
@@ -143,10 +147,10 @@ struct Stretch {
 /// line, the nearest. A stretch on another piste shorter than MIN_STRETCH_M (crossing it) goes to the
 /// piste before it; pieces of one piste (OpenStreetMap splits them) are joined. Lifts and recording
 /// gaps are no descent.
-pub fn match_descents(day: &Day, samples: &[f32], runs: &[SkiRun]) -> Descents {
+pub(super) fn match_descents(day: &Day, samples: &[f32], runs: &[SkiRun]) -> Descents {
     let frame = Frame::of(day);
     let n = day.meta.samples;
-    let to_ground = |points: &[P]| points.iter().map(|&[lon, lat]| frame.ground_at(lon, lat)).collect::<Vec<P>>();
+    let to_ground = |points: &[Point2]| points.iter().map(|&[lon, lat]| frame.ground_at(lon, lat)).collect::<Vec<Point2>>();
     let pistes: Vec<Ground> = runs
         .iter()
         .enumerate()
@@ -161,7 +165,7 @@ pub fn match_descents(day: &Day, samples: &[f32], runs: &[SkiRun]) -> Descents {
     // What is near each cell: a piste's areas whole, its line segment by segment, ON_PISTE_M around.
     let mut cells: HashMap<(i64, i64), Vec<Near>> = HashMap::new();
     let cell_of = |v: f64| (v / GRID_M).floor() as i64;
-    let index = |points: &[P], near: Near, cells: &mut HashMap<(i64, i64), Vec<Near>>| {
+    let index = |points: &[Point2], near: Near, cells: &mut HashMap<(i64, i64), Vec<Near>>| {
         let xs = points.iter().map(|p| p[0]);
         let ys = points.iter().map(|p| p[1]);
         let (x0, x1) = (xs.clone().fold(f64::INFINITY, f64::min), xs.fold(f64::NEG_INFINITY, f64::max));
@@ -182,22 +186,22 @@ pub fn match_descents(day: &Day, samples: &[f32], runs: &[SkiRun]) -> Descents {
             }
         }
     }
-    let at = |i: usize| [f64::from(samples[i * 4]) * frame.ground, f64::from(samples[i * 4 + 1]) * frame.ground];
-    // The piste a point is on: inside an area first, else the nearest line within ON_PISTE_M; -1 for none.
-    let piste_at = |p: P| {
-        let (mut best, mut best_d, mut area) = (-1i32, ON_PISTE_M, false);
+    let at = |i: usize| samples.xy(i).map(|v| v * frame.ground);
+    // The piste a point is on: inside an area first, else the nearest line within ON_PISTE_M.
+    let piste_at = |p: Point2| {
+        let (mut best, mut best_d, mut area) = (On::Off, ON_PISTE_M, false);
         for near in cells.get(&(cell_of(p[0]), cell_of(p[1]))).map(Vec::as_slice).unwrap_or_default() {
             match *near {
                 Near::Ring(k, r) => {
                     if !area && inside(p, &pistes[k].rings.as_ref().expect("a ring's piste has rings")[r]) {
-                        (best, best_d, area) = (k as i32, 0.0, true);
+                        (best, best_d, area) = (On::Piste(k), 0.0, true);
                     }
                 }
                 Near::Segment(k, a, b) => {
                     if !area {
                         let d = to_segment(p, a, b);
                         if d < best_d {
-                            (best, best_d) = (k as i32, d);
+                            (best, best_d) = (On::Piste(k), d);
                         }
                     }
                 }
@@ -206,17 +210,17 @@ pub fn match_descents(day: &Day, samples: &[f32], runs: &[SkiRun]) -> Descents {
         best
     };
 
-    // Each sample's piste: -2 for no descent, -1 off the pistes.
-    let mut on = vec![-2i32; n];
+    // Each sample's piste.
+    let mut on = vec![On::NoDescent; n];
     for a in &day.meta.activities {
-        for i in a.offset..a.offset + a.count {
-            if samples[i * 4 + 3] == RUN {
-                on[i] = piste_at(at(i));
+        for (i, on) in on.iter_mut().enumerate().skip(a.offset).take(a.count) {
+            if samples.state(i) == State::Run {
+                *on = piste_at(at(i));
             }
         }
     }
-    let step = |on: &[i32], i: usize| {
-        if i > 0 && on[i - 1] != -2 {
+    let step = |on: &[On], i: usize| {
+        if i > 0 && on[i - 1] != On::NoDescent {
             let (p, q) = (at(i), at(i - 1));
             (p[0] - q[0]).hypot(p[1] - q[1])
         } else {
@@ -224,7 +228,7 @@ pub fn match_descents(day: &Day, samples: &[f32], runs: &[SkiRun]) -> Descents {
         }
     };
     // Stretches of one value, then the short ones given to the one before (or after, for a descent's first).
-    let stretches_of = |on: &[i32]| {
+    let stretches_of = |on: &[On]| {
         let mut out: Vec<Stretch> = Vec::new();
         for i in 0..n {
             match out.last_mut() {
@@ -237,11 +241,13 @@ pub fn match_descents(day: &Day, samples: &[f32], runs: &[SkiRun]) -> Descents {
         }
         out
     };
-    let key = |k: i32| -> String {
-        if k < 0 {
-            return k.to_string();
-        }
-        let piste = &pistes[k as usize];
+    let key = |on: On| -> String {
+        let k = match on {
+            On::NoDescent => return "-2".to_owned(),
+            On::Off => return "-1".to_owned(),
+            On::Piste(k) => k,
+        };
+        let piste = &pistes[k];
         let run = &runs[piste.run];
         if run.name.as_deref().is_some_and(|s| !s.is_empty()) || run.reference.as_deref().is_some_and(|s| !s.is_empty()) {
             format!("{}|{}|{:?}", run.name.as_deref().unwrap_or(""), run.reference.as_deref().unwrap_or(""), piste.colour)
@@ -252,14 +258,14 @@ pub fn match_descents(day: &Day, samples: &[f32], runs: &[SkiRun]) -> Descents {
     for _ in 0..3 {
         let list = stretches_of(&on);
         for (j, s) in list.iter().enumerate() {
-            if s.k == -2 || s.metres >= MIN_STRETCH_M {
+            if s.k == On::NoDescent || s.metres >= MIN_STRETCH_M {
                 continue;
             }
             let before = j.checked_sub(1).map(|b| list[b]);
             let after = list.get(j + 1);
             let into = match (before, after) {
-                (Some(b), _) if b.k != -2 && b.to + 1 == s.from => b.k,
-                (_, Some(a)) if a.k != -2 => a.k,
+                (Some(b), _) if b.k != On::NoDescent && b.to + 1 == s.from => b.k,
+                (_, Some(a)) if a.k != On::NoDescent => a.k,
                 _ => s.k,
             };
             on[s.from..=s.to].fill(into);
@@ -269,7 +275,7 @@ pub fn match_descents(day: &Day, samples: &[f32], runs: &[SkiRun]) -> Descents {
     let mut stretches: Vec<DescentStretch> = Vec::new();
     let mut stretch_at = vec![-1i32; n];
     for s in stretches_of(&on) {
-        if s.k == -2 {
+        if s.k == On::NoDescent {
             continue;
         }
         let joins = stretches.last().is_some_and(|last| last.to + 1 == s.from && key(on[last.to]) == key(s.k));
@@ -279,7 +285,10 @@ pub fn match_descents(day: &Day, samples: &[f32], runs: &[SkiRun]) -> Descents {
             last.to = s.to;
             last.metres += extra;
         } else {
-            let piste = (s.k >= 0).then(|| &pistes[s.k as usize]);
+            let piste = match s.k {
+                On::Piste(k) => Some(&pistes[k]),
+                On::NoDescent | On::Off => None,
+            };
             stretches.push(DescentStretch {
                 from: s.from,
                 to: s.to,

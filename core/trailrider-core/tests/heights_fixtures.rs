@@ -6,7 +6,7 @@ use std::fs;
 use trailrider_core::heights::{HeightGrid, HeightGridBuilder, TileId, raise_flat_land, size_for};
 
 mod common;
-use common::{close, f32s, json, shared};
+use common::{close, f32s, json, shared, within};
 
 #[test]
 fn builds_the_grid_as_the_engine_did() {
@@ -38,13 +38,7 @@ fn builds_the_grid_as_the_engine_did() {
         };
         close(key, got, num(key));
     }
-    let near = |what: &str, got: &[f32], want: &[f32]| {
-        assert_eq!(got.len(), want.len(), "{what}: count");
-        for (i, (g, w)) in got.iter().zip(want).enumerate() {
-            assert!((g - w).abs() <= 1e-3, "{what} at {i}: {g} but the fixture has {w}");
-        }
-    };
-    near("heights", &grid.heights, &f32s(&dir.join("heights.f32")));
+    within("heights", &grid.heights, &f32s(&dir.join("heights.f32")), 1e-3);
     let at: Value = json(&dir.join("height-at.json"));
     for point in at.as_array().unwrap() {
         let [x, y, h] = [0, 1, 2].map(|k| point[k].as_f64().unwrap());
@@ -52,7 +46,7 @@ fn builds_the_grid_as_the_engine_did() {
     }
     let mut raised = grid.heights.clone();
     raise_flat_land(&mut raised, 2.5);
-    near("raised", &raised, &f32s(&dir.join("raised.f32")));
+    within("raised", &raised, &f32s(&dir.join("raised.f32")), 1e-3);
 }
 
 #[test]

@@ -5,21 +5,26 @@
 #![forbid(unsafe_code)]
 
 pub mod camera;
+mod day;
+mod earth;
 mod gpx;
 pub mod heights;
-pub mod lifts;
+pub mod lift_scene;
 pub mod look;
-mod model;
+pub mod math;
 pub mod models;
 pub mod motion;
 pub mod plan;
 mod prepare;
 pub mod props;
+pub mod samples;
 pub mod ski;
+pub mod sun;
 
 /// The clock a day's dates and times of day are read on: `TimeZone::get("Europe/Warsaw")`.
 pub use jiff::tz::TimeZone;
 
+pub use day::{Activity, Day, DayActivity, DayKind, DayMeta};
+pub use earth::to_mercator;
 pub use gpx::{GpxError, GpxTrack, TrackPoint, detect_activity, parse_gpx};
-pub use model::Activity;
-pub use prepare::{Day, DayActivity, DayKind, DayMeta, HIDDEN, LIFT, PrepareError, RUN, prepare, to_mercator};
+pub use prepare::{PrepareError, prepare};

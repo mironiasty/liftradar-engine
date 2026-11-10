@@ -13,14 +13,17 @@ mod lift;
 mod parts;
 mod rig;
 mod runner;
+mod scenery;
 mod shapes;
 mod skier;
 mod snowboarder;
 
-pub use lift::{PROP_SIZE, SEAT_X, SEAT_Y};
+pub use lift::{SEAT_X, SEAT_Y};
 pub use rig::{Figure, FigurePose, M4};
-pub use shapes::{MESH_FLOATS, Mesh, V3};
+pub use scenery::PROP_SIZE;
+pub use shapes::{MESH_FLOATS, Mesh, slot};
 
+use crate::math::Vec3;
 use parts::{FANTASY, MODERN};
 
 /// Every model that stands still or moves whole, by name.
@@ -83,11 +86,11 @@ pub fn mesh(name: &str) -> Option<Mesh> {
         "tBarPylon" => lift::t_bar_pylon(),
         "station" => lift::station(),
         "middleStation" => lift::middle_station(),
-        "pine" => lift::pine(),
-        "snowyPine" => lift::snowy_pine(),
-        "house" => lift::house(lift::HOUSE_ROOFS[0]),
-        "houseOrange" => lift::house(lift::HOUSE_ROOFS[1]),
-        "houseBrown" => lift::house(lift::HOUSE_ROOFS[2]),
+        "pine" => scenery::pine(),
+        "snowyPine" => scenery::snowy_pine(),
+        "house" => scenery::house(scenery::HOUSE_ROOFS[0]),
+        "houseOrange" => scenery::house(scenery::HOUSE_ROOFS[1]),
+        "houseBrown" => scenery::house(scenery::HOUSE_ROOFS[2]),
         "ropeChair" => fantasy::rope_chair(),
         "riddenRopeChair" => fantasy::ridden_rope_chair(),
         "ropeCabin" => fantasy::rope_cabin(),
@@ -119,10 +122,10 @@ pub fn mesh(name: &str) -> Option<Mesh> {
 }
 
 /// Where the windmill's sails (`windmillSails`) sit on its tower, which faces +z.
-pub const WINDMILL_HUB: V3 = fantasy::WINDMILL_HUB;
+pub const WINDMILL_HUB: Vec3 = fantasy::WINDMILL_HUB;
 
 /// A lift's cable through the points, round in a closed loop: steel, or the fantasy world's rope.
-pub fn cable_loop(points: &[V3], rope: bool) -> Mesh {
+pub fn cable_loop(points: &[Vec3], rope: bool) -> Mesh {
     if rope { fantasy::rope_loop(points) } else { lift::cable_loop(points, "wheel", 0.42) }
 }
 

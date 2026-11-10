@@ -4,9 +4,9 @@
 //! Places are the scene's, as for the lifts.
 
 use crate::heights::HeightGrid;
-use crate::lifts::Vec3;
 use crate::look::look;
-use crate::plan::js_round;
+use crate::math::Vec3;
+use crate::math::js_round;
 use crate::ski::Piste;
 use std::collections::HashMap;
 
@@ -34,19 +34,64 @@ pub struct PropLook {
     pub clearance_px: f64,
 }
 
-/// What may stand on a pixel of a ride's street map.
-pub const NONE: u8 = 0;
-pub const FOREST: u8 = 1;
-pub const HOUSE: u8 = 2;
+/// What may stand on a pixel of a ride's street map, as the map's bytes have it.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Land {
+    None = 0,
+    Forest = 1,
+    House = 2,
+}
 
-/// A tree or a house: its foot, its size in pixels, and a house's roof shade (0 to 1).
+impl Land {
+    /// Any byte that isn't nothing or a house is forest.
+    fn of_byte(byte: u8) -> Land {
+        match byte {
+            0 => Land::None,
+            2 => Land::House,
+            _ => Land::Forest,
+        }
+    }
+}
+
+/// What a prop is: a ski day's pine, or a ride's tree or house, with a shade (0 to 1) to tell them apart.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PropKind {
+    Pine,
+    Tree { shade: f64 },
+    House { shade: f64 },
+}
+
+/// A pine, a tree or a house: its foot, its size in pixels, and what it is.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Prop {
     pub foot: Vec3,
     pub size: f64,
-    pub house: bool,
-    pub shade: Option<f64>,
+    pub kind: PropKind,
 }
+
+impl Prop {
+    pub fn is_house(&self) -> bool {
+        matches!(self.kind, PropKind::House { .. })
+    }
+
+    /// A ride's tree's or house's shade; None for a pine.
+    pub fn shade(&self) -> Option<f64> {
+        match self.kind {
+            PropKind::Pine => None,
+            PropKind::Tree { shade } | PropKind::House { shade } => Some(shade),
+        }
+    }
+
+    /// As the web and the props fixtures have it: `x, y, z, size, house (1 or 0), shade (-1 for a pine)`.
+    pub fn packed(&self) -> [f64; PROP_FLOATS] {
+        let [x, y, z] = self.foot;
+        [x, y, z, self.size, f64::from(u8::from(self.is_house())), self.shade().unwrap_or(-1.0)]
+    }
+}
+
+/// Floats a prop packs into.
+pub const PROP_FLOATS: usize = 6;
 
 /// The same numbers on every load: a Park–Miller generator from 12345.
 struct Random(u64);
@@ -110,9 +155,10 @@ impl PisteTest {
         let metres = |[x, y]: [f64; 2]| [(x - centre[0]) * ground_scale, (y - centre[1]) * ground_scale];
         let mut test = PisteTest { parts: Vec::new(), cells: HashMap::new() };
         let cell_of = |v: f64| (v / PISTE_CELL_M).floor() as i64;
-        let index = |test: &mut PisteTest, points: &[[f64; 2]], part: PistePart| {
-            let reach = match &part {
-                PistePart::Segment { reach, .. } | PistePart::Area { reach, .. } => *reach,
+        let index = |test: &mut PisteTest, part: PistePart| {
+            let (points, reach): (&[[f64; 2]], f64) = match &part {
+                PistePart::Segment { a, b, reach } => (&[*a, *b], *reach),
+                PistePart::Area { ring, reach } => (ring, *reach),
             };
             let lo = |k: usize| points.iter().map(|p| p[k]).fold(f64::INFINITY, f64::min);
             let hi = |k: usize| points.iter().map(|p| p[k]).fold(f64::NEG_INFINITY, f64::max);
@@ -129,13 +175,13 @@ impl PisteTest {
                 let reach = pixel_m.max(width_m * if piste.also.is_some() { 0.25 } else { 0.08 }) / 2.0;
                 for area in areas {
                     let ring: Vec<[f64; 2]> = area.iter().map(|&p| metres(p)).collect();
-                    index(&mut test, &ring.clone(), PistePart::Area { ring, reach });
+                    index(&mut test, PistePart::Area { ring, reach });
                 }
             } else if let Some(line) = &piste.line {
                 let reach = (2.0 * pixel_m).max(width_m * if piste.also.is_some() { 1.3 } else { 1.0 }) / 2.0;
                 let line: Vec<[f64; 2]> = line.iter().map(|&p| metres(p)).collect();
                 for k in 1..line.len() {
-                    index(&mut test, &[line[k - 1], line[k]], PistePart::Segment { a: line[k - 1], b: line[k], reach });
+                    index(&mut test, PistePart::Segment { a: line[k - 1], b: line[k], reach });
                 }
             }
         }
@@ -153,6 +199,16 @@ impl PisteTest {
                 }
             })
         })
+    }
+}
+
+/// Marks the cells within `margin` of cell (`c`, `r`) in `blocked`, `across` cells a side.
+fn block_around(blocked: &mut [bool], across: usize, (c, r): (i64, i64), margin: i64) {
+    let last = across as i64 - 1;
+    for a in (r - margin).max(0)..=(r + margin).min(last) {
+        for b in (c - margin).max(0)..=(c + margin).min(last) {
+            blocked[a as usize * across + b as usize] = true;
+        }
     }
 }
 
@@ -176,14 +232,8 @@ pub fn scatter_props(
     let mut blocked = vec![false; across * across];
     let margin = (look.clearance_px * px_m / cell).ceil() as i64;
     let cell_of = |v: f64| ((v + half) / cell).floor() as i64;
-    let last = across as i64 - 1;
     for p in points.as_chunks::<4>().0 {
-        let (c, r) = (cell_of(f64::from(p[0])), cell_of(f64::from(p[2])));
-        for a in (r - margin).max(0)..=(r + margin).min(last) {
-            for b in (c - margin).max(0)..=(c + margin).min(last) {
-                blocked[a as usize * across + b as usize] = true;
-            }
-        }
+        block_around(&mut blocked, across, (cell_of(f64::from(p[0])), cell_of(f64::from(p[2]))), margin);
     }
     let prop_at = |u: f64, v: f64| {
         let at = |w: f64| ((w * land_n as f64).floor().max(0.0) as usize).min(land_n - 1);
@@ -195,15 +245,17 @@ pub fn scatter_props(
         for c in 0..across {
             let x = -half + (c as f64 + random.next()) * cell;
             let z = -half + (r as f64 + random.next()) * cell;
-            let there = prop_at((x + half) / (2.0 * half), (z + half) / (2.0 * half));
-            let house = there == HOUSE;
-            if blocked[r * across + c] || there == NONE || random.next() > if house { look.town_chance } else { look.forest_chance } {
+            let there = Land::of_byte(prop_at((x + half) / (2.0 * half), (z + half) / (2.0 * half)));
+            let house = there == Land::House;
+            if blocked[r * across + c] || there == Land::None || random.next() > if house { look.town_chance } else { look.forest_chance } {
                 continue;
             }
             let (gc, gr) = (js_round((x + half) / step) as usize, js_round((z + half) / step) as usize);
             let y = f64::from(grid.heights[gr.min(n - 1) * n + gc.min(n - 1)]);
             let size = if house { look.house_px } else { look.tree_px } * (0.8 + random.next() * 0.5);
-            props.push(Prop { foot: [x, y, z], size, house, shade: Some(random.next()) });
+            let shade = random.next();
+            let kind = if house { PropKind::House { shade } } else { PropKind::Tree { shade } };
+            props.push(Prop { foot: [x, y, z], size, kind });
         }
     }
     let keep = (look.most / props.len() as f64).min(1.0);
@@ -211,6 +263,11 @@ pub fn scatter_props(
     far_first(&mut kept, view_yaw);
     kept
 }
+
+const PINE_SPREAD: f64 = 0.98; // pines stand within this part of the land, clear of its very edge
+const CLUMP_WAVES: [f64; 4] = [0.11, 0.17, 0.09, 0.23]; // the forest's waves, in parts of half the land
+const CLEARING: f64 = 0.1; // where the waves come to less than this is a clearing
+const THINNING_M: f64 = 300.0; // pines thin out to none over this far below the treeline
 
 /// Forests on the snow: clumps of pines below the treeline, clear of your runs and lifts (`paths`,
 /// the lifts' lines) and the pistes, far ones first.
@@ -231,20 +288,11 @@ pub fn scatter_pines(
     // Blocked cells: everywhere a run or lift goes, and a margin around it.
     let mut blocked = vec![false; n * n];
     let margin = (look.clearance_px * px_m / step).ceil() as i64;
-    let last = n as i64 - 1;
-    let mut block = |x: f64, z: f64| {
-        let (c, r) = (cell_of(x), cell_of(z));
-        for i in (r - margin).max(0)..=(r + margin).min(last) {
-            for j in (c - margin).max(0)..=(c + margin).min(last) {
-                blocked[i as usize * n + j as usize] = true;
-            }
-        }
-    };
     for p in points.as_chunks::<4>().0 {
-        block(f64::from(p[0]), f64::from(p[2]));
+        block_around(&mut blocked, n, (cell_of(f64::from(p[0])), cell_of(f64::from(p[2]))), margin);
     }
     for p in paths {
-        block(p[0], p[2]);
+        block_around(&mut blocked, n, (cell_of(p[0]), cell_of(p[2])), margin);
     }
     let h = |r: usize, c: usize| f64::from(grid.heights[r * n + c]);
     let mut random = Random::new();
@@ -252,8 +300,8 @@ pub fn scatter_pines(
     let mut tries = 0;
     while tries < look.count * 12 && pines.len() < look.count {
         tries += 1;
-        let x = (random.next() * 2.0 - 1.0) * half * 0.98;
-        let z = (random.next() * 2.0 - 1.0) * half * 0.98;
+        let x = (random.next() * 2.0 - 1.0) * half * PINE_SPREAD;
+        let z = (random.next() * 2.0 - 1.0) * half * PINE_SPREAD;
         let (c, r) = (cell_of(x) as usize, cell_of(z) as usize);
         if blocked[r * n + c] || on_piste.is_some_and(|test| test.on(x, z)) {
             continue;
@@ -265,11 +313,12 @@ pub fn scatter_pines(
             continue;
         }
         // Soft waves of forest and clearing, so trees clump, thinning out toward the treeline.
-        let clumps = (x / (half * 0.11) + (z / (half * 0.17)).sin() * 2.0).sin() + (z / (half * 0.09) - x / (half * 0.23)).sin();
-        if clumps < 0.1 || random.next() > (look.treeline_m - y) / 300.0 {
+        let [w0, w1, w2, w3] = CLUMP_WAVES;
+        let clumps = (x / (half * w0) + (z / (half * w1)).sin() * 2.0).sin() + (z / (half * w2) - x / (half * w3)).sin();
+        if clumps < CLEARING || random.next() > (look.treeline_m - y) / THINNING_M {
             continue;
         }
-        pines.push(Prop { foot: [x, y, z], size: look.size_px * (0.75 + random.next() * 0.6), house: false, shade: None });
+        pines.push(Prop { foot: [x, y, z], size: look.size_px * (0.75 + random.next() * 0.6), kind: PropKind::Pine });
     }
     far_first(&mut pines, view_yaw);
     pines

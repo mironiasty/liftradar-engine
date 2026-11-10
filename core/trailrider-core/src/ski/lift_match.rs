@@ -2,11 +2,11 @@
 //! (web/src/core/ski/lifts.ts). Lifts are their index in the merged data.
 
 use super::geo::{Frame, Polyline, bounds, median};
-use super::types::{LiftKind, LiftRide, P, RecognisedLift, SkiLift};
-use crate::{Day, LIFT, RUN};
+use super::types::{LiftKind, LiftRide, Point2, RecognisedLift, SkiLift};
+use crate::Day;
+use crate::samples::{Samples, State, lift_stretches};
 use std::collections::HashMap;
 
-const MIN_RIDE_S: f64 = 60.0; // shorter lift stretches are misdetections (the engine's MIN_LIFT_S)
 const NEAR_M: f64 = 200.0; // lifts whose line passes this close to a ride are candidates
 const MATCH_M: f64 = 60.0; // a ride's points lie this close to its lift's line, as a median
 const MIN_COVER: f64 = 0.5; // and go up at least this part of it...
@@ -24,47 +24,23 @@ pub fn lift_kind(kind: Option<&str>) -> LiftKind {
     }
 }
 
-/// A sample's state.
-fn state(samples: &[f32], i: usize) -> f32 {
-    samples[i * 4 + 3]
-}
-
 /// The day's rides: unbroken stretches of lift samples, long enough to be one.
-pub fn rides_of(day: &Day) -> Vec<(usize, usize)> {
-    let mut out = Vec::new();
-    for a in &day.meta.activities {
-        let end = a.offset + a.count;
-        let mut i = a.offset;
-        while i < end {
-            if state(&day.samples, i) != LIFT {
-                i += 1;
-                continue;
-            }
-            let mut j = i;
-            while j + 1 < end && state(&day.samples, j + 1) == LIFT {
-                j += 1;
-            }
-            if (j - i) as f64 * f64::from(day.meta.sample_s) >= MIN_RIDE_S {
-                out.push((i, j));
-            }
-            i = j + 1;
-        }
-    }
-    out
+pub(super) fn rides_of(day: &Day) -> Vec<(usize, usize)> {
+    lift_stretches(&day.meta.activities, &day.samples, f64::from(day.meta.sample_s), crate::lift_scene::MIN_LIFT_S)
 }
 
-fn line_of(frame: &Frame, lift: &SkiLift) -> Vec<P> {
+fn line_of(frame: &Frame, lift: &SkiLift) -> Vec<Point2> {
     lift.c.iter().map(|c| frame.ground_at(c[0], c[1])).collect()
 }
 
-fn ground_sample(frame: &Frame, samples: &[f32], i: usize) -> P {
-    [f64::from(samples[i * 4]) * frame.ground, f64::from(samples[i * 4 + 1]) * frame.ground]
+fn ground_sample(frame: &Frame, samples: &[f32], i: usize) -> Point2 {
+    samples.xy(i).map(|v| v * frame.ground)
 }
 
 /// Which lift each ride went up: the one whose line its points follow most closely (a median within
 /// MATCH_M), going up it, over at least MIN_COVER of it, or over CLOSE_ALONG_M within CLOSE_M. A ride
 /// on no lift on the map is left out.
-pub fn match_rides(day: &Day, lifts: &[SkiLift]) -> Vec<LiftRide> {
+pub(super) fn match_rides(day: &Day, lifts: &[SkiLift]) -> Vec<LiftRide> {
     let frame = Frame::of(day);
     let lines: Vec<(Polyline, [f64; 4])> = lifts
         .iter()
@@ -76,7 +52,7 @@ pub fn match_rides(day: &Day, lifts: &[SkiLift]) -> Vec<LiftRide> {
         .collect();
     let mut out = Vec::new();
     for (from, to) in rides_of(day) {
-        let points: Vec<P> = (from..=to).map(|i| ground_sample(&frame, &day.samples, i)).collect();
+        let points: Vec<Point2> = (from..=to).map(|i| ground_sample(&frame, &day.samples, i)).collect();
         let [x0, y0, x1, y1] = bounds(points.iter().copied());
         let mut best: Option<(usize, f64)> = None;
         for (k, (line, b)) in lines.iter().enumerate() {
@@ -108,7 +84,7 @@ pub fn match_rides(day: &Day, lifts: &[SkiLift]) -> Vec<LiftRide> {
 /// EXTEND_M of its line, and going up it. Climbing speed alone misses a lift's flatter ends, so the
 /// rider would ski up under the cable and board past the station, or get off before the top.
 /// Standing still (the queue) ends it. Returns a copy of the samples, those marked as on a lift.
-pub fn extend_rides(day: &Day, lifts: &[SkiLift], rides: &[LiftRide]) -> (Vec<f32>, Vec<LiftRide>) {
+pub(super) fn extend_rides(day: &Day, lifts: &[SkiLift], rides: &[LiftRide]) -> (Vec<f32>, Vec<LiftRide>) {
     let frame = Frame::of(day);
     let mut samples = day.samples.clone();
     let mut lines: HashMap<usize, Polyline> = HashMap::new();
@@ -121,7 +97,7 @@ pub fn extend_rides(day: &Day, lifts: &[SkiLift], rides: &[LiftRide]) -> (Vec<f3
         let last = (activity.offset + activity.count - 1).min(if k + 1 < out.len() { out[k + 1].from - 1 } else { usize::MAX });
         let line = lines.entry(ride.lift).or_insert_with(|| Polyline::new(line_of(&frame, &lifts[ride.lift])));
         let on_it = |samples: &[f32], i: usize, beyond: f64, way: f64| {
-            if state(samples, i) != RUN {
+            if samples.state(i) != State::Run {
                 return None; // already a lift, or a gap
             }
             let n = line.nearest(ground_sample(&frame, samples, i));
@@ -143,7 +119,7 @@ pub fn extend_rides(day: &Day, lifts: &[SkiLift], rides: &[LiftRide]) -> (Vec<f3
             i += 1;
         }
         for i in from..=to {
-            samples[i * 4 + 3] = LIFT;
+            samples.set_state(i, State::Lift);
         }
         out[k] = LiftRide { from, to, lift: ride.lift };
     }
@@ -154,13 +130,13 @@ pub fn extend_rides(day: &Day, lifts: &[SkiLift], rides: &[LiftRide]) -> (Vec<f3
 /// Twins, the two tracks of a double T-bar for one, are one lift: of a kind, both their stations
 /// within TWIN_M of each other's, which is less than the animation's lift is wide. Their line runs
 /// between theirs.
-pub fn recognised_lifts(day: &Day, lifts: &[SkiLift], rides: &[LiftRide]) -> Vec<RecognisedLift> {
+pub(super) fn recognised_lifts(day: &Day, lifts: &[SkiLift], rides: &[LiftRide]) -> Vec<RecognisedLift> {
     let frame = Frame::of(day);
     let ends = |k: usize| {
         let (b, t) = (lifts[k].bottom(), lifts[k].top());
         [frame.local(b[0], b[1]), frame.local(t[0], t[1])]
     };
-    let apart = |a: P, b: P| (a[0] - b[0]).hypot(a[1] - b[1]) * frame.ground;
+    let apart = |a: Point2, b: Point2| (a[0] - b[0]).hypot(a[1] - b[1]) * frame.ground;
     let twins = |a: usize, b: usize| {
         let ([a0, a1], [b0, b1]) = (ends(a), ends(b));
         lift_kind(lifts[a].kind.as_deref()) == lift_kind(lifts[b].kind.as_deref()) && apart(a0, b0) <= TWIN_M && apart(a1, b1) <= TWIN_M
@@ -184,7 +160,7 @@ pub fn recognised_lifts(day: &Day, lifts: &[SkiLift], rides: &[LiftRide]) -> Vec
             let next = ids.len();
             let id = ids.entry(g).or_insert_with(|| lifts[groups[g][0]].osm.clone().unwrap_or_else(|| format!("lift-{next}"))).clone();
             let mean = |end: usize| {
-                let points: Vec<P> = groups[g].iter().map(|&l| ends(l)[end]).collect();
+                let points: Vec<Point2> = groups[g].iter().map(|&l| ends(l)[end]).collect();
                 let count = points.len() as f64;
                 [points.iter().map(|p| p[0]).sum::<f64>() / count, points.iter().map(|p| p[1]).sum::<f64>() / count]
             };

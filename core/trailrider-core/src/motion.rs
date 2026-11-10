@@ -5,9 +5,11 @@
 
 use crate::camera::FOLLOW_PITCH;
 use crate::heights::HeightGrid;
-use crate::lifts::{Lifts, Vec3};
+use crate::lift_scene::Lifts;
 use crate::look::{Trail, look};
-use crate::plan::{DayPlan, Track, js_round};
+use crate::math::{Between, Vec3, js_round, lerp, shortest_turn};
+use crate::plan::{DayPlan, LEAD_S, Track};
+use crate::samples::Samples;
 use crate::{DayActivity, DayKind, DayMeta};
 use std::collections::HashMap;
 use std::f64::consts::{LN_2, PI};
@@ -18,12 +20,29 @@ pub const CLEAR_M: f64 = 6.0;
 pub const HOLD_S: f64 = 2.0;
 /// The figures' beat, in radians a real second: about 90 turns of a crank, or 86 strides, a minute.
 pub const CYCLE_RATE: f64 = 9.0;
-const LEAD_S: f64 = 60.0; // "as skied" starts this long before the first run (and ends this long after the last)
 const FIT_TRACK_S: f64 = 30.0; // how often along the day the wide view checks you are in it
+const FIT_POINTS: usize = 7; // ...and every this many points of the runs
 const RIDE_PARTS_S: f64 = 21.0; // seconds around a moment that say if a mountain ride is climbing there
 const RIDE_CLIMB_MPS: f64 = 0.15;
 const FOLLOW_HEADING_SAMPLES: f64 = 6.0; // your direction, over this many samples each way: the turns of a run are too quick to chase
 const MAX_LEAN: f64 = 0.6;
+const LEAN_PER_TURN: f64 = 2.5; // how far a skier leans for how far their skis turn over the samples either side...
+const FULL_LEAN_KMH: f64 = 25.0; // ...all of it from this fast, less when slower
+const LEAN_CROUCH: f64 = 0.25; // leaning into a turn crouches you this much more
+const MAX_PITCH: f64 = 0.6; // tipped along the slope no further than this
+const POSE_SAMPLES: f64 = 2.0; // a skier's slope and turn are taken over this many samples each way
+const SKIER_LENGTH: f64 = 20.0; // in cartoon units: a slope is taken over at least this far
+const RUN_STRIDE_KMH: f64 = 18.0; // a runner's stride is at its longest from this fast
+const CROUCH_FROM_KMH: f64 = 20.0; // skiers and cyclists start to crouch at this speed...
+const CROUCH_OVER_KMH: f64 = 40.0; // ...going down over this much faster...
+const MOST_CROUCH: f64 = 0.75; // ...to this much
+const POSE_JUMP_S: f64 = 10.0; // a jump in replay time of more than this (or a real second's worth) starts a pose afresh
+// How long each part of a pose takes to ease to where it should be: real seconds, so the pose stays calm at any replay speed.
+const EASE_YAW_S: f64 = 0.12;
+const EASE_BODY_S: f64 = 0.4;
+const EASE_PITCH_S: f64 = 0.2;
+const EASE_LEAN_S: f64 = 0.3;
+const EASE_CROUCH_S: f64 = 0.4;
 const TRACK_HEADING_S: f64 = 9.0; // off the runs and lifts, your direction and speed are taken over this many seconds each way
 const TRACK_STILL_KMH: f64 = 3.0; // slower than this you keep facing the way you were
 const TRACK_TURN: f64 = 0.08; // how much of the way round to a new direction you turn each frame
@@ -38,28 +57,25 @@ const SHOT_MOVE_S: f64 = 1.0; // the camera's path smooths yours over about this
 const SHOT_REACH_S: f64 = 1.5; // it keeps in frame where you are this long either way
 const SHOT_FRAME: f64 = 0.27; // you stay within this part of the camera's distance from the middle of the picture, up and down
 const SHOT_TURN_S: f64 = 4.0; // it lines up with the way you are travelling over about this long each way...
-const SHOT_OPEN_S: f64 = 2.5; // zooming in from the whole mountain
-const SHOT_CLOSE_S: f64 = 3.0; // ...and back out to the finished day
-
-fn shot_max_turn() -> f64 {
-    45.0 * PI / 180.0 // ...this far at most from the wide view, so you never lose the mountain...
-}
-fn shot_turn_rate() -> f64 {
-    10.0 * PI / 180.0 // ...and no faster than this, in radians each second
-}
+pub(crate) const SHOT_OPEN_S: f64 = 2.5; // zooming in from the whole mountain
+pub(crate) const SHOT_CLOSE_S: f64 = 3.0; // ...and back out to the finished day
+const SHOT_MAX_TURN: f64 = 45.0 * PI / 180.0; // ...this far at most from the wide view, so you never lose the mountain...
+const SHOT_TURN_RATE: f64 = 10.0 * PI / 180.0; // ...and no faster than this, in radians each second
 
 /// The skis point the way you went over this many samples each way, swinging no faster than this a
 /// sample; the upper body stays quiet, facing down the run while the skis turn under it.
 const SKI_TURNS: (usize, f64) = (5, 25.0);
 const BODY_TURNS: (usize, f64) = (14, 10.0);
 
-/// A part of the day, as a set-length replay shares out its seconds.
+/// A part of the day, as a set-length replay shares out its seconds. As a number (`part as u8`),
+/// as the web and the motion fixtures have it: 0 highlight, 1 run, 2 lift, 3 rest.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[repr(u8)]
 pub enum Part {
-    Highlight,
-    Run,
-    Lift,
-    Rest,
+    Highlight = 0,
+    Run = 1,
+    Lift = 2,
+    Rest = 3,
 }
 
 impl Part {
@@ -96,28 +112,54 @@ pub struct PackedRun {
     pub person: usize,
 }
 
+/// How a figure is turned and posed: its skis' (or feet's) way and its upper body's, both yaws; how
+/// far it tips along the slope and leans into a turn; how far it crouches, 0 to 1.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Pose {
-    yaw: f64,
-    body: f64,
-    pitch: f64,
-    lean: f64,
-    crouch: f64,
+pub struct Pose {
+    pub yaw: f64,
+    pub body: f64,
+    pub pitch: f64,
+    pub lean: f64,
+    pub crouch: f64,
+}
+
+impl Pose {
+    /// This pose eased towards `to`, `dt` real seconds on.
+    fn eased_towards(&self, to: &Pose, dt: f64) -> Pose {
+        let ease = |from: f64, to: f64, ease_s: f64| lerp(from, to, 1.0 - (-dt / ease_s).exp());
+        Pose {
+            yaw: ease(self.yaw, to.yaw, EASE_YAW_S),
+            body: ease(self.body, to.body, EASE_BODY_S),
+            pitch: ease(self.pitch, to.pitch, EASE_PITCH_S),
+            lean: ease(self.lean, to.lean, EASE_LEAN_S),
+            crouch: ease(self.crouch, to.crouch, EASE_CROUCH_S),
+        }
+    }
 }
 
 /// A figure to draw.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Figure {
     pub at: Vec3,
-    pub yaw: f64,
-    pub body: f64,
-    pub pitch: f64,
-    pub lean: f64,
-    pub crouch: f64,
+    pub pose: Pose,
     pub tint: [f64; 3],
     /// Which person's run, None for you between runs and lifts.
     pub day: Option<usize>,
     pub phase: f64,
+}
+
+/// Floats a figure packs into.
+pub const FIGURE_FLOATS: usize = 13;
+
+impl Figure {
+    /// As the web and the motion fixtures have it: `x, y, z, yaw, body, pitch, lean, crouch, r, g,
+    /// b, day (-1 for none), phase`.
+    pub fn packed(&self) -> [f64; FIGURE_FLOATS] {
+        let [x, y, z] = self.at;
+        let [r, g, b] = self.tint;
+        let p = self.pose;
+        [x, y, z, p.yaw, p.body, p.pitch, p.lean, p.crouch, r, g, b, self.day.map_or(-1.0, |d| d as f64), self.phase]
+    }
 }
 
 /// How the planned camera is tuned: how far back, how long either way it keeps you in frame, and how much of the picture you may fill.
@@ -134,12 +176,36 @@ impl Default for ShotTuning {
     }
 }
 
+/// The land under the day, and where the day's samples (local mercator metres) come in the scene on it.
+struct Ground {
+    heights: HeightGrid,
+    centre: [f64; 2],
+    scale: f64,
+}
+
+impl Ground {
+    fn place(&self, [x, y]: [f64; 2]) -> Vec3 {
+        [(x - self.centre[0]) * self.scale, self.heights.at(x, y), (y - self.centre[1]) * self.scale]
+    }
+}
+
+/// The day in motion as the web app and the motion fixtures have it as JSON; the rest goes as flat arrays.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MotionSummary<'a> {
+    pub view_yaw: f64,
+    pub mean_y: f64,
+    pub duration: f64,
+    pub longest_run: usize,
+    pub packed: &'a [PackedRun],
+}
+
 /// The day in motion, over its land, with its lifts (passed in where they are needed). Some of it
 /// keeps state from frame to frame (which way you face off the runs, the figures' eased poses), so
 /// call it in the order the frames come.
 pub struct Motion {
-    pub points: Vec<f32>,
-    pub packed: Vec<PackedRun>,
+    points: Vec<f32>,
+    packed: Vec<PackedRun>,
     /// The way down the day: the wide view looks back up it.
     pub view_yaw: f64,
     pub mean_y: f64,
@@ -149,9 +215,7 @@ pub struct Motion {
     /// Everywhere the route goes, for the wide view to fit.
     pub framed: Vec<Vec3>,
     ride: Option<DayKind>,
-    ground: HeightGrid,
-    centre: [f64; 2],
-    ground_scale: f64,
+    ground: Ground,
     sample_s: f64,
     px_m: f64,
     track: Track,
@@ -165,22 +229,30 @@ pub struct Motion {
     posed: HashMap<usize, (Pose, f64)>,
 }
 
-fn shortest_turn(from: f64, to: f64) -> f64 {
-    (to - from).sin().atan2((to - from).cos())
+/// Floats per point of the runs: x, y, z in the scene, and km/h.
+const POINT_FLOATS: usize = 4;
+
+/// Point `i` of the runs' flat points: x, y, z, km/h.
+trait Points {
+    fn point(&self, i: usize) -> [f64; 4];
+}
+
+impl Points for [f32] {
+    fn point(&self, i: usize) -> [f64; 4] {
+        let p = &self[i * POINT_FLOATS..(i + 1) * POINT_FLOATS];
+        [p[0], p[1], p[2], p[3]].map(f64::from)
+    }
 }
 
 /// Interpolated (x, y, z, km/h) at a fractional sample index of a run.
 fn sample_run(points: &[f32], r: &PackedRun, f: f64) -> [f64; 4] {
-    let i = f.floor() as usize;
-    let j = (i + 1).min(r.count - 1);
-    let k = f - i as f64;
-    let (a, b) = ((r.offset + i) * 4, (r.offset + j) * 4);
-    let at = |n: usize| f64::from(points[a + n]) + (f64::from(points[b + n]) - f64::from(points[a + n])) * k;
-    [at(0), at(1), at(2), at(3)]
+    let Between { i, j, k } = Between::new(f, r.count);
+    let (a, b) = (points.point(r.offset + i), points.point(r.offset + j));
+    [0, 1, 2, 3].map(|n| lerp(a[n], b[n], k))
 }
 
 fn top_speed(points: &[f32], r: &PackedRun) -> f64 {
-    (r.offset..r.offset + r.count).fold(0.0, |top, i| top.max(f64::from(points[i * 4 + 3])))
+    (r.offset..r.offset + r.count).fold(0.0, |top, i| top.max(points.point(i)[3]))
 }
 
 /// The way a skier faces at every sample of every run, packed like the points. Each is the way they
@@ -189,8 +261,8 @@ fn top_speed(points: &[f32], r: &PackedRun) -> f64 {
 #[allow(clippy::needless_range_loop)] // by index, as the samples either side are
 fn smooth_headings(points: &[f32], runs: &[PackedRun], (samples, max_degrees): (usize, f64)) -> Vec<f32> {
     let max_per_sample = max_degrees * PI / 180.0;
-    let p = |i: usize, n: usize| f64::from(points[i * 4 + n]);
-    let mut headings = vec![0f32; points.len() / 4];
+    let p = |i: usize, n: usize| points.point(i)[n];
+    let mut headings = vec![0f32; points.len() / POINT_FLOATS];
     for &PackedRun { offset, count, .. } in runs {
         let end = offset + count - 1;
         let mut facing: Option<f64> = None;
@@ -234,105 +306,128 @@ fn smooth_headings(points: &[f32], runs: &[PackedRun], (samples, max_degrees): (
     headings
 }
 
+/// Every run's samples on the land, packed run after run; where each run starts among them; and the
+/// way down the day, each run's start to its end added up.
+fn pack_runs(plan: &DayPlan, ground: &Ground) -> (Vec<f32>, Vec<PackedRun>, f64) {
+    let s = &plan.samples;
+    let total: usize = plan.runs.iter().map(|r| r.count).sum();
+    let mut points = Vec::with_capacity(total * POINT_FLOATS);
+    let mut packed = Vec::new();
+    let mut downhill = [0.0, 0.0];
+    for r in &plan.runs {
+        packed.push(PackedRun { offset: points.len() / POINT_FLOATS, count: r.count, start: r.start_tod - plan.day_start, person: 0 });
+        for i in r.offset..r.offset + r.count {
+            let [x, y, z] = ground.place(s.xy(i));
+            points.extend([x, y + CLEAR_M, z, f64::from(s.kmh(i))].map(|v| v as f32));
+        }
+        let ([x0, y0], [x1, y1]) = (s.xy(r.offset), s.xy(r.offset + r.count - 1));
+        downhill[0] += x1 - x0;
+        downhill[1] += y1 - y0;
+    }
+    (points, packed, downhill[0].atan2(downhill[1]))
+}
+
+/// The runs a set-length replay dwells on: your longest, and your fastest.
+fn pick_highlights(points: &[f32], packed: &[PackedRun]) -> Vec<usize> {
+    let mut longest: Vec<usize> = (0..packed.len()).collect();
+    longest.sort_by_key(|&r| std::cmp::Reverse(packed[r].count)); // stable, as JavaScript's
+    let mut fastest: Vec<usize> = (0..packed.len()).collect();
+    fastest.sort_by(|&a, &b| top_speed(points, &packed[b]).total_cmp(&top_speed(points, &packed[a])));
+    let mut chosen: Vec<usize> = longest.into_iter().take(QUICK_HIGHLIGHTS - 1).collect();
+    chosen.extend(fastest.first());
+    chosen
+}
+
+/// Everywhere the route goes, for the wide view to fit: the lifts' stations, the runs, and the
+/// stretches between them.
+fn framed_places(lifts: &Lifts, points: &[f32], ground: &Ground, track: &Track, sample_s: f64, duration: f64) -> Vec<Vec3> {
+    let mut framed: Vec<Vec3> = lifts.stations.iter().map(|st| st.at).collect();
+    for i in (0..points.len() / POINT_FLOATS).step_by(FIT_POINTS) {
+        let [x, y, z, _] = points.point(i);
+        framed.push([x, y, z]);
+    }
+    let mut t = 0.0;
+    while t < duration {
+        framed.push(ground.place(track.at(sample_s, t)));
+        t += FIT_TRACK_S;
+    }
+    framed
+}
+
+/// How far along the route you are at every sample_s, for the distance shown beside the preview.
+fn travelled_by(track: &Track, sample_s: f64, duration: f64) -> Vec<f64> {
+    let ticks = (duration / sample_s).ceil() as usize + 1;
+    let mut travelled = vec![0.0; ticks];
+    for k in 1..ticks {
+        let (a, b) = (track.at(sample_s, (k - 1) as f64 * sample_s), track.at(sample_s, k as f64 * sample_s));
+        travelled[k] = travelled[k - 1] + (b[0] - a[0]).hypot(b[1] - a[1]);
+    }
+    travelled
+}
+
 impl Motion {
     /// The day in motion: `plan` from plan_day, `ground` its land, `lifts` built over it, `px_m` a
     /// cartoon size unit in metres (look::cartoon_unit).
     pub fn build(meta: &DayMeta, plan: &DayPlan, ground: HeightGrid, lifts: &Lifts, px_m: f64) -> Motion {
-        let s = &plan.samples;
-        let [cx, cy] = plan.centre;
-        let gs = plan.ground_scale;
         let sample_s = f64::from(meta.sample_s);
-        // Every run's samples in world metres around the centre, packed run after run.
-        let total: usize = plan.runs.iter().map(|r| r.count).sum();
-        let mut points = vec![0f32; total * 4];
-        let mut packed = Vec::new();
-        let mut o = 0;
-        let mut downhill = [0.0, 0.0];
-        for r in &plan.runs {
-            packed.push(PackedRun { offset: o, count: r.count, start: r.start_tod - plan.day_start, person: 0 });
-            for i in r.offset..r.offset + r.count {
-                let (lx, ly) = (f64::from(s[i * 4]), f64::from(s[i * 4 + 1]));
-                let at = [(lx - cx) * gs, ground.at(lx, ly) + CLEAR_M, (ly - cy) * gs, f64::from(s[i * 4 + 2])];
-                for (n, v) in at.iter().enumerate() {
-                    points[o * 4 + n] = *v as f32;
-                }
-                o += 1;
-            }
-            let end = r.offset + r.count - 1;
-            downhill[0] += f64::from(s[end * 4]) - f64::from(s[r.offset * 4]);
-            downhill[1] += f64::from(s[end * 4 + 1]) - f64::from(s[r.offset * 4 + 1]);
-        }
-        let view_yaw = downhill[0].atan2(downhill[1]);
-        let mean_y = (0..total).fold(0.0, |sum, i| sum + f64::from(points[i * 4 + 1]) / total as f64);
+        let ground = Ground { heights: ground, centre: plan.centre, scale: plan.ground_scale };
+        let (points, packed, view_yaw) = pack_runs(plan, &ground);
+        let total = points.len() / POINT_FLOATS;
+        let mean_y = (0..total).fold(0.0, |sum, i| sum + points.point(i)[1] / total as f64);
         let last_end = packed.iter().map(|r| r.start + (r.count - 1) as f64 * sample_s).fold(f64::NEG_INFINITY, f64::max);
         let duration = last_end + LEAD_S;
-        let longest_run = plan.runs.iter().map(|r| r.count).max().unwrap_or(0);
-        let highlights = if meta.kind.is_some() {
-            Vec::new()
-        } else {
-            let mut longest: Vec<usize> = (0..packed.len()).collect();
-            longest.sort_by_key(|&r| std::cmp::Reverse(packed[r].count)); // stable, as JavaScript's
-            let mut fastest: Vec<usize> = (0..packed.len()).collect();
-            fastest.sort_by(|&a, &b| top_speed(&points, &packed[b]).total_cmp(&top_speed(&points, &packed[a])));
-            let mut chosen: Vec<usize> = longest.into_iter().take(QUICK_HIGHLIGHTS - 1).collect();
-            chosen.extend(fastest.first());
-            chosen
-        };
-        let ski_headings = smooth_headings(&points, &packed, SKI_TURNS);
-        let body_headings = smooth_headings(&points, &packed, BODY_TURNS);
-        let mut motion = Motion {
+        let highlights = if meta.kind.is_some() { Vec::new() } else { pick_highlights(&points, &packed) };
+        Motion {
+            framed: framed_places(lifts, &points, &ground, &plan.track, sample_s, duration),
+            travelled: travelled_by(&plan.track, sample_s, duration),
+            ski_headings: smooth_headings(&points, &packed, SKI_TURNS),
+            body_headings: smooth_headings(&points, &packed, BODY_TURNS),
+            longest_run: plan.runs.iter().map(|r| r.count).max().unwrap_or(0),
             points,
             packed,
             view_yaw,
             mean_y,
             duration,
-            longest_run,
-            framed: Vec::new(),
             ride: meta.kind,
             ground,
-            centre: plan.centre,
-            ground_scale: gs,
             sample_s,
             px_m,
             track: plan.track.clone(),
             activities: meta.activities.clone(),
             day_start: plan.day_start,
-            ski_headings,
-            body_headings,
             highlights,
-            travelled: Vec::new(),
             facing: 0.0,
             posed: HashMap::new(),
-        };
-        // Everywhere the route goes: the runs, the lifts' stations, and the stretches between them.
-        let mut framed: Vec<Vec3> = lifts.stations.iter().map(|st| st.at).collect();
-        for i in (0..total).step_by(7) {
-            let p = &motion.points;
-            framed.push([f64::from(p[i * 4]), f64::from(p[i * 4 + 1]), f64::from(p[i * 4 + 2])]);
         }
-        let mut t = 0.0;
-        while t < duration {
-            framed.push(motion.on_ground(motion.track(t)));
-            t += FIT_TRACK_S;
+    }
+
+    /// The runs' samples on the land: `x, y, z, km/h` each, run after run.
+    pub fn points(&self) -> &[f32] {
+        &self.points
+    }
+
+    /// What the web gets of it as JSON (MotionSummary).
+    pub fn summary(&self) -> MotionSummary<'_> {
+        MotionSummary {
+            view_yaw: self.view_yaw,
+            mean_y: self.mean_y,
+            duration: self.duration,
+            longest_run: self.longest_run,
+            packed: &self.packed,
         }
-        motion.framed = framed;
-        // How far along the route you are, for the distance shown beside the preview.
-        let ticks = (duration / sample_s).ceil() as usize + 1;
-        let mut travelled = vec![0.0; ticks];
-        for k in 1..ticks {
-            let (a, b) = (motion.track((k - 1) as f64 * sample_s), motion.track(k as f64 * sample_s));
-            travelled[k] = travelled[k - 1] + (b[0] - a[0]).hypot(b[1] - a[1]);
-        }
-        motion.travelled = travelled;
-        motion
+    }
+
+    /// Where each run's samples are among the points, and when it starts.
+    pub fn packed(&self) -> &[PackedRun] {
+        &self.packed
     }
 
     fn track(&self, t: f64) -> [f64; 2] {
         self.track.at(self.sample_s, t)
     }
 
-    fn on_ground(&self, [x, y]: [f64; 2]) -> Vec3 {
-        [(x - self.centre[0]) * self.ground_scale, self.ground.at(x, y), (y - self.centre[1]) * self.ground_scale]
+    fn on_ground(&self, at: [f64; 2]) -> Vec3 {
+        self.ground.place(at)
     }
 
     /// The run under way at replay time t, if any.
@@ -361,7 +456,7 @@ impl Motion {
         if kmh >= TRACK_STILL_KMH {
             self.facing += shortest_turn(self.facing, hx.atan2(hz)) * TRACK_TURN;
         }
-        (at, kmh, (after[1] - before[1]).atan2(hx.hypot(hz).max(20.0 * self.px_m)))
+        (at, kmh, (after[1] - before[1]).atan2(hx.hypot(hz).max(SKIER_LENGTH * self.px_m)))
     }
 
     /// Where you are and which way you go ([x, z]), for the camera to follow.
@@ -397,68 +492,56 @@ impl Motion {
 
     /// How a figure crouches: skiers and cyclists at speed, a runner's stride lengthens sooner.
     fn crouch_at(&self, kmh: f64) -> f64 {
-        if self.ride == Some(DayKind::Run) { (kmh / 18.0).min(1.0) } else { ((kmh - 20.0) / 40.0).clamp(0.0, 1.0) * 0.75 }
+        if self.ride == Some(DayKind::Run) {
+            (kmh / RUN_STRIDE_KMH).min(1.0)
+        } else {
+            ((kmh - CROUCH_FROM_KMH) / CROUCH_OVER_KMH).clamp(0.0, 1.0) * MOST_CROUCH
+        }
+    }
+
+    /// A skier `now` samples into run `r`: where, how fast, and posed turned the way it travels,
+    /// tipped along the slope and leaning into turns.
+    fn pose_on_run(&self, r: &PackedRun, now: f64) -> ([f64; 4], Pose) {
+        let last = (r.count - 1) as f64;
+        let p = sample_run(&self.points, r, now);
+        let before = sample_run(&self.points, r, (now - POSE_SAMPLES).max(0.0));
+        let after = sample_run(&self.points, r, (now + POSE_SAMPLES).min(last));
+        let flat = (after[0] - before[0]).hypot(after[2] - before[2]);
+        let at = |headings: &[f32], f: f64| {
+            let Between { i, j, k } = Between::new(f, r.count);
+            lerp(f64::from(headings[r.offset + i]), f64::from(headings[r.offset + j]), k)
+        };
+        let turn = at(&self.ski_headings, (now + POSE_SAMPLES).min(last)) - at(&self.ski_headings, (now - POSE_SAMPLES).max(0.0));
+        let lean = (turn * LEAN_PER_TURN).clamp(-MAX_LEAN, MAX_LEAN) * (p[3] / FULL_LEAN_KMH).clamp(0.0, 1.0);
+        let pose = Pose {
+            yaw: at(&self.ski_headings, now),
+            body: at(&self.body_headings, now),
+            // Over at least a skier's length: barely moving, one terrain step would look like a cliff.
+            pitch: (after[1] - before[1]).atan2(flat.max(SKIER_LENGTH * self.px_m)).clamp(-MAX_PITCH, MAX_PITCH),
+            lean,
+            crouch: (self.crouch_at(p[3]) + lean.abs() * LEAN_CROUCH).min(1.0),
+        };
+        (p, pose)
     }
 
     /// The figures at replay time t, `dt` real seconds after the last frame, at `rate` replay seconds a
-    /// real second: a skier at the front of each run under way, turned the way it travels, tipped along
-    /// the slope, leaning into turns; or you between runs and lifts. `phase` is the pedals' and strides' beat.
+    /// real second: a skier at the front of each run under way (pose_on_run); or you between runs and
+    /// lifts. `phase` is the pedals' and strides' beat.
     pub fn place_figures(&mut self, lifts: &Lifts, t: f64, dt: f64, rate: f64, phase: f64) -> Vec<Figure> {
-        const EASE_S: [f64; 5] = [0.12, 0.4, 0.2, 0.3, 0.4]; // yaw, body, pitch, lean, crouch: real seconds, so the pose stays calm at any replay speed
         let mut out = Vec::new();
-        let skier_length = 20.0 * self.px_m;
-        for (index, r) in self.packed.clone().iter().enumerate() {
+        for (index, r) in self.packed.iter().enumerate() {
             let now = (t - r.start) / self.sample_s;
-            let last = (r.count - 1) as f64;
-            if now < 0.0 || now > last {
+            if now < 0.0 || now > (r.count - 1) as f64 {
                 continue;
             }
-            let p = sample_run(&self.points, r, now);
-            let before = sample_run(&self.points, r, (now - 2.0).max(0.0));
-            let after = sample_run(&self.points, r, (now + 2.0).min(last));
-            let flat = (after[0] - before[0]).hypot(after[2] - before[2]);
-            let at = |headings: &[f32], f: f64| {
-                let i = f.floor() as usize;
-                let j = (i + 1).min(r.count - 1);
-                let (a, b) = (f64::from(headings[r.offset + i]), f64::from(headings[r.offset + j]));
-                a + (b - a) * (f - i as f64)
-            };
-            let turn = at(&self.ski_headings, (now + 2.0).min(last)) - at(&self.ski_headings, (now - 2.0).max(0.0));
-            let lean = (turn * 2.5).clamp(-MAX_LEAN, MAX_LEAN) * (p[3] / 25.0).clamp(0.0, 1.0);
-            let pose = Pose {
-                yaw: at(&self.ski_headings, now),
-                body: at(&self.body_headings, now),
-                // Over at least a skier's length: barely moving, one terrain step would look like a cliff.
-                pitch: (after[1] - before[1]).atan2(flat.max(skier_length)).clamp(-0.6, 0.6),
-                lean,
-                crouch: (self.crouch_at(p[3]) + lean.abs() * 0.25).min(1.0),
-            };
+            let (p, pose) = self.pose_on_run(r, now);
             // Eases the pose towards `pose` in real time. A jump in replay time starts afresh.
             let eased = match self.posed.get(&index) {
-                Some((was, at_t)) if (t - at_t).abs() <= rate.max(10.0) => {
-                    let ease = |key: usize, from: f64, to: f64| from + (to - from) * (1.0 - (-dt / EASE_S[key]).exp());
-                    Pose {
-                        yaw: ease(0, was.yaw, pose.yaw),
-                        body: ease(1, was.body, pose.body),
-                        pitch: ease(2, was.pitch, pose.pitch),
-                        lean: ease(3, was.lean, pose.lean),
-                        crouch: ease(4, was.crouch, pose.crouch),
-                    }
-                }
+                Some((was, at_t)) if (t - at_t).abs() <= rate.max(POSE_JUMP_S) => was.eased_towards(&pose, dt),
                 _ => pose,
             };
             self.posed.insert(index, (eased, t));
-            out.push(Figure {
-                at: [p[0], p[1] - CLEAR_M, p[2]],
-                yaw: eased.yaw,
-                body: eased.body,
-                pitch: eased.pitch,
-                lean: eased.lean,
-                crouch: eased.crouch,
-                tint: self.speed_rgb(p[3]),
-                day: Some(r.person),
-                phase,
-            });
+            out.push(Figure { at: [p[0], p[1] - CLEAR_M, p[2]], pose: eased, tint: self.speed_rgb(p[3]), day: Some(r.person), phase });
         }
         if let Some(run) = self.run_at(t) {
             let r = self.packed[run];
@@ -466,7 +549,8 @@ impl Motion {
         } else if lifts.rider_place(t, 0).is_none() {
             let (at, kmh, pitch) = self.off_piste(t);
             let facing = self.facing;
-            out.push(Figure { at, yaw: facing, body: facing, pitch, lean: 0.0, crouch: 0.0, tint: self.speed_rgb(kmh), day: None, phase });
+            let pose = Pose { yaw: facing, body: facing, pitch, lean: 0.0, crouch: 0.0 };
+            out.push(Figure { at, pose, tint: self.speed_rgb(kmh), day: None, phase });
         }
         out
     }
@@ -537,10 +621,7 @@ impl Motion {
     /// How far along the route you are at replay time t, 0 to 1.
     pub fn done_at(&self, t: f64) -> f64 {
         let ticks = self.travelled.len();
-        let f = (t / self.sample_s).max(0.0).min((ticks - 1) as f64);
-        let i = f.floor() as usize;
-        let j = (i + 1).min(ticks - 1);
-        (self.travelled[i] + (self.travelled[j] - self.travelled[i]) * (f - i as f64)) / self.travelled[ticks - 1].max(1e-6)
+        Between::clamped(t / self.sample_s, ticks).of(&self.travelled) / self.travelled[ticks - 1].max(1e-6)
     }
 
     /// The day's sample the rider is at, at replay time t: the last one of the recording before, between them.
@@ -646,7 +727,7 @@ impl Pace {
             return self.total + (t - self.duration);
         }
         let k = (t / self.step).floor() as usize;
-        self.clips[k] + (self.clips[k + 1] - self.clips[k]) * (t / self.step - k as f64)
+        lerp(self.clips[k], self.clips[k + 1], t / self.step - k as f64)
     }
 
     /// The replay time this far into the replay.
@@ -697,6 +778,22 @@ pub struct ShotAt {
     pub reach: f64,
 }
 
+/// Floats a planned camera's moment packs into.
+pub const SHOT_FLOATS: usize = 6;
+
+impl ShotAt {
+    /// As the web and the motion fixtures have it: `target x, y, z, yaw, zoom, reach`.
+    pub fn packed(&self) -> [f64; SHOT_FLOATS] {
+        let [x, y, z] = self.target;
+        [x, y, z, self.yaw, self.zoom, self.reach]
+    }
+
+    /// Back from `packed`'s floats (the first SHOT_FLOATS of them).
+    pub fn from_packed(v: &[f64]) -> ShotAt {
+        ShotAt { target: [v[0], v[1], v[2]], yaw: v[3], zoom: v[4], reach: v[5] }
+    }
+}
+
 /// A planned camera for a set-length replay: a smooth path through where you are going to be, so it
 /// arrives with you, drawing back as far as it takes to hold you in frame and closing in where it can.
 /// It turns slowly to line the way you travel up with the long side of the picture, so you can be
@@ -741,11 +838,11 @@ impl Shot {
                 let line = sines[k].atan2(cosines[k]) / 2.0 + if aspect < 1.0 { 0.0 } else { PI / 2.0 };
                 let turn = (line - wide_yaw).sin().asin(); // the same line, nearest the wide view
                 // Straight by the time it zooms out, as well as when it zooms in, which move enough on their own.
-                let room = (second(k) - SHOT_OPEN_S).min(pace.total - SHOT_CLOSE_S - second(k)).max(0.0) * shot_turn_rate();
-                shot_max_turn().min(room).min((-shot_max_turn()).max(-room).max(turn))
+                let room = (second(k) - SHOT_OPEN_S).min(pace.total - SHOT_CLOSE_S - second(k)).max(0.0) * SHOT_TURN_RATE;
+                SHOT_MAX_TURN.min(room).min((-SHOT_MAX_TURN).max(-room).max(turn))
             })
             .collect();
-        let most = shot_turn_rate() / SHOT_FPS;
+        let most = SHOT_TURN_RATE / SHOT_FPS;
         for k in 1..count {
             offsets[k] = (offsets[k - 1] + most).min((offsets[k - 1] - most).max(offsets[k]));
         }
@@ -774,17 +871,22 @@ impl Shot {
 
     /// The camera `clip` real seconds into the replay.
     pub fn at(&self, clip: f64) -> ShotAt {
-        let count = self.yaws.len();
-        let f = (clip * SHOT_FPS).max(0.0).min((count - 1) as f64);
-        let i = f.floor() as usize;
-        let j = (i + 1).min(count - 1);
-        let k = f - i as f64;
-        let mix = |values: &[f64]| values[i] + (values[j] - values[i]) * k;
+        let at = Between::clamped(clip * SHOT_FPS, self.yaws.len());
         ShotAt {
-            target: [mix(&self.target[0]), mix(&self.target[1]), mix(&self.target[2])],
-            yaw: mix(&self.yaws),
-            zoom: mix(&self.zoom),
-            reach: mix(&self.reach),
+            target: [at.of(&self.target[0]), at.of(&self.target[1]), at.of(&self.target[2])],
+            yaw: at.of(&self.yaws),
+            zoom: at.of(&self.zoom),
+            reach: at.of(&self.reach),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numbers_the_parts_as_the_web_does() {
+        assert_eq!([Part::Highlight, Part::Run, Part::Lift, Part::Rest].map(|p| p as u8), [0, 1, 2, 3]);
     }
 }

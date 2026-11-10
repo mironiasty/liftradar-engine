@@ -2,7 +2,8 @@
 //! joint, z the front. The posed figures and the rider on the chair are built from them, so all of
 //! them are the same person. Ported from the engine's parts.ts.
 
-use super::shapes::{Color, Shapes};
+use super::shapes::{Color, Part, Shapes};
+use crate::math::Vec3;
 use std::f64::consts::PI;
 
 pub const SHIN: f64 = 5.4;
@@ -10,6 +11,7 @@ pub const THIGH: f64 = 5.4;
 pub const TORSO: f64 = 6.0;
 pub const UPPER_ARM: f64 = 3.4;
 pub const FOREARM: f64 = 3.8; // short and chunky
+pub const SHOULDER: Vec3 = [2.7, 5.0, 0.0]; // on the torso, from the hip, the left one at -x
 
 /// A limb along +y from its joint, `length` long, rounded at the far end.
 pub fn limb(s: Shapes, length: f64, r0: f64, r1: f64, color: Color) {
@@ -26,6 +28,12 @@ pub fn hips(s: Shapes, color: Color) {
 pub fn torso(s: Shapes) {
     s.rod_n([0.0, 0.6, 0.0], [0.0, 5.4, 0.0], 2.9, "torso", 3.1, 12);
     s.ball([0.0, 5.4, 0.0], 3.1, "torso");
+}
+
+/// The middle every figure shares: hips in `leg` and the (tinted) torso on the torso bone, and a
+/// head of `kind` on the head bone.
+pub fn trunk(torso_bone: usize, head_bone: usize, leg: Color, kind: Head) -> [Part<'static>; 3] {
+    [Part::new(torso_bone, move |s| hips(s, leg)), Part::tinted(torso_bone, torso), Part::new(head_bone, move |s| head(s, kind))]
 }
 
 /// What a figure's parts are made of, in each world. The fantasy figures are the same figures with

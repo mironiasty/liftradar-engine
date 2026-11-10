@@ -1,9 +1,10 @@
 //! Reading a GPX file: its points, and what can be said of the whole (web/src/core/gpx.ts).
 
-use crate::model::Activity;
+use crate::Activity;
+use crate::earth::haversine_deg;
 use jiff::{Timestamp, civil::DateTime, tz::TimeZone};
 use quick_xml::XmlVersion;
-use quick_xml::events::Event;
+use quick_xml::events::{BytesStart, Event};
 use quick_xml::reader::Reader;
 use serde::Serialize;
 use std::fmt;
@@ -46,7 +47,6 @@ impl fmt::Display for GpxError {
 
 impl std::error::Error for GpxError {}
 
-const EARTH_RADIUS_M: f64 = 6_371_000.0;
 /// Ignores GPS elevation noise smaller than this when summing descent.
 const DESCENT_NOISE_M: f64 = 3.0;
 
@@ -62,7 +62,7 @@ struct RawPoint {
     time: Option<String>,
 }
 
-/// Where the reader is: inside which point, and which of its first `<ele>`/`<time>` it is reading.
+/// Which of a point's first `<ele>`/`<time>`, or the file's first `<type>`, is being read.
 #[derive(Clone, Copy, PartialEq)]
 enum Field {
     Ele,
@@ -70,87 +70,79 @@ enum Field {
     Type,
 }
 
+/// The point being read: whether it is a trkpt (or an rtept), and how deep it opened.
+struct OpenPoint {
+    point: RawPoint,
+    trk: bool,
+    depth: usize,
+}
+
+/// The field being read: how deep it opened, and its text so far.
+struct OpenField {
+    field: Field,
+    depth: usize,
+    text: String,
+}
+
+/// Where the reader is in the file, and what it has read so far.
+#[derive(Default)]
+struct GpxReader {
+    trkpts: Vec<RawPoint>,
+    rtepts: Vec<RawPoint>,
+    type_text: Option<String>,
+    point: Option<OpenPoint>,
+    field: Option<OpenField>,
+    depth: usize,
+    root_seen: bool,
+}
+
 /// Reads a GPX file. `tz` reads times written without an offset, as a browser reads them in its own zone.
 pub fn parse_gpx(text: &str, file_name: &str, tz: &TimeZone) -> Result<GpxTrack, GpxError> {
     let mut reader = Reader::from_str(text);
     reader.config_mut().check_end_names = true;
-
-    let (mut trkpts, mut rtepts) = (Vec::new(), Vec::new());
-    let mut type_text: Option<String> = None;
-    // The point being read (and whether it is a trkpt), how deep inside it, and the field being read.
-    let mut current: Option<(RawPoint, bool)> = None;
-    let mut point_depth = 0usize;
-    let mut reading: Option<(Field, usize, String)> = None; // field, its depth, its text so far
-    let mut depth = 0usize;
-    let mut root_seen = false;
+    let mut gpx = GpxReader::default();
 
     loop {
         match reader.read_event().map_err(|_| NOT_GPX)? {
-            Event::Start(e) => {
-                let name = e.local_name();
-                let local = name.as_ref();
-                if depth == 0 {
-                    if root_seen || local != "gpx" {
-                        return Err(NOT_GPX);
-                    }
-                    root_seen = true;
-                }
-                depth += 1;
-                start(&e, local, depth, &mut current, &mut point_depth, &mut reading, &type_text)?;
-            }
+            Event::Start(e) => gpx.open(&e)?,
             Event::Empty(e) => {
-                let name = e.local_name();
-                let local = name.as_ref();
-                if depth == 0 {
-                    if root_seen || local != "gpx" {
-                        return Err(NOT_GPX);
-                    }
-                    root_seen = true;
-                }
                 // An empty element opens and closes at once: a point with no fields, an empty field.
-                depth += 1;
-                start(&e, local, depth, &mut current, &mut point_depth, &mut reading, &type_text)?;
-                end(depth, &mut current, point_depth, &mut reading, &mut trkpts, &mut rtepts, &mut type_text);
-                depth -= 1;
+                gpx.open(&e)?;
+                gpx.close();
             }
-            Event::End(_) => {
-                end(depth, &mut current, point_depth, &mut reading, &mut trkpts, &mut rtepts, &mut type_text);
-                depth -= 1;
-            }
+            Event::End(_) => gpx.close(),
             Event::Text(t) => {
-                if depth == 0 {
+                if gpx.depth == 0 {
                     // Only whitespace may stand outside the root.
                     if !t.xml10_content().chars().all(|c| matches!(c, ' ' | '\t' | '\n' | '\r')) {
                         return Err(NOT_GPX);
                     }
-                } else if let Some((_, _, s)) = reading.as_mut() {
-                    s.push_str(&t.xml10_content());
+                } else {
+                    gpx.push_text(&t.xml10_content());
                 }
             }
             Event::GeneralRef(r) => {
-                if let Some((_, _, s)) = reading.as_mut() {
-                    s.push_str(&resolve_ref(&r.xml10_content())?);
+                if gpx.field.is_some() {
+                    gpx.push_text(&resolve_ref(&r.xml10_content())?);
                 } else if resolve_ref(&r.xml10_content()).is_err() {
                     return Err(NOT_GPX);
                 }
             }
             Event::CData(c) => {
-                if depth == 0 {
+                if gpx.depth == 0 {
                     return Err(NOT_GPX);
                 }
-                if let Some((_, _, s)) = reading.as_mut() {
-                    s.push_str(&c.xml10_content());
-                }
+                gpx.push_text(&c.xml10_content());
             }
             Event::Eof => break,
             Event::Decl(_) | Event::Comment(_) | Event::PI(_) | Event::DocType(_) => {}
         }
     }
-    if !root_seen || depth != 0 {
+    if !gpx.root_seen || gpx.depth != 0 {
         return Err(NOT_GPX);
     }
 
-    let raw = if trkpts.is_empty() { rtepts } else { trkpts };
+    let raw = if gpx.trkpts.is_empty() { gpx.rtepts } else { gpx.trkpts };
     let points: Vec<TrackPoint> = raw
         .into_iter()
         .filter_map(|p| {
@@ -172,84 +164,87 @@ pub fn parse_gpx(text: &str, file_name: &str, tz: &TimeZone) -> Result<GpxTrack,
         distance_m: distance(&points),
         duration_s: duration(&points),
         descent_m: descent(&points),
-        activity: detect_activity(type_text.as_deref().unwrap_or("")),
+        activity: detect_activity(gpx.type_text.as_deref().unwrap_or("")),
         points,
     })
 }
 
-/// An element opens, at `depth`.
-fn start(
-    e: &quick_xml::events::BytesStart,
-    local: &str,
-    depth: usize,
-    current: &mut Option<(RawPoint, bool)>,
-    point_depth: &mut usize,
-    reading: &mut Option<(Field, usize, String)>,
-    type_text: &Option<String>,
-) -> Result<(), GpxError> {
-    if reading.is_some() {
-        return Ok(()); // text of everything inside a field counts as the field's (textContent)
-    }
-    let is_point = local == "trkpt" || local == "rtept";
-    if is_point && current.is_none() {
-        let mut point = RawPoint::default();
-        for attr in e.attributes() {
-            let attr = attr.map_err(|_| NOT_GPX)?;
-            let value = attr.normalized_value(XmlVersion::Implicit1_0).map_err(|_| NOT_GPX)?.into_owned();
-            match attr.key.local_name().as_ref() {
-                "lat" if attr.key.prefix().is_none() => point.lat = Some(value),
-                "lon" if attr.key.prefix().is_none() => point.lon = Some(value),
-                _ => {}
+impl GpxReader {
+    /// An element opens, one deeper. Only one `<gpx>` may stand at the top.
+    fn open(&mut self, e: &BytesStart) -> Result<(), GpxError> {
+        let name = e.local_name();
+        let local = name.as_ref();
+        if self.depth == 0 {
+            if self.root_seen || local != "gpx" {
+                return Err(NOT_GPX);
             }
+            self.root_seen = true;
         }
-        *current = Some((point, local == "trkpt"));
-        *point_depth = depth;
-        return Ok(());
-    }
-    if is_point {
-        // A point inside a point: the browser lists both. Rare enough to treat the file as broken.
-        return Err(NOT_GPX);
-    }
-    if let Some((point, _)) = current.as_ref() {
-        let field = match local {
-            "ele" if point.ele.is_none() => Some(Field::Ele),
-            "time" if point.time.is_none() => Some(Field::Time),
-            _ => None,
-        };
-        if let Some(field) = field {
-            *reading = Some((field, depth, String::new()));
+        self.depth += 1;
+        if self.field.is_some() {
+            return Ok(()); // text of everything inside a field counts as the field's (textContent)
+        }
+        let is_point = local == "trkpt" || local == "rtept";
+        if is_point && self.point.is_none() {
+            let mut point = RawPoint::default();
+            for attr in e.attributes() {
+                let attr = attr.map_err(|_| NOT_GPX)?;
+                let value = attr.normalized_value(XmlVersion::Implicit1_0).map_err(|_| NOT_GPX)?.into_owned();
+                match attr.key.local_name().as_ref() {
+                    "lat" if attr.key.prefix().is_none() => point.lat = Some(value),
+                    "lon" if attr.key.prefix().is_none() => point.lon = Some(value),
+                    _ => {}
+                }
+            }
+            self.point = Some(OpenPoint { point, trk: local == "trkpt", depth: self.depth });
             return Ok(());
         }
-    }
-    if local == "type" && type_text.is_none() {
-        *reading = Some((Field::Type, depth, String::new()));
-    }
-    Ok(())
-}
-
-/// The element at `depth` closes.
-fn end(
-    depth: usize,
-    current: &mut Option<(RawPoint, bool)>,
-    point_depth: usize,
-    reading: &mut Option<(Field, usize, String)>,
-    trkpts: &mut Vec<RawPoint>,
-    rtepts: &mut Vec<RawPoint>,
-    type_text: &mut Option<String>,
-) {
-    if reading.as_ref().is_some_and(|(_, d, _)| *d == depth) {
-        let (field, _, text) = reading.take().unwrap();
-        match (field, current.as_mut()) {
-            (Field::Ele, Some((p, _))) => p.ele = Some(text),
-            (Field::Time, Some((p, _))) => p.time = Some(text),
-            (Field::Type, _) => *type_text = Some(text),
-            _ => {}
+        if is_point {
+            // A point inside a point: the browser lists both. Rare enough to treat the file as broken.
+            return Err(NOT_GPX);
         }
-        return;
+        if let Some(open) = &self.point {
+            let field = match local {
+                "ele" if open.point.ele.is_none() => Some(Field::Ele),
+                "time" if open.point.time.is_none() => Some(Field::Time),
+                _ => None,
+            };
+            if let Some(field) = field {
+                self.field = Some(OpenField { field, depth: self.depth, text: String::new() });
+                return Ok(());
+            }
+        }
+        if local == "type" && self.type_text.is_none() {
+            self.field = Some(OpenField { field: Field::Type, depth: self.depth, text: String::new() });
+        }
+        Ok(())
     }
-    if reading.is_none() && current.is_some() && depth == point_depth {
-        let (point, trk) = current.take().unwrap();
-        if trk { trkpts.push(point) } else { rtepts.push(point) }
+
+    /// The element at the current depth closes.
+    fn close(&mut self) {
+        let depth = self.depth;
+        self.depth -= 1;
+        if let Some(OpenField { field, text, .. }) = self.field.take_if(|f| f.depth == depth) {
+            match (field, self.point.as_mut()) {
+                (Field::Ele, Some(open)) => open.point.ele = Some(text),
+                (Field::Time, Some(open)) => open.point.time = Some(text),
+                (Field::Type, _) => self.type_text = Some(text),
+                _ => {}
+            }
+            return;
+        }
+        if self.field.is_none()
+            && let Some(OpenPoint { point, trk, .. }) = self.point.take_if(|p| p.depth == depth)
+        {
+            if trk { self.trkpts.push(point) } else { self.rtepts.push(point) }
+        }
+    }
+
+    /// Text met while reading a field is the field's.
+    fn push_text(&mut self, text: &str) {
+        if let Some(open) = self.field.as_mut() {
+            open.text.push_str(text);
+        }
     }
 }
 
@@ -342,14 +337,6 @@ fn distance(points: &[TrackPoint]) -> f64 {
 
 pub(crate) fn haversine(a: &TrackPoint, b: &TrackPoint) -> f64 {
     haversine_deg(a.lat, a.lon, b.lat, b.lon)
-}
-
-pub(crate) fn haversine_deg(a_lat: f64, a_lon: f64, b_lat: f64, b_lon: f64) -> f64 {
-    let rad = std::f64::consts::PI / 180.0;
-    let d_lat = (b_lat - a_lat) * rad;
-    let d_lon = (b_lon - a_lon) * rad;
-    let h = (d_lat / 2.0).sin().powi(2) + (a_lat * rad).cos() * (b_lat * rad).cos() * (d_lon / 2.0).sin().powi(2);
-    2.0 * EARTH_RADIUS_M * h.sqrt().asin()
 }
 
 fn duration(points: &[TrackPoint]) -> Option<f64> {

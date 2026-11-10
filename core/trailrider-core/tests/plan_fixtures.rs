@@ -3,65 +3,49 @@
 
 use serde_json::{Value, json as to_json};
 use std::path::Path;
-use trailrider_core::plan::{plan_day, sun_position};
-use trailrider_core::{Activity, TimeZone};
+use trailrider_core::Activity;
+use trailrider_core::plan::plan_day;
+use trailrider_core::sun::sun_position;
 
+#[macro_use]
 mod common;
-use common::{close, day_of, f32s, f64s, json, matches, shared};
+use common::{close_all, day_of, f32s, f64s, json, matches, same_samples, shared};
 
-const CASES: [(&str, Activity); 8] = [
-    ("samples/hintertux.gpx", Activity::Ski),
-    ("fixtures/inputs/hintertux-przerwy.gpx", Activity::Ski),
-    ("fixtures/inputs/hintertux-skok.gpx", Activity::Ski),
-    ("samples/kasprowy-zjazd.gpx", Activity::Ski),
-    ("samples/kasprowy-zjazd.gpx", Activity::Bike),
-    ("samples/kasprowy-zjazd.gpx", Activity::Run),
-    ("samples/bez-czasu.gpx", Activity::Ski),
-    ("samples/bez-czasu.gpx", Activity::Run),
-];
+cases!(plans_the_days_as_the_engine_did: plans {
+    hintertux_ski: ("samples/hintertux.gpx", Activity::Ski),
+    hintertux_przerwy_ski: ("fixtures/inputs/hintertux-przerwy.gpx", Activity::Ski),
+    hintertux_skok_ski: ("fixtures/inputs/hintertux-skok.gpx", Activity::Ski),
+    kasprowy_zjazd_ski: ("samples/kasprowy-zjazd.gpx", Activity::Ski),
+    kasprowy_zjazd_bike: ("samples/kasprowy-zjazd.gpx", Activity::Bike),
+    kasprowy_zjazd_run: ("samples/kasprowy-zjazd.gpx", Activity::Run),
+    bez_czasu_ski: ("samples/bez-czasu.gpx", Activity::Ski),
+    bez_czasu_run: ("samples/bez-czasu.gpx", Activity::Run),
+});
 
-#[test]
-fn plans_the_days_as_the_engine_did() {
-    let tz = TimeZone::get("Europe/Warsaw").unwrap();
-    for (file, activity) in CASES {
-        let sport = serde_json::to_value(activity).unwrap();
-        let name = format!("{}-{}", Path::new(file).file_stem().unwrap().to_str().unwrap(), sport.as_str().unwrap());
-        let dir = shared().join("fixtures/plan").join(&name);
-        let day = day_of(file, activity, &tz);
-        let Some(plan) = plan_day(&day) else {
-            assert_eq!(json(&dir.join("plan.json")), Value::Null, "{name}: no plan");
-            continue;
-        };
-        let got = to_json!({
-            "runs": plan.runs, "centre": plan.centre, "lngLat": plan.lng_lat, "groundScale": plan.ground_scale,
-            "halfM": plan.half_m, "dayStart": plan.day_start, "ticks": plan.track.x.len(),
-            "leaps": plan.track.leaps, "stops": plan.track.stops,
-        });
-        matches(&name, &got, &json(&dir.join("plan.json")));
+fn plans(file: &str, activity: Activity) {
+    let name = format!("{}-{}", Path::new(file).file_stem().unwrap().to_str().unwrap(), activity.as_str());
+    let dir = shared().join("fixtures/plan").join(&name);
+    let day = day_of(file, activity);
+    let Some(plan) = plan_day(&day) else {
+        assert_eq!(json(&dir.join("plan.json")), Value::Null, "{name}: no plan");
+        return;
+    };
+    // What the web gets, and how many ticks the track has (it gets the track itself as arrays).
+    let mut got = serde_json::to_value(plan.summary()).unwrap();
+    got["ticks"] = to_json!(plan.track.x.len());
+    matches(&name, &got, &json(&dir.join("plan.json")));
 
-        let samples = f32s(&dir.join("samples.f32"));
-        assert_eq!(plan.samples.len(), samples.len(), "{name}: samples");
-        for (i, (g, w)) in plan.samples.as_chunks::<4>().0.iter().zip(samples.as_chunks::<4>().0).enumerate() {
-            assert_eq!(g[3], w[3], "{name}: sample {i}'s state");
-            for k in 0..3 {
-                assert!((g[k] - w[k]).abs() <= 1e-2, "{name}: sample {i}[{k}] is {} but the fixture has {}", g[k], w[k]);
-            }
-        }
-        for (axis, got) in [("x", &plan.track.x), ("y", &plan.track.y)] {
-            let want = f64s(&dir.join(format!("track-{axis}.f64")));
-            assert_eq!(got.len(), want.len(), "{name}: track {axis}");
-            for (i, (g, w)) in got.iter().zip(&want).enumerate() {
-                close(&format!("{name}: track {axis} at {i}"), *g, *w);
-            }
-        }
-
-        let [lng, lat] = plan.lng_lat;
-        let sun: Vec<[f64; 2]> = (0..96)
-            .map(|k| {
-                let sun = sun_position(&day.meta.date, lat, lng, f64::from(k * 900), f64::from(day.meta.utc_offset_s) / 3600.0).unwrap();
-                [sun.elevation, sun.azimuth]
-            })
-            .collect();
-        matches(&format!("{name} sun"), &to_json!(sun), &json(&dir.join("sun.json")));
+    same_samples(&name, &plan.samples, &f32s(&dir.join("samples.f32")), 1e-2, Some(1e-2));
+    for (axis, got) in [("x", &plan.track.x), ("y", &plan.track.y)] {
+        close_all(&format!("{name}: track {axis}"), got, &f64s(&dir.join(format!("track-{axis}.f64"))));
     }
+
+    let [lng, lat] = plan.lng_lat;
+    let sun: Vec<[f64; 2]> = (0..96)
+        .map(|k| {
+            let sun = sun_position(&day.meta.date, lat, lng, f64::from(k * 900), f64::from(day.meta.utc_offset_s) / 3600.0).unwrap();
+            [sun.elevation, sun.azimuth]
+        })
+        .collect();
+    matches(&format!("{name} sun"), &to_json!(sun), &json(&dir.join("sun.json")));
 }

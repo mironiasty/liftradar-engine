@@ -1,10 +1,12 @@
 //! What a day is to the animation, before any terrain or GPU: the runs it shows, its samples with
 //! the gaps inside runs bridged, the square of land around it, when it starts, and where you are
 //! at every moment (web/src/animation/plan.ts and runs.ts). Every engine that draws the day starts
-//! from this. Also where the sun stands (web/src/animation/sun.ts).
+//! from this.
 
-use crate::{Day, DayActivity, HIDDEN, LIFT, RUN};
-use jiff::civil::Date;
+use crate::earth::from_mercator;
+use crate::math::{Between, js_round, lerp};
+use crate::samples::{STRIDE, Samples, State};
+use crate::{Day, DayActivity};
 use serde::Serialize;
 use std::f64::consts::PI;
 
@@ -22,7 +24,7 @@ const JOIN_MAX_PAUSE_S: f64 = 600.0; // a longer break (lunch at a hut) starts a
 const MARGIN_M: f64 = 700.0; // terrain around the runs
 const RIDE_MARGIN_M: f64 = 1500.0; // land around a ride
 const RIDE_MARGIN: f64 = 0.3; // ...and this part of its width on top
-const LEAD_S: f64 = 60.0; // "as skied" starts this long before the first run
+pub(crate) const LEAD_S: f64 = 60.0; // "as skied" starts this long before the first run (and ends this long after the last)
 // Staying inside an area this wide for this long is a stop, however much the position wanders:
 // indoors the GPS drifts for minutes, hundreds of metres in all, while you sit having lunch.
 const STOP_AREA_M: f64 = 60.0;
@@ -34,11 +36,6 @@ const STOP_JOIN_AREA_M: f64 = 250.0;
 const STOP_JOIN_CLIMB_M: f64 = 15.0;
 const TRACK_SMOOTH_SAMPLES: usize = 3; // off the runs and lifts, your position is averaged this many samples each way
 const MAX_GLIDE_M: f64 = 1000.0; // a recording gap up to this long is glided over; a longer one is a cut, a straight line would be a guess
-
-/// JavaScript's Math.round: halves go up, -2.5 to -2.
-pub(crate) fn js_round(x: f64) -> f64 {
-    (x + 0.5).floor()
-}
 
 /// Where you are off the runs and lifts, every sample_s from the day's start: smoothed, standing still at stops.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -54,12 +51,8 @@ pub struct Track {
 impl Track {
     /// Where the track has you at replay time t, between its ticks too.
     pub fn at(&self, sample_s: f64, t: f64) -> [f64; 2] {
-        let count = self.x.len();
-        let now = (t / sample_s).max(0.0).min((count - 1) as f64);
-        let i = now.floor() as usize;
-        let j = (i + 1).min(count - 1);
-        let k = now - i as f64;
-        [self.x[i] + (self.x[j] - self.x[i]) * k, self.y[i] + (self.y[j] - self.y[i]) * k]
+        let now = Between::clamped(t / sample_s, self.x.len());
+        [now.of(&self.x), now.of(&self.y)]
     }
 }
 
@@ -81,12 +74,41 @@ pub struct DayPlan {
     pub track: Track,
 }
 
+/// A plan as the web app and the plan fixtures have it as JSON; its samples and track go as flat arrays.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanSummary<'a> {
+    pub runs: &'a [DayActivity],
+    pub centre: [f64; 2],
+    pub lng_lat: [f64; 2],
+    pub ground_scale: f64,
+    pub half_m: f64,
+    pub day_start: f64,
+    pub leaps: &'a [[f64; 2]],
+    pub stops: &'a [[f64; 2]],
+}
+
+impl DayPlan {
+    pub fn summary(&self) -> PlanSummary<'_> {
+        PlanSummary {
+            runs: &self.runs,
+            centre: self.centre,
+            lng_lat: self.lng_lat,
+            ground_scale: self.ground_scale,
+            half_m: self.half_m,
+            day_start: self.day_start,
+            leaps: &self.track.leaps,
+            stops: &self.track.stops,
+        }
+    }
+}
+
 /// The day as the animation plays it; None for a day with no run to show.
 pub fn plan_day(day: &Day) -> Option<DayPlan> {
     let meta = &day.meta;
     let mut s = day.samples.clone(); // a copy: gaps inside runs get bridged
     let ride = meta.kind.is_some(); // a bike ride or a run: all of it is one long run, with no lifts
-    let runs = if ride || meta.one_run == Some(true) { meta.activities.clone() } else { split_runs(day) };
+    let runs = if ride || meta.one_run { meta.activities.clone() } else { split_runs(day) };
     if runs.is_empty() {
         return None;
     }
@@ -96,7 +118,7 @@ pub fn plan_day(day: &Day) -> Option<DayPlan> {
     let (mut x0, mut y0, mut x1, mut y1) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
     for r in &runs {
         for i in r.offset..r.offset + r.count {
-            let (x, y) = (f64::from(s[i * 4]), f64::from(s[i * 4 + 1]));
+            let [x, y] = s.xy(i);
             (x0, x1, y0, y1) = (x0.min(x), x1.max(x), y0.min(y), y1.max(y));
         }
     }
@@ -113,9 +135,7 @@ pub fn plan_day(day: &Day) -> Option<DayPlan> {
 
 /// Local "mercator metres" (the samples' x/y) to [lng, lat].
 fn to_lng_lat(day: &Day, x: f64, y: f64) -> [f64; 2] {
-    let mx = day.meta.origin[0] + x / day.meta.unit_m;
-    let my = day.meta.origin[1] + y / day.meta.unit_m;
-    [mx * 360.0 - 180.0, (PI * (1.0 - 2.0 * my)).sinh().atan() * 180.0 / PI]
+    from_mercator(day.meta.origin[0] + x / day.meta.unit_m, day.meta.origin[1] + y / day.meta.unit_m)
 }
 
 /// Cut a day into downhill runs: stretches skied without lifts, trimmed to when you were actually
@@ -127,7 +147,7 @@ fn split_runs(day: &Day) -> Vec<DayActivity> {
     let sample_s = f64::from(meta.sample_s);
     let height = |i: usize| f64::from(day.altitude[i]);
     let max_stop = js_round(MAX_STOP_S / sample_s) as usize;
-    let moving = |i: usize| s[i * 4 + 3] == RUN && s[i * 4 + 2] >= MOVING_KMH;
+    let moving = |i: usize| s.state(i) == State::Run && s.kmh(i) >= MOVING_KMH;
     let mut runs = Vec::new();
     for a in &meta.activities {
         let end = a.offset + a.count;
@@ -140,7 +160,7 @@ fn split_runs(day: &Day) -> Vec<DayActivity> {
                 continue;
             }
             let (mut last, mut j) = (i, i + 1);
-            while j < end && s[j * 4 + 3] == RUN && j - last <= max_stop {
+            while j < end && s.state(j) == State::Run && j - last <= max_stop {
                 if moving(j) {
                     last = j;
                 }
@@ -153,7 +173,7 @@ fn split_runs(day: &Day) -> Vec<DayActivity> {
             if (first - prev_last) as f64 * sample_s > JOIN_MAX_PAUSE_S {
                 return false;
             }
-            if (prev_last + 1..first).any(|k| s[k * 4 + 3] == LIFT) {
+            if (prev_last + 1..first).any(|k| s.state(k) == State::Lift) {
                 return false;
             }
             height(first) <= height(prev_last) + JOIN_TOLERANCE_M && height(first) - height(last) >= JOIN_MIN_DROP_M
@@ -182,20 +202,20 @@ fn bridge_gaps(s: &mut [f32], runs: &[DayActivity]) {
         let end = r.offset + r.count;
         let mut i = r.offset;
         while i < end {
-            if s[i * 4 + 3] != HIDDEN {
+            if s.state(i) != State::Hidden {
                 i += 1;
                 continue;
             }
             let mut j = i;
-            while j + 1 < end && s[(j + 1) * 4 + 3] == HIDDEN {
+            while j + 1 < end && s.state(j + 1) == State::Hidden {
                 j += 1;
             }
             let (before, after) = (i - 1, j + 1); // runs start and end on moving samples, so both exist
             for k in i..=j {
                 let f = (k - before) as f64 / (after - before) as f64;
                 for c in 0..3 {
-                    let (a, b) = (f64::from(s[before * 4 + c]), f64::from(s[after * 4 + c]));
-                    s[k * 4 + c] = (a + (b - a) * f) as f32;
+                    let (a, b) = (f64::from(s[before * STRIDE + c]), f64::from(s[after * STRIDE + c]));
+                    s[k * STRIDE + c] = lerp(a, b, f) as f32;
                 }
             }
             i = j + 1;
@@ -257,12 +277,11 @@ fn build_track(day: &Day, s: &[f32], day_start: f64, ground_scale: f64) -> Track
     for a in &meta.activities {
         for i in a.offset..a.offset + a.count {
             let tick = tick_of(a, i);
-            if tick < 0 || s[i * 4 + 3] == HIDDEN {
+            if tick < 0 || s.state(i) == State::Hidden {
                 continue;
             }
             let tick = tick as usize;
-            xs[tick] = f64::from(s[i * 4]);
-            ys[tick] = f64::from(s[i * 4 + 1]);
+            [xs[tick], ys[tick]] = s.xy(i);
             heights[tick] = f64::from(day.altitude[i]);
             known.push(tick);
         }
@@ -305,27 +324,4 @@ fn build_track(day: &Day, s: &[f32], day_start: f64, ground_scale: f64) -> Track
             .collect::<Vec<_>>()
     };
     Track { x: smooth(&xs), y: smooth(&ys), leaps, stops }
-}
-
-/// Where the sun stands, in degrees: elevation, and azimuth clockwise from north.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
-pub struct Sun {
-    pub elevation: f64,
-    pub azimuth: f64,
-}
-
-/// The sun for a place, date (YYYY-MM-DD) and local clock time (seconds of the day), with the
-/// clock `utc_offset_h` hours ahead of UTC: NOAA's low-precision formulas, good to about a degree.
-pub fn sun_position(date: &str, lat: f64, lng: f64, local_seconds: f64, utc_offset_h: f64) -> Option<Sun> {
-    let rad = PI / 180.0;
-    let day_of_year = f64::from(date.parse::<Date>().ok()?.day_of_year());
-    let declination = 23.44 * (2.0 * PI * (284.0 + day_of_year) / 365.0).sin();
-    let b = 2.0 * PI * (day_of_year - 81.0) / 364.0;
-    let equation_of_time = 9.87 * (2.0 * b).sin() - 7.53 * b.cos() - 1.5 * b.sin(); // minutes
-    let solar_hours = local_seconds / 3600.0 - utc_offset_h + lng / 15.0 + equation_of_time / 60.0;
-    let hour_angle = 15.0 * (solar_hours - 12.0) * rad;
-    let (phi, delta) = (lat * rad, declination * rad);
-    let elevation = (phi.sin() * delta.sin() + phi.cos() * delta.cos() * hour_angle.cos()).asin();
-    let azimuth = hour_angle.sin().atan2(hour_angle.cos() * phi.sin() - delta.tan() * phi.cos()) + PI;
-    Some(Sun { elevation: elevation / rad, azimuth: azimuth / rad })
 }

@@ -6,16 +6,19 @@
 
 mod data;
 mod geo;
-mod lifts;
+mod lift_match;
 mod pistes;
 mod resort;
 mod types;
 
 pub use data::{LIFTRADAR, META_URL, SKI_BASE, SkiData, TileError, resort_json_url, resort_page, ski_tiles, tile_url, tiles_for};
-pub use lifts::lift_kind;
+pub use lift_match::lift_kind;
 pub use pistes::piste_colour;
 pub use resort::ResortFinding;
-pub use types::*;
+pub use types::{
+    AreaResort, ColourMetres, DescentStretch, Descents, LiftKind, LiftRide, Piste, PisteColour, RecognisedLift, Resort, SkiArea, SkiLift,
+    SkiLiftOut, SkiRun,
+};
 
 use crate::Day;
 
@@ -44,10 +47,10 @@ impl Recognition {
 
 /// The day's rides matched to its lifts, their lifts' resort, and its pistes and descents.
 pub fn recognise(day: &Day, data: &SkiData) -> Recognition {
-    let matched = lifts::match_rides(day, &data.lifts);
+    let matched = lift_match::match_rides(day, &data.lifts);
     let resort = resort::resort_of(day, &matched, data);
-    let (samples, rides) = lifts::extend_rides(day, &data.lifts, &matched);
-    let recognised = lifts::recognised_lifts(day, &data.lifts, &rides);
+    let (samples, rides) = lift_match::extend_rides(day, &data.lifts, &matched);
+    let recognised = lift_match::recognised_lifts(day, &data.lifts, &rides);
     let painted = pistes::pistes_of(day, &data.runs);
     let descents = (!painted.is_empty()).then(|| pistes::match_descents(day, &samples, &data.runs));
     Recognition { samples, rides, lifts: recognised, pistes: painted, descents, resort }

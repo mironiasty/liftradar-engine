@@ -1,79 +1,43 @@
 //! The core spreads what stands around the samples' days as the engine did (shared/fixtures/props,
 //! see shared/fixtures/README.md): the piste test, the pines on the snow, a ride's trees and houses.
 
-use serde_json::Value;
 use std::fs;
-use trailrider_core::heights::HeightGrid;
-use trailrider_core::lifts::Lifts;
-use trailrider_core::motion::Motion;
-use trailrider_core::plan::plan_day;
+use trailrider_core::Activity;
 use trailrider_core::props::{PisteTest, Prop, scatter_pines, scatter_props};
-use trailrider_core::{Activity, Day, TimeZone, parse_gpx, prepare};
 
+#[macro_use]
 mod common;
-use common::{day_of, f32s, f64s, json, shared};
+use common::{Scene, day_of, f64s, json, near, shared};
 
-const CASES: [(&str, &str, Activity); 3] = [
-    ("hintertux-ski", "samples/hintertux.gpx", Activity::Ski),
-    ("kasprowy-zjazd-ski", "samples/kasprowy-zjazd.gpx", Activity::Ski),
-    ("kasprowy-zjazd-bike", "samples/kasprowy-zjazd.gpx", Activity::Bike),
-];
+cases!(spreads_the_props_as_the_engine_did: spreads {
+    hintertux_ski: ("hintertux-ski", "samples/hintertux.gpx", Activity::Ski),
+    kasprowy_zjazd_ski: ("kasprowy-zjazd-ski", "samples/kasprowy-zjazd.gpx", Activity::Ski),
+    kasprowy_zjazd_bike: ("kasprowy-zjazd-bike", "samples/kasprowy-zjazd.gpx", Activity::Bike),
+});
 
-fn flat(props: &[Prop]) -> Vec<f64> {
-    props.iter().flat_map(|p| [p.foot[0], p.foot[1], p.foot[2], p.size, f64::from(u8::from(p.house)), p.shade.unwrap_or(-1.0)]).collect()
-}
+fn spreads(name: &str, file: &str, activity: Activity) {
+    let dir = shared().join("fixtures/props").join(name);
+    let Scene { day, plan, grid, px_m, lifts, motion } = Scene::on_fixture_land(day_of(file, activity), &dir);
 
-#[test]
-fn spreads_the_props_as_the_engine_did() {
-    let tz = TimeZone::get("Europe/Warsaw").unwrap();
-    for (name, file, activity) in CASES {
-        let dir = shared().join("fixtures/props").join(name);
-        let day: Day = if activity == Activity::Ski {
-            day_of(file, activity, &tz)
-        } else {
-            let text = fs::read_to_string(shared().join(file)).unwrap();
-            prepare(&parse_gpx(&text, file, &tz).unwrap().points, activity, &tz).unwrap()
-        };
-        let plan = plan_day(&day).unwrap();
-        let input = json(&dir.join("input.json"));
-        let num = |v: &Value| v.as_f64().unwrap();
-        let g = &input["grid"];
-        let grid = HeightGrid {
-            n: num(&g["n"]) as usize,
-            heights: f32s(&dir.join("land.f32")),
-            x0: num(&g["x0"]),
-            y0: num(&g["y0"]),
-            step: num(&g["step"]),
-        };
-        let px_m = num(&input["pxM"]);
-        let lifts =
-            Lifts::build(&day.meta, &plan.samples, &day.altitude, plan.centre, plan.ground_scale, grid.clone(), plan.day_start, px_m, 1);
-        let motion = Motion::build(&day.meta, &plan, grid.clone(), &lifts, px_m);
-
-        let props = if activity == Activity::Ski {
-            let test =
-                PisteTest::new(day.meta.pistes.as_deref().unwrap_or_default(), plan.centre, plan.ground_scale, num(&input["pixelM"]));
-            let mut tested = Vec::new();
-            let mut z = -plan.half_m;
-            while z <= plan.half_m {
-                let mut x = -plan.half_m;
-                while x <= plan.half_m {
-                    tested.push(u8::from(test.on(x, z)));
-                    x += 25.0;
-                }
-                z += 25.0;
+    let props = if activity == Activity::Ski {
+        let pixel_m = json(&dir.join("input.json"))["pixelM"].as_f64().unwrap();
+        let test = PisteTest::new(day.meta.pistes.as_deref().unwrap_or_default(), plan.centre, plan.ground_scale, pixel_m);
+        let mut tested = Vec::new();
+        let mut z = -plan.half_m;
+        while z <= plan.half_m {
+            let mut x = -plan.half_m;
+            while x <= plan.half_m {
+                tested.push(u8::from(test.on(x, z)));
+                x += 25.0;
             }
-            assert_eq!(serde_json::to_value(&tested).unwrap(), json(&dir.join("on-piste.json")), "{name}: on the pistes");
-            scatter_pines(&grid, &motion.points, &lifts.paths(), plan.ground_scale, px_m, motion.view_yaw, Some(&test))
-        } else {
-            let land = fs::read(dir.join("street-map.u8")).unwrap();
-            scatter_props(&grid, &motion.points, &land, 512, plan.ground_scale, px_m, motion.view_yaw)
-        };
-        let got = flat(&props);
-        let want = f64s(&dir.join("pines.f64"));
-        assert_eq!(got.len(), want.len(), "{name}: how many");
-        for (i, (g, w)) in got.iter().zip(&want).enumerate() {
-            assert!((g - w).abs() <= 1e-6 * w.abs().max(1.0), "{name} [{i}]: {g} but the fixture has {w}");
+            z += 25.0;
         }
-    }
+        assert_eq!(serde_json::to_value(&tested).unwrap(), json(&dir.join("on-piste.json")), "{name}: on the pistes");
+        scatter_pines(&grid, motion.points(), &lifts.paths(), plan.ground_scale, px_m, motion.view_yaw, Some(&test))
+    } else {
+        let land = fs::read(dir.join("street-map.u8")).unwrap();
+        scatter_props(&grid, motion.points(), &land, 512, plan.ground_scale, px_m, motion.view_yaw)
+    };
+    let got: Vec<f64> = props.iter().flat_map(Prop::packed).collect();
+    near(name, &got, &f64s(&dir.join("pines.f64")), 1e-6);
 }

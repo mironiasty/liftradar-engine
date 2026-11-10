@@ -4,7 +4,8 @@
 use serde_json::Value;
 use std::path::Path;
 use trailrider_core::look::model_palette;
-use trailrider_core::models::{FIGURES, FigurePose, MESH_FLOATS, MESHES, V3, cable_loop, figure, mesh};
+use trailrider_core::math::Vec3;
+use trailrider_core::models::{FIGURES, FigurePose, MESH_FLOATS, MESHES, cable_loop, figure, mesh, slot};
 
 mod common;
 use common::{close, f32s, json, shared};
@@ -25,7 +26,7 @@ fn same_floats(what: &str, got: &[f32], path: &Path, exact_slots: &[usize]) {
     }
 }
 
-const EXACT: [usize; 7] = [3, 7, 8, 9, 10, 11, 15];
+const EXACT: [usize; 7] = [slot::STRETCH, slot::BONE, slot::PALETTE, slot::UNUSED[0], slot::UNUSED[1], slot::TINT, slot::UNUSED[2]];
 
 #[test]
 fn keeps_the_palette() {
@@ -37,7 +38,7 @@ fn keeps_the_palette() {
 fn builds_every_mesh_as_the_engine_did() {
     let kept = json(&dir().join("meshes.json"));
     let counts = kept["counts"].as_object().unwrap();
-    let loop_points: Vec<V3> = kept["loop"].as_array().unwrap().iter().map(|p| std::array::from_fn(|i| p[i].as_f64().unwrap())).collect();
+    let loop_points: Vec<Vec3> = kept["loop"].as_array().unwrap().iter().map(|p| std::array::from_fn(|i| p[i].as_f64().unwrap())).collect();
     let mut names: Vec<&str> = MESHES.to_vec();
     names.extend(["cable", "rope"]);
     assert_eq!(names.len(), counts.len(), "every mesh the engine had");

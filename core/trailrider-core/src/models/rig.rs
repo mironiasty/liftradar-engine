@@ -3,11 +3,15 @@
 //! has the maths. Model units are the chair's: x to the figure's right, y up, z forward, feet at
 //! the origin; the look's `skierMesh.scale` brings them down to the lift's size. Ported from the engine's rig.ts.
 
-use super::shapes::{Mesh, V3, add, cross, dot, length, sub, times, unit};
+use super::shapes::{Mesh, add, cross, dot, length, sub, times, unit};
 use crate::look::look;
+use crate::math::Vec3;
 
 /// A column-major 4×4 matrix.
 pub type M4 = [f64; 16];
+
+/// The top of the head, above the neck, in model units: where a figure's height is measured to.
+const HEAD_TOP: f64 = 7.9;
 
 /// The left (-x) and right (+x) side.
 pub const SIDES: [f64; 2] = [-1.0, 1.0];
@@ -39,7 +43,7 @@ pub fn mul(a: &M4, b: &M4) -> M4 {
     out
 }
 
-pub fn shift([x, y, z]: V3) -> M4 {
+pub fn shift([x, y, z]: Vec3) -> M4 {
     [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, x, y, z, 1.0]
 }
 
@@ -59,22 +63,22 @@ pub fn roll_by(a: f64) -> M4 {
 }
 
 /// `m` applied about `pivot` instead of the origin.
-pub fn about(pivot: V3, m: &M4) -> M4 {
+pub fn about(pivot: Vec3, m: &M4) -> M4 {
     mul(&shift(pivot), &mul(m, &shift([-pivot[0], -pivot[1], -pivot[2]])))
 }
 
 /// `v` tipped by pitch_by(a), then moved to `from`.
-pub fn along(from: V3, a: f64, [x, y, z]: V3) -> V3 {
+pub fn along(from: Vec3, a: f64, [x, y, z]: Vec3) -> Vec3 {
     [from[0] + x, from[1] + y * a.cos() - z * a.sin(), from[2] + y * a.sin() + z * a.cos()]
 }
 
 /// A point through a matrix.
-pub fn apply(m: &M4, [x, y, z]: V3) -> V3 {
+pub fn apply(m: &M4, [x, y, z]: Vec3) -> Vec3 {
     [m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]]
 }
 
 /// A bone at `from` whose +y points at `to`, with its +z (the part's front) as near `front` as it can be.
-pub fn aim(from: V3, to: V3, front: V3) -> M4 {
+pub fn aim(from: Vec3, to: Vec3, front: Vec3) -> M4 {
     let y = unit(sub(to, from));
     let mut x = cross(y, front);
     if length(x) < 1e-6 {
@@ -86,7 +90,7 @@ pub fn aim(from: V3, to: V3, front: V3) -> M4 {
 }
 
 /// Where the knee (or elbow) goes between `hip` and `foot`, bending toward `bend`.
-pub fn joint(hip: V3, foot: V3, upper: f64, lower: f64, bend: V3) -> V3 {
+pub fn joint(hip: Vec3, foot: Vec3, upper: f64, lower: f64, bend: Vec3) -> Vec3 {
     let span = sub(foot, hip);
     let dist = length(span).min(upper + lower - 0.001);
     let dir = unit(span);
@@ -96,6 +100,20 @@ pub fn joint(hip: V3, foot: V3, upper: f64, lower: f64, bend: V3) -> V3 {
     add(add(hip, times(dir, a)), times(side, h))
 }
 
+/// A limb's two bones: `upper` from `a` to `b`, then `lower` from `b` to `c`, each facing `front`.
+pub fn aim_limb(bones: &mut [M4], upper: usize, lower: usize, [a, b, c]: [Vec3; 3], front: Vec3) {
+    bones[upper] = aim(a, b, front);
+    bones[lower] = aim(b, c, front);
+}
+
+/// Where the knee and the foot go on a leg from `hip`, swung `swing` radians forward of straight
+/// down, its lower piece folded back `fold` radians from the upper.
+pub fn swing_leg(hip: Vec3, swing: f64, fold: f64, upper: f64, lower: f64) -> (Vec3, Vec3) {
+    let knee = add(hip, times([0.0, -swing.cos(), swing.sin()], upper));
+    let foot = add(knee, times([0.0, -(swing - fold).cos(), (swing - fold).sin()], lower));
+    (knee, foot)
+}
+
 /// `x` within `-most..=most`.
 pub fn clamp(x: f64, most: f64) -> f64 {
     (-most).max(most.min(x))
@@ -103,8 +121,8 @@ pub fn clamp(x: f64, most: f64) -> f64 {
 
 /// Each bone, through `tilt` (the whole figure leaning), into `out` as float32.
 pub fn write(bones: &[M4], tilt: &M4, out: &mut [f32]) {
-    for (i, bone) in bones.iter().enumerate() {
-        for (o, v) in out[i * 16..i * 16 + 16].iter_mut().zip(mul(tilt, bone)) {
+    for (bone, chunk) in bones.iter().zip(out.as_chunks_mut::<16>().0) {
+        for (o, v) in chunk.iter_mut().zip(mul(tilt, bone)) {
             *o = v as f32;
         }
     }
@@ -133,7 +151,7 @@ pub struct Figure {
 impl Figure {
     pub(crate) fn new(mesh: Mesh, bones: usize, rig: Rig, head_bone: usize) -> Figure {
         let mut figure = Figure { mesh, bones, height: 0.0, rig };
-        figure.height = figure.height_of(head_bone, 7.9);
+        figure.height = figure.height_of(head_bone, HEAD_TOP);
         figure
     }
 
@@ -159,7 +177,7 @@ impl Figure {
     /// The height at a middling pose, from the top of its head bone (`top` model units above the neck).
     fn height_of(&self, head_bone: usize, top: f64) -> f64 {
         let bones = self.posed(&FigurePose { crouch: 0.5, ..FigurePose::default() });
-        let h = &bones[head_bone * 16..head_bone * 16 + 16];
+        let h = &bones.as_chunks::<16>().0[head_bone];
         (f64::from(h[13]) + f64::from(h[5]) * top) * look().skier_mesh.scale
     }
 }

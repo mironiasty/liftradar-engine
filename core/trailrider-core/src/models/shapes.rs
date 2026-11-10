@@ -5,19 +5,40 @@
 //! same to the last bit wherever the platform's `sin` and `cos` agree with JavaScript's.
 
 use crate::look::model_palette;
+use crate::math::{Vec3, js_round};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::f64::consts::PI;
 use std::sync::LazyLock;
 
-pub type V3 = [f64; 3];
 /// A position and its normal.
-pub type Corner = (V3, V3);
+pub type Corner = (Vec3, Vec3);
 /// A color, by its name in the palette (look::model_palette).
 pub type Color = &'static str;
 
 /// Floats per vertex: position + stretch, normal + bone, palette index + 0 + 0 + tint, outline direction + 0.
+/// Where each one is, by name, is in `slot`.
 pub const MESH_FLOATS: usize = 16;
+
+/// Where each of a vertex's MESH_FLOATS floats is.
+pub mod slot {
+    use std::ops::Range;
+
+    pub const POSITION: Range<usize> = 0..3;
+    /// 1 where the vertex moves down with an instance's stretch.
+    pub const STRETCH: usize = 3;
+    pub const NORMAL: Range<usize> = 4..7;
+    /// The rigid part it moves with, on a figure.
+    pub const BONE: usize = 7;
+    /// Its color's index in look::model_palette.
+    pub const PALETTE: usize = 8;
+    /// 1 where a figure's own color replaces the palette's.
+    pub const TINT: usize = 11;
+    /// Which way, and how far, the outline pushes it out.
+    pub const OUTLINE: Range<usize> = 12..15;
+    /// Always 0, to keep the layout in fours.
+    pub const UNUSED: [usize; 3] = [9, 10, 15];
+}
 
 /// Triangles, three vertices each, MESH_FLOATS floats a vertex.
 #[derive(Clone, Debug, PartialEq)]
@@ -32,19 +53,19 @@ impl Mesh {
     }
 }
 
-pub fn add(a: V3, b: V3) -> V3 {
+pub fn add(a: Vec3, b: Vec3) -> Vec3 {
     [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
 }
-pub fn sub(a: V3, b: V3) -> V3 {
+pub fn sub(a: Vec3, b: Vec3) -> Vec3 {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
-pub fn times(a: V3, k: f64) -> V3 {
+pub fn times(a: Vec3, k: f64) -> Vec3 {
     [a[0] * k, a[1] * k, a[2] * k]
 }
-pub fn dot(a: V3, b: V3) -> f64 {
+pub fn dot(a: Vec3, b: Vec3) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
-pub fn cross(a: V3, b: V3) -> V3 {
+pub fn cross(a: Vec3, b: Vec3) -> Vec3 {
     [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
 
@@ -72,20 +93,14 @@ pub fn hypot(values: &[f64]) -> f64 {
     sum.sqrt() * max
 }
 
-pub fn length(a: V3) -> f64 {
+pub fn length(a: Vec3) -> f64 {
     hypot(&a)
 }
 
 /// `a` made one long; nothing (or NaN) stays as it is.
-pub fn unit(a: V3) -> V3 {
+pub fn unit(a: Vec3) -> Vec3 {
     let l = length(a);
     times(a, 1.0 / if l == 0.0 || l.is_nan() { 1.0 } else { l })
-}
-
-/// JavaScript's Math.round: the nearest whole number, halves up.
-fn js_round(x: f64) -> f64 {
-    let floor = x.floor();
-    if x - floor >= 0.5 { floor + 1.0 } else { floor }
 }
 
 static PALETTE_INDEX: LazyLock<HashMap<&'static str, usize>> =
@@ -114,8 +129,8 @@ impl Sink {
     fn emit(&mut self, corners: &[Corner], color: Color, thickness: f64) {
         let width = self.ink * (thickness / 1.3).clamp(0.4, 1.0);
         // Corners within a thousandth of a unit are one.
-        let key = |p: V3| p.map(|v| js_round(v * 1000.0) as i64);
-        let mut summed: HashMap<[i64; 3], V3> = HashMap::new();
+        let key = |p: Vec3| p.map(|v| js_round(v * 1000.0) as i64);
+        let mut summed: HashMap<[i64; 3], Vec3> = HashMap::new();
         for &(p, n) in corners {
             let sum = summed.entry(key(p)).or_insert([0.0; 3]);
             *sum = add(*sum, n);
@@ -124,6 +139,7 @@ impl Sink {
         for &(p, n) in corners {
             let out = times(unit(summed[&key(p)]), width);
             let stretch = if p[1] < self.stretch_below { 1.0 } else { 0.0 };
+            // In `slot` order.
             #[rustfmt::skip]
             self.floats.extend_from_slice(&[
                 p[0] as f32, p[1] as f32, p[2] as f32, stretch,
@@ -145,12 +161,12 @@ enum Place {
         s: f64,
         cr: f64,
         sr: f64,
-        offset: V3,
+        offset: Vec3,
     },
     /// Moved by `offset`, then brought down `scale` times about `pivot`: a rider, drawn at the chair's scale.
     Scaled {
-        offset: V3,
-        pivot: V3,
+        offset: Vec3,
+        pivot: Vec3,
         scale: f64,
     },
 }
@@ -168,14 +184,14 @@ pub type Profile<'p> = &'p [[f64; 2]];
 impl<'a> Shapes<'a> {
     /// Shapes turned `yaw` radians about the vertical, then moved by `offset`, then tipped `roll`
     /// radians about the x axis (for the windmill's sails).
-    pub fn turned(self, yaw: f64, offset: V3, roll: f64) -> Shapes<'a> {
+    pub fn turned(self, yaw: f64, offset: Vec3, roll: f64) -> Shapes<'a> {
         assert!(matches!(self.place, Place::AsDrawn), "shapes are placed once");
         let place = Place::Turned { c: yaw.cos(), s: yaw.sin(), cr: roll.cos(), sr: roll.sin(), offset };
         Shapes { sink: self.sink, place }
     }
 
     /// Shapes moved by `offset`, then brought down `scale` times about `pivot`.
-    pub(crate) fn scaled(self, offset: V3, pivot: V3, scale: f64) -> Shapes<'a> {
+    pub(crate) fn scaled(self, offset: Vec3, pivot: Vec3, scale: f64) -> Shapes<'a> {
         assert!(matches!(self.place, Place::AsDrawn), "shapes are placed once");
         Shapes { sink: self.sink, place: Place::Scaled { offset, pivot, scale } }
     }
@@ -184,7 +200,7 @@ impl<'a> Shapes<'a> {
         let thickness = match self.place {
             Place::AsDrawn => thickness,
             Place::Turned { c, s, cr, sr, offset } => {
-                let turn = |[x, y, z]: V3| -> V3 {
+                let turn = |[x, y, z]: Vec3| -> Vec3 {
                     let (tx, tz) = (x * c + z * s, z * c - x * s);
                     [tx, y * cr - tz * sr, y * sr + tz * cr]
                 };
@@ -205,22 +221,22 @@ impl<'a> Shapes<'a> {
     }
 
     /// A box between two opposite corners, its edges rounded by `corner`.
-    pub fn bx(&self, a: V3, b: V3, color: Color, corner: f64) {
+    pub fn bx(&self, a: Vec3, b: Vec3, color: Color, corner: f64) {
         self.bx_tilt(a, b, color, corner, 0.0);
     }
 
     /// A box between two opposite corners, its edges rounded by `corner`, leaning back by `tilt` radians.
-    pub fn bx_tilt(&self, a: V3, b: V3, color: Color, corner: f64, tilt: f64) {
-        let lo: V3 = std::array::from_fn(|i| a[i].min(b[i]));
-        let hi: V3 = std::array::from_fn(|i| a[i].max(b[i]));
+    pub fn bx_tilt(&self, a: Vec3, b: Vec3, color: Color, corner: f64, tilt: f64) {
+        let lo: Vec3 = std::array::from_fn(|i| a[i].min(b[i]));
+        let hi: Vec3 = std::array::from_fn(|i| a[i].max(b[i]));
         let half = |i: usize| (hi[i] - lo[i]) / 2.0;
         let r = corner.min(half(0)).min(half(1)).min(half(2)).max(0.01);
         let stops = |i: usize| [lo[i], lo[i] + r, hi[i] - r, hi[i]];
         let (c, s) = (tilt.cos(), tilt.sin());
-        let mid: V3 = std::array::from_fn(|i| (lo[i] + hi[i]) / 2.0);
-        let lean = |[x, y, z]: V3| -> V3 { [x, y * c + z * s, z * c - y * s] };
-        let point = |q: V3| -> Corner {
-            let inner: V3 = std::array::from_fn(|i| (hi[i] - r).min((lo[i] + r).max(q[i])));
+        let mid: Vec3 = std::array::from_fn(|i| (lo[i] + hi[i]) / 2.0);
+        let lean = |[x, y, z]: Vec3| -> Vec3 { [x, y * c + z * s, z * c - y * s] };
+        let point = |q: Vec3| -> Corner {
+            let inner: Vec3 = std::array::from_fn(|i| (hi[i] - r).min((lo[i] + r).max(q[i])));
             let n = unit(sub(q, inner));
             (add(mid, lean(sub(add(inner, times(n, r)), mid))), lean(n))
         };
@@ -250,17 +266,17 @@ impl<'a> Shapes<'a> {
     }
 
     /// A shape turned round the line from `from` along `axis`, with flat pieces.
-    pub fn lathe(&self, from: V3, axis: V3, profile: Profile, color: Color, sides: usize) {
+    pub fn lathe(&self, from: Vec3, axis: Vec3, profile: Profile, color: Color, sides: usize) {
         self.turn(from, axis, profile, color, sides, false);
     }
 
     /// A shape turned round the line from `from` along `axis`, the normals blended between its pieces.
-    pub fn lathe_smooth(&self, from: V3, axis: V3, profile: Profile, color: Color, sides: usize) {
+    pub fn lathe_smooth(&self, from: Vec3, axis: Vec3, profile: Profile, color: Color, sides: usize) {
         self.turn(from, axis, profile, color, sides, true);
     }
 
     /// `profile` goes up the outside, so it starts at the bottom.
-    fn turn(&self, from: V3, axis: V3, profile: Profile, color: Color, sides: usize, smooth: bool) {
+    fn turn(&self, from: Vec3, axis: Vec3, profile: Profile, color: Color, sides: usize, smooth: bool) {
         let w = unit(axis);
         let u = unit(cross(if w[1].abs() < 0.9 { [0.0, 1.0, 0.0] } else { [1.0, 0.0, 0.0] }, w));
         let v = cross(w, u);
@@ -293,28 +309,28 @@ impl<'a> Shapes<'a> {
     }
 
     /// A round bar from a to b, ten-sided.
-    pub fn rod(&self, a: V3, b: V3, r: f64, color: Color) {
+    pub fn rod(&self, a: Vec3, b: Vec3, r: f64, color: Color) {
         self.rod_n(a, b, r, color, r, 10);
     }
 
     /// A round bar from a to b, thinning from radius ra to rb, ten-sided.
-    pub fn rod_to(&self, a: V3, b: V3, ra: f64, color: Color, rb: f64) {
+    pub fn rod_to(&self, a: Vec3, b: Vec3, ra: f64, color: Color, rb: f64) {
         self.rod_n(a, b, ra, color, rb, 10);
     }
 
     /// A round bar from a to b, thinning from radius ra to rb, with `sides` sides.
-    pub fn rod_n(&self, a: V3, b: V3, ra: f64, color: Color, rb: f64, sides: usize) {
+    pub fn rod_n(&self, a: Vec3, b: Vec3, ra: f64, color: Color, rb: f64, sides: usize) {
         let l = length(sub(b, a));
         self.lathe(a, sub(b, a), &[[0.0, 0.0], [ra, 0.0], [rb, l], [0.0, l]], color, sides);
     }
 
     /// A ball, twelve-sided.
-    pub fn ball(&self, at: V3, r: f64, color: Color) {
+    pub fn ball(&self, at: Vec3, r: f64, color: Color) {
         self.ball_n(at, r, color, PI, 12);
     }
 
     /// A ball, or its top down to `top` radians from the pole, with `sides` sides.
-    pub fn ball_n(&self, at: V3, r: f64, color: Color, top: f64, sides: usize) {
+    pub fn ball_n(&self, at: Vec3, r: f64, color: Color, top: f64, sides: usize) {
         const STEPS: usize = 8;
         let profile: Vec<[f64; 2]> = (0..=STEPS)
             .map(|i| {
@@ -326,7 +342,7 @@ impl<'a> Shapes<'a> {
     }
 
     /// Round bars through the points, with a joint at each bend.
-    pub fn pipe(&self, points: &[V3], r: f64, color: Color) {
+    pub fn pipe(&self, points: &[Vec3], r: f64, color: Color) {
         for pair in points.windows(2) {
             self.rod(pair[0], pair[1], r, color);
         }
@@ -336,13 +352,13 @@ impl<'a> Shapes<'a> {
     }
 
     /// A wheel on the axle `axis` through `at`, with a groove in its rim for the cable.
-    pub fn wheel(&self, at: V3, axis: V3, r: f64, half: f64, color: Color) {
+    pub fn wheel(&self, at: Vec3, axis: Vec3, r: f64, half: f64, color: Color) {
         self.lathe(at, axis, &[[0.0, -half], [r, -half], [r * 0.82, 0.0], [r, half], [0.0, half]], color, 14);
     }
 
     /// A convex outline of [x, y] pairs, counter-clockwise, stretched from z0 to z1.
     pub fn prism(&self, outline: &[[f64; 2]], z0: f64, z1: f64, color: Color) {
-        let ring = |z: f64| -> Vec<V3> { outline.iter().map(|&[x, y]| [x, y, z]).collect() };
+        let ring = |z: f64| -> Vec<Vec3> { outline.iter().map(|&[x, y]| [x, y, z]).collect() };
         let (back, front) = (ring(z0), ring(z1));
         let mut out = Vec::new();
         for i in 0..outline.len() {
@@ -416,9 +432,6 @@ mod tests {
         assert_eq!(hypot(&[3.0, 4.0]), 5.0);
         assert_eq!(hypot(&[0.0, -0.0, 0.0]), 0.0);
         assert!(hypot(&[1.0, f64::NAN]).is_nan());
-        assert_eq!(js_round(2.5), 3.0);
-        assert_eq!(js_round(-2.5), -2.0);
-        assert_eq!(js_round(-0.4) as i64, 0);
     }
 
     #[test]

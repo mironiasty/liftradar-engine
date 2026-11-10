@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 /// A point in the samples' units, or in ground metres, or [lon, lat]: whichever the code says.
-pub type P = [f64; 2];
+pub(crate) type Point2 = [f64; 2];
 
 /// liftradar's resort of a ski area.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -23,15 +23,15 @@ pub struct SkiArea {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub osm: Option<String>,
     /// A point in it, [lon, lat].
-    pub p: P,
+    pub p: Point2,
     /// Outer rings, [lon, lat].
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub outline: Option<Vec<Vec<P>>>,
+    pub outline: Option<Vec<Vec<Point2>>>,
 }
 
 /// A lift as a tile has it, its areas as indices into the tile's.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
-pub struct TileLift {
+pub(super) struct TileLift {
     #[serde(rename = "type", default)]
     pub kind: Option<String>,
     #[serde(default)]
@@ -62,11 +62,11 @@ pub struct SkiLift {
 }
 
 impl SkiLift {
-    pub fn bottom(&self) -> P {
+    pub fn bottom(&self) -> Point2 {
         [self.c[0][0], self.c[0][1]]
     }
 
-    pub fn top(&self) -> P {
+    pub fn top(&self) -> Point2 {
         let last = &self.c[self.c.len() - 1];
         [last[0], last[1]]
     }
@@ -107,13 +107,13 @@ pub struct SkiRun {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub osm: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub c: Option<Vec<P>>,
+    pub c: Option<Vec<Point2>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub poly: Option<Vec<Vec<P>>>,
+    pub poly: Option<Vec<Vec<Point2>>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
-pub struct Tile {
+pub(super) struct Tile {
     pub v: u32,
     pub areas: Vec<SkiArea>,
     pub lifts: Vec<TileLift>,
@@ -133,19 +133,47 @@ pub enum PisteColour {
 }
 
 impl PisteColour {
+    pub const ALL: [PisteColour; 5] = [PisteColour::Green, PisteColour::Blue, PisteColour::Red, PisteColour::Black, PisteColour::Orange];
+
     /// Easiest first.
     pub fn hardness(self) -> usize {
         self as usize
     }
+
+    /// Its name, as serde writes it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PisteColour::Green => "green",
+            PisteColour::Blue => "blue",
+            PisteColour::Red => "red",
+            PisteColour::Black => "black",
+            PisteColour::Orange => "orange",
+        }
+    }
 }
 
-/// The kinds of lift the engine has models for.
+/// The kinds of lift the engine has models for. As a number (`kind as u8`), as the web's flat
+/// arrays and the lifts fixtures have it: 0 chair, 1 gondola, 2 T-bar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[repr(u8)]
 pub enum LiftKind {
-    Chair,
-    Gondola,
-    Tbar,
+    Chair = 0,
+    Gondola = 1,
+    Tbar = 2,
+}
+
+impl LiftKind {
+    pub const ALL: [LiftKind; 3] = [LiftKind::Chair, LiftKind::Gondola, LiftKind::Tbar];
+
+    /// Its name, as serde writes it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            LiftKind::Chair => "chair",
+            LiftKind::Gondola => "gondola",
+            LiftKind::Tbar => "tbar",
+        }
+    }
 }
 
 /// A downhill piste, in the samples' units: a line along it, or the area it covers, as outer rings.
@@ -153,9 +181,9 @@ pub enum LiftKind {
 pub struct Piste {
     pub colour: PisteColour,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub line: Option<Vec<P>>,
+    pub line: Option<Vec<Point2>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub areas: Option<Vec<Vec<P>>>,
+    pub areas: Option<Vec<Vec<Point2>>>,
     /// A harder piste that runs along this one here (a stretch two pistes share): its edges.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub also: Option<PisteColour>,
@@ -168,7 +196,7 @@ pub struct RecognisedLift {
     pub to: usize,
     pub kind: LiftKind,
     pub id: String,
-    pub line: [P; 2],
+    pub line: [Point2; 2],
 }
 
 /// Where the day was: liftradar's resort when there is one, or OpenSkiData's area.
@@ -224,7 +252,8 @@ impl ColourMetres {
     }
 }
 
-/// The day's descents piste by piste.
+/// The day's descents piste by piste. As JSON, `stretches` and `metres`: what the web app and the
+/// ski fixtures get (`stretch_at` goes to the web as its own array).
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Descents {
     pub stretches: Vec<DescentStretch>,
@@ -232,4 +261,24 @@ pub struct Descents {
     /// The stretch each sample is in, -1 off any descent (on a lift, a gap).
     #[serde(skip)]
     pub stretch_at: Vec<i32>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_kinds_and_colours_as_serde_does() {
+        for kind in LiftKind::ALL {
+            assert_eq!(serde_json::to_value(kind).unwrap(), kind.as_str());
+        }
+        for colour in PisteColour::ALL {
+            assert_eq!(serde_json::to_value(colour).unwrap(), colour.as_str());
+        }
+    }
+
+    #[test]
+    fn numbers_lift_kinds_as_the_web_does() {
+        assert_eq!(LiftKind::ALL.map(|k| k as u8), [0, 1, 2]);
+    }
 }

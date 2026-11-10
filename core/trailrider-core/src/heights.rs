@@ -3,7 +3,7 @@
 //! decodes the tiles a HeightGridBuilder asks for, hands it their pixels, and builds the grid once
 //! it wants no more.
 
-use crate::plan::DayPlan;
+use crate::earth::{mercator_lat, mercator_lon};
 use std::collections::HashMap;
 use std::f64::consts::PI;
 
@@ -34,15 +34,11 @@ pub struct TerrainSize {
     pub half: f64,
 }
 
-/// The land for a day: a long ride covers far more ground than a ski day, so coarser tiles, or thousands of them.
-pub fn terrain_size(plan: &DayPlan) -> TerrainSize {
-    size_for(plan.half_m, plan.ground_scale)
-}
-
-/// The land for half-width `half_m` in ground metres, `ground_scale` ground metres a sample unit.
+/// The land for half-width `half_m` in ground metres, `ground_scale` ground metres a sample unit: a
+/// long ride covers far more ground than a ski day, so coarser tiles, or thousands of them.
 pub fn size_for(half_m: f64, ground_scale: f64) -> TerrainSize {
     let n = ((2.0 * half_m / GRID_M).ceil() as usize + 1).clamp(MIN_GRID_N, MAX_GRID_N);
-    let zoom = crate::plan::js_round(14.0 - (2.0 * half_m / RIDE_DETAIL_M).max(1.0).log2()).clamp(9.0, 14.0) as u32;
+    let zoom = crate::math::js_round(14.0 - (2.0 * half_m / RIDE_DETAIL_M).max(1.0).log2()).clamp(9.0, 14.0) as u32;
     TerrainSize { n, zoom, half: half_m / ground_scale }
 }
 
@@ -176,8 +172,7 @@ impl HeightGridBuilder {
         // trenches, 60 m deep along 20°E. Pixels on a whole degree are bridged from the good ones beside them.
         let world_px = scale * TILE_SIZE as f64;
         let degrees_between = |from: f64, to: f64| (from.floor() as i64..=to.ceil() as i64).map(|d| d as f64).collect::<Vec<_>>();
-        let lng_of = |mx: f64| mx * 360.0 - 180.0;
-        let lat_of = |my: f64| (PI * (1.0 - 2.0 * my)).sinh().atan() * 180.0 / PI;
+        let (lng_of, lat_of) = (mercator_lon, mercator_lat);
         let seam_columns: Vec<f64> = degrees_between(lng_of(mx0), lng_of(mx1)).iter().map(|lng| (lng + 180.0) / 360.0 * world_px).collect();
         let seam_rows: Vec<f64> = degrees_between(lat_of(my1), lat_of(my0))
             .iter()
@@ -186,45 +181,7 @@ impl HeightGridBuilder {
                 (0.5 - ((1.0 + s) / (1.0 - s)).ln() / (4.0 * PI)) * world_px
             })
             .collect();
-        let seam_near = |v: i64, seams: &[f64]| seams.iter().copied().find(|seam| (v as f64 - seam).abs() <= SEAM_REACH_PX);
-
-        // Height at a global pixel of the tile mosaic (clamped to the tiles we have).
-        let raw_pixel = |gx: i64, gy: i64| {
-            let gx = gx.clamp(tx0 * TILE_SIZE, (tx1 + 1) * TILE_SIZE - 1);
-            let gy = gy.clamp(ty0 * TILE_SIZE, (ty1 + 1) * TILE_SIZE - 1);
-            let tile = &tiles[&(gx.div_euclid(TILE_SIZE), gy.div_euclid(TILE_SIZE))];
-            let o = ((gy.rem_euclid(TILE_SIZE) * TILE_SIZE + gx.rem_euclid(TILE_SIZE)) * 4) as usize;
-            f64::from(tile[o]) * 256.0 + f64::from(tile[o + 1]) + f64::from(tile[o + 2]) / 256.0 - 32768.0
-        };
-        // The elevation data has odd pixels kilometres deep (one at -5330 m on Kasprowy Wierch), doubled
-        // into little blocks where a tile was filled from a coarser one: a pixel far below the pixels two
-        // away on all four sides takes their middle height instead.
-        let sound = |gx: i64, gy: i64| {
-            let h = raw_pixel(gx, gy);
-            let mut around = [raw_pixel(gx - 2, gy), raw_pixel(gx + 2, gy), raw_pixel(gx, gy - 2), raw_pixel(gx, gy + 2)];
-            around.sort_by(f64::total_cmp);
-            if h < around[0] - SPIKE_M { (around[1] + around[2]) / 2.0 } else { h }
-        };
-        /// Height at a global pixel, with seams bridged.
-        fn pixel(gx: i64, gy: i64, seams: &Seams, sound: &dyn Fn(i64, i64) -> f64) -> f64 {
-            if let Some(column) = (seams.near)(gx, &seams.columns) {
-                let (a, b) = ((column - SEAM_REACH_PX - 1.0).floor() as i64, (column + SEAM_REACH_PX + 1.0).ceil() as i64);
-                let (pa, pb) = (pixel(a, gy, seams, sound), pixel(b, gy, seams, sound));
-                return pa + (pb - pa) * (gx - a) as f64 / (b - a) as f64;
-            }
-            if let Some(row) = (seams.near)(gy, &seams.rows) {
-                let (a, b) = ((row - SEAM_REACH_PX - 1.0).floor() as i64, (row + SEAM_REACH_PX + 1.0).ceil() as i64);
-                let (pa, pb) = (pixel(gx, a, seams, sound), pixel(gx, b, seams, sound));
-                return pa + (pb - pa) * (gy - a) as f64 / (b - a) as f64;
-            }
-            sound(gx, gy)
-        }
-        struct Seams<'a> {
-            columns: Vec<f64>,
-            rows: Vec<f64>,
-            near: &'a dyn Fn(i64, &[f64]) -> Option<f64>,
-        }
-        let seams = Seams { columns: seam_columns, rows: seam_rows, near: &seam_near };
+        let mosaic = Mosaic { tiles, tx: self.tx, ty: self.ty, seam_columns, seam_rows };
 
         // Bilinear between pixels: nearest-pixel sampling makes flat terraces that show as stripes.
         let mut heights = vec![0f32; n * n];
@@ -236,13 +193,68 @@ impl HeightGridBuilder {
                 let (x, y) = (fx.floor(), fy.floor());
                 let (tx, ty) = (fx - x, fy - y);
                 let (x, y) = (x as i64, y as i64);
-                let p = |gx: i64, gy: i64| pixel(gx, gy, &seams, &sound);
+                let p = |gx: i64, gy: i64| mosaic.pixel(gx, gy);
                 heights[row * n + col] = ((p(x, y) * (1.0 - tx) + p(x + 1, y) * tx) * (1.0 - ty)
                     + (p(x, y + 1) * (1.0 - tx) + p(x + 1, y + 1) * tx) * ty) as f32;
             }
         }
         HeightGrid { n, heights, x0: cx - half, y0: cy - half, step }
     }
+}
+
+/// The tiles' pixels as one picture, `tx` and `ty` the first and last tiles across and down, and the
+/// whole degrees' seams through it (global pixels across, and down).
+struct Mosaic {
+    tiles: HashMap<(i64, i64), Vec<u8>>,
+    tx: [i64; 2],
+    ty: [i64; 2],
+    seam_columns: Vec<f64>,
+    seam_rows: Vec<f64>,
+}
+
+impl Mosaic {
+    /// Height at a global pixel of the tile mosaic (clamped to the tiles we have).
+    fn raw_pixel(&self, gx: i64, gy: i64) -> f64 {
+        let ([tx0, tx1], [ty0, ty1]) = (self.tx, self.ty);
+        let gx = gx.clamp(tx0 * TILE_SIZE, (tx1 + 1) * TILE_SIZE - 1);
+        let gy = gy.clamp(ty0 * TILE_SIZE, (ty1 + 1) * TILE_SIZE - 1);
+        let tile = &self.tiles[&(gx.div_euclid(TILE_SIZE), gy.div_euclid(TILE_SIZE))];
+        let o = ((gy.rem_euclid(TILE_SIZE) * TILE_SIZE + gx.rem_euclid(TILE_SIZE)) * 4) as usize;
+        f64::from(tile[o]) * 256.0 + f64::from(tile[o + 1]) + f64::from(tile[o + 2]) / 256.0 - 32768.0
+    }
+
+    /// The elevation data has odd pixels kilometres deep (one at -5330 m on Kasprowy Wierch), doubled
+    /// into little blocks where a tile was filled from a coarser one: a pixel far below the pixels two
+    /// away on all four sides takes their middle height instead.
+    fn sound(&self, gx: i64, gy: i64) -> f64 {
+        let h = self.raw_pixel(gx, gy);
+        let mut around = [self.raw_pixel(gx - 2, gy), self.raw_pixel(gx + 2, gy), self.raw_pixel(gx, gy - 2), self.raw_pixel(gx, gy + 2)];
+        around.sort_by(f64::total_cmp);
+        if h < around[0] - SPIKE_M { (around[1] + around[2]) / 2.0 } else { h }
+    }
+
+    /// Height at a global pixel, with seams bridged.
+    fn pixel(&self, gx: i64, gy: i64) -> f64 {
+        if let Some(column) = seam_near(gx, &self.seam_columns) {
+            return across_seam(column, gx, |x| self.pixel(x, gy));
+        }
+        if let Some(row) = seam_near(gy, &self.seam_rows) {
+            return across_seam(row, gy, |y| self.pixel(gx, y));
+        }
+        self.sound(gx, gy)
+    }
+}
+
+/// The seam `v` (a global pixel column or row) is near, if any.
+fn seam_near(v: i64, seams: &[f64]) -> Option<f64> {
+    seams.iter().copied().find(|seam| (v as f64 - seam).abs() <= SEAM_REACH_PX)
+}
+
+/// The height at `v`, near `seam`, bridged between the good pixels either side of it (`height` along the same line).
+fn across_seam(seam: f64, v: i64, height: impl Fn(i64) -> f64) -> f64 {
+    let (a, b) = ((seam - SEAM_REACH_PX - 1.0).floor() as i64, (seam + SEAM_REACH_PX + 1.0).ceil() as i64);
+    let (pa, pb) = (height(a), height(b));
+    pa + (pb - pa) * (v - a) as f64 / (b - a) as f64
 }
 
 /// Flat land gets taller hills, from the lowest ground up so water stays where it is, up to `most`

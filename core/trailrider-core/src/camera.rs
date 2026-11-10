@@ -3,8 +3,9 @@
 //! own turn and zoom (the orbit) come on top (web/src/animation/camera.ts). The engine turns the view
 //! into its matrices.
 
-use crate::lifts::Vec3;
+use crate::math::{Vec3, shortest_turn};
 use crate::motion::ShotAt;
+use crate::motion::{SHOT_CLOSE_S, SHOT_OPEN_S};
 use std::f64::consts::PI;
 
 /// The wide view's pitch, ~31 degrees: steep enough to see the runs, low enough to feel the slopes.
@@ -17,8 +18,6 @@ const MARGIN_PX: f64 = 16.0; // ...that far in from each edge
 const FOLLOW_SETTLE_S: f64 = 0.15; // real seconds for the camera to catch up with you
 const FOLLOW_TURN_S: f64 = 0.6; // ...and to swing round behind you
 const SHOT_SETTLE_S: f64 = 0.8; // gliding into the shot when you switch to it
-const SHOT_OPEN_S: f64 = 2.5; // zooming in from the whole mountain
-const SHOT_CLOSE_S: f64 = 3.0; // ...and back out to the finished day
 
 /// The vertical field of view.
 pub const FOVY: f64 = PI / 4.0;
@@ -32,8 +31,20 @@ pub struct View {
     pub pitch: f64,
 }
 
-fn shortest_turn(from: f64, to: f64) -> f64 {
-    (to - from).sin().atan2((to - from).cos())
+/// Floats a view packs into.
+pub const VIEW_FLOATS: usize = 6;
+
+impl View {
+    /// As the web and the camera fixtures have it: `target x, y, z, distance, yaw, pitch`.
+    pub fn packed(&self) -> [f64; VIEW_FLOATS] {
+        let [x, y, z] = self.target;
+        [x, y, z, self.distance, self.yaw, self.pitch]
+    }
+
+    /// Back from `packed`'s floats (the first VIEW_FLOATS of them).
+    pub fn from_packed(v: &[f64]) -> View {
+        View { target: [v[0], v[1], v[2]], distance: v[3], yaw: v[4], pitch: v[5] }
+    }
 }
 
 fn smooth(x: f64) -> f64 {
@@ -116,7 +127,7 @@ impl Rig {
         let catch_up = 1.0 - (-dt / FOLLOW_SETTLE_S).exp();
         let swing_round = 1.0 - (-dt / FOLLOW_TURN_S).exp();
         let target = [0, 1, 2].map(|i| target[i] + (at[i] - target[i]) * catch_up);
-        let yaw = yaw + (behind - yaw).sin().atan2((behind - yaw).cos()) * swing_round;
+        let yaw = yaw + shortest_turn(yaw, behind) * swing_round;
         self.followed = Some((target, yaw));
         View { target, distance: cam.distance, yaw: yaw + cam.yaw, pitch: cam.pitch }
     }

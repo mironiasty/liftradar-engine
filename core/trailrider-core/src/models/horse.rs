@@ -7,9 +7,10 @@
 //!   HORSE: a bay horse, for the road cyclist.
 //!   PONY: a sturdier dun pony, shorter in the leg, for the mountain biker.
 
-use super::parts::{FANTASY, FOREARM, Head, SHIN, THIGH, TORSO, UPPER_ARM, head, hips, limb, torso};
-use super::rig::{Figure, FigurePose, M4, Rig, SIDES, about, aim, apply, joint, mul, pitch_by, roll_by, shift, write};
-use super::shapes::{Color, Part, V3, add, build_parts, times};
+use super::parts::{FANTASY, FOREARM, Head, SHIN, SHOULDER, THIGH, TORSO, UPPER_ARM, limb, trunk};
+use super::rig::{Figure, FigurePose, M4, Rig, SIDES, about, aim, aim_limb, apply, joint, mul, pitch_by, roll_by, shift, swing_leg, write};
+use super::shapes::{Color, Part, add, build_parts, times};
+use crate::math::Vec3;
 use std::f64::consts::PI;
 
 const LEAN: f64 = 0.5; // radians per unit of lean, as the cyclists
@@ -47,13 +48,14 @@ pub const PONY: Kind = Kind { coat: "pony", leg: 5.2, girth: 4.6, length: 17.0 }
 
 /// Where things are on a horse of a kind.
 struct Body {
+    girth: f64,
     barrel_y: f64,
     back: f64,
     hip_z: f64,
     shoulder_z: f64,
     leg_x: f64,
     saddle_top: f64,
-    neck_at: V3,
+    neck_at: Vec3,
 }
 
 impl Body {
@@ -61,6 +63,7 @@ impl Body {
         let back = 2.0 * leg + girth + 0.6; // the top of the barrel
         let barrel_y = back - girth; // its middle
         Body {
+            girth,
             barrel_y,
             back,
             hip_z: -length / 2.0 + 2.6, // where the legs meet it
@@ -71,13 +74,13 @@ impl Body {
         }
     }
     // The stirrups hang on either side, the reins come back to the rider's hands from the bit.
-    fn stirrup(&self, girth: f64, s: f64) -> V3 {
-        [s * (girth + 0.9), self.barrel_y - girth * 0.45, 1.2]
+    fn stirrup(&self, s: f64) -> Vec3 {
+        [s * (self.girth + 0.9), self.barrel_y - self.girth * 0.45, 1.2]
     }
-    fn hand_at(&self, s: f64) -> V3 {
+    fn hand_at(&self, s: f64) -> Vec3 {
         [s * 1.4, self.saddle_top + 2.6, 5.8]
     }
-    fn bit_at(&self, s: f64) -> V3 {
+    fn bit_at(&self, s: f64) -> Vec3 {
         [s * 1.1, self.neck_at[1] + 2.4, self.neck_at[2] + 8.0]
     }
 }
@@ -102,7 +105,7 @@ pub fn rider(kind: Kind) -> Figure {
             s.bx([-girth * 0.75, b.back - 0.4, -3.4], [girth * 0.75, b.saddle_top, 3.0], c.boot, 0.6);
             s.bx([-1.6, b.saddle_top - 0.2, -3.6], [1.6, b.saddle_top + 1.1, -2.2], c.boot, 0.4); // the cantle
             for side in [-1.0, 1.0] {
-                let stirrup = b.stirrup(girth, side);
+                let stirrup = b.stirrup(side);
                 s.rod_n([side * girth * 0.85, b.back - 0.6, 0.6], add(stirrup, [0.0, 0.8, 0.0]), 0.22, "mane", 0.22, 4);
                 s.bx(add(stirrup, [-0.9, -0.3, -1.0]), add(stirrup, [0.9, 0.5, 1.0]), c.boot, 0.2);
                 s.rod_n(b.bit_at(side), b.hand_at(side), 0.2, "saddle", 0.2, 4);
@@ -145,9 +148,7 @@ pub fn rider(kind: Kind) -> Figure {
             s.ball([0.0, FOREARM, 0.0], 1.05, c.glove);
         }));
     }
-    parts.push(Part::new(TORSO_B, |s| hips(s, c.leg)));
-    parts.push(Part::tinted(TORSO_B, torso));
-    parts.push(Part::new(HEAD_B, |s| head(s, Head::Hood)));
+    parts.extend(trunk(TORSO_B, HEAD_B, c.leg, Head::Hood));
     Figure::new(build_parts(&parts), BONES, Rig::Rider(kind), HEAD_B)
 }
 
@@ -163,16 +164,14 @@ pub fn pose(kind: &Kind, &FigurePose { crouch: speed, lean, slope, phase, .. }: 
         let p = phase + diagonal;
         let swing = stride * p.sin();
         let fold = (if front { 1.0 } else { -0.7 }) * (0.15 + (0.8 + 0.4 * speed) * p.cos().max(0.0));
-        let top: V3 = [s * b.leg_x, b.barrel_y - girth * 0.35, if front { b.shoulder_z } else { b.hip_z }];
-        let knee = add(top, times([0.0, -swing.cos(), swing.sin()], leg));
-        let hoof = add(knee, times([0.0, -(swing - fold).cos(), (swing - fold).sin()], leg));
+        let top: Vec3 = [s * b.leg_x, b.barrel_y - girth * 0.35, if front { b.shoulder_z } else { b.hip_z }];
+        let (knee, hoof) = swing_leg(top, swing, fold, leg, leg);
         (top, knee, hoof)
     });
     let lowest = legs.iter().map(|l| l.2[1]).fold(f64::INFINITY, f64::min);
-    let lift: V3 = [0.0, 0.3 - lowest, 0.0];
+    let lift: Vec3 = [0.0, 0.3 - lowest, 0.0];
     for (i, (top, knee, hoof)) in legs.into_iter().enumerate() {
-        bones[UPPER + i] = aim(add(top, lift), add(knee, lift), [0.0, 0.0, 1.0]);
-        bones[LOWER + i] = aim(add(knee, lift), add(hoof, lift), [0.0, 0.0, 1.0]);
+        aim_limb(&mut bones, UPPER + i, LOWER + i, [top, knee, hoof].map(|p| add(p, lift)), [0.0, 0.0, 1.0]);
     }
     bones[BODY] = shift(lift);
     bones[NECK] = mul(&shift(add(b.neck_at, lift)), &pitch_by(0.05 * (2.0 * phase).sin()));
@@ -182,11 +181,10 @@ pub fn pose(kind: &Kind, &FigurePose { crouch: speed, lean, slope, phase, .. }: 
     // The rider sits the trot, feet in the stirrups, hands on the reins, leaning on at speed.
     let hip = add([0.0, b.saddle_top + 1.1, -0.8], lift);
     for (k, s) in SIDES.into_iter().enumerate() {
-        let ankle = add(add(b.stirrup(girth, s), [0.0, 1.2, -0.4]), lift);
+        let ankle = add(add(b.stirrup(s), [0.0, 1.2, -0.4]), lift);
         let hip_side = add(hip, [s * 1.8, 0.0, 0.0]);
         let knee = joint(hip_side, ankle, THIGH, SHIN, [s * 1.2, 0.0, 1.0]);
-        bones[THIGH_B + k] = aim(hip_side, knee, [0.0, 0.0, 1.0]);
-        bones[SHIN_B + k] = aim(knee, ankle, [0.0, 0.0, 1.0]);
+        aim_limb(&mut bones, THIGH_B + k, SHIN_B + k, [hip_side, knee, ankle], [0.0, 0.0, 1.0]);
     }
     let bend = 0.15 + 0.25 * speed;
     let neck = add(hip, times([0.0, bend.cos(), bend.sin()], TORSO));
@@ -194,11 +192,10 @@ pub fn pose(kind: &Kind, &FigurePose { crouch: speed, lean, slope, phase, .. }: 
     bones[TORSO_B] = torso_m;
     bones[HEAD_B] = aim(neck, add(neck, [0.0, 1.0, 0.1]), [0.0, 0.0, 1.0]);
     for (k, s) in SIDES.into_iter().enumerate() {
-        let shoulder = apply(&torso_m, [s * 2.7, 5.0, 0.0]);
+        let shoulder = apply(&torso_m, [s * SHOULDER[0], SHOULDER[1], SHOULDER[2]]);
         let hand = add(b.hand_at(s), lift);
         let elbow = joint(shoulder, hand, UPPER_ARM, FOREARM, [s, -0.5, -0.5]);
-        bones[UPPER_ARM_B + k] = aim(shoulder, elbow, [0.0, 0.0, 1.0]);
-        bones[FOREARM_B + k] = aim(elbow, hand, [0.0, 0.0, 1.0]);
+        aim_limb(&mut bones, UPPER_ARM_B + k, FOREARM_B + k, [shoulder, elbow, hand], [0.0, 0.0, 1.0]);
     }
     // Horse and rider tip together: onto the slope, then into the turn.
     write(&bones, &mul(&roll_by(lean * LEAN), &about([0.0, 0.0, 0.0], &pitch_by(-slope))), out);

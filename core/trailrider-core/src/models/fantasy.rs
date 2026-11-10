@@ -6,14 +6,17 @@
 //! slopes. Ported from the engine's fantasyModel.ts.
 
 use super::lift::{
-    CABIN, Cabin, SEAT_Y, SINK, Seat, TBAR_EMPTY, TBAR_RIDDEN, TBAR_STRETCH_BELOW, TBarColors, build_ridden, draw_deck, draw_t_bar,
+    CABIN, Cabin, SEAT_Y, Seat, TBAR_EMPTY, TBAR_RIDDEN, TBAR_STRETCH_BELOW, TBarColors, build_ridden, cable_gap, cable_height, draw_deck,
+    draw_t_bar,
 };
 use super::parts::FANTASY;
-use super::shapes::{Color, Mesh, Shapes, V3, build, build_with};
+use super::scenery::SINK;
+use super::shapes::{Color, Mesh, Shapes, build, build_with};
 use crate::look::look;
+use crate::math::Vec3;
 use std::f64::consts::PI;
 
-const AS_DRAWN: V3 = [0.0, 0.0, 0.0];
+const AS_DRAWN: Vec3 = [0.0, 0.0, 0.0];
 
 /// A roof of two slabs from eaves at `eave_y`, `half_depth` out from the middle, up to a ridge along x.
 fn slab_roof(s: Shapes, half_width: f64, half_depth: f64, eave_y: f64, ridge_y: f64, color: Color, thick: f64) {
@@ -97,7 +100,7 @@ pub fn watchtower() -> Mesh {
         // Cross braces on each side, in two storeys.
         for (k, [x, z]) in legs.into_iter().enumerate() {
             let [x2, z2] = legs[(k + 1) % 4];
-            let at = |lx: f64, lz: f64, y: f64| -> V3 {
+            let at = |lx: f64, lz: f64, y: f64| -> Vec3 {
                 let r = foot + ((top - foot) * (y + SINK)) / (deck + SINK);
                 [lx * r, y, lz * r]
             };
@@ -178,7 +181,7 @@ pub fn windmill() -> Mesh {
 }
 
 /// Where the sails' hub sits on the windmill's tower, which faces +z.
-pub const WINDMILL_HUB: V3 = [0.0, 17.0, 6.4];
+pub const WINDMILL_HUB: Vec3 = [0.0, 17.0, 6.4];
 
 /// The windmill's four sails round their hub at the origin, facing +x and turning about it, so an
 /// instance's pitch turns them. Placed on a windmill, an instance is turned a quarter less than it.
@@ -230,7 +233,7 @@ pub fn oak() -> Mesh {
         s.rod_n([0.0, -SINK, 0.0], [0.0, 6.0, 0.0], 1.5, "timber", 1.0, 8);
         s.pipe(&[[0.0, 5.0, 0.0], [2.8, 8.0, 0.6], [4.4, 9.4, 1.0]], 0.6, "timber");
         s.pipe(&[[0.0, 5.4, 0.0], [-2.6, 8.4, -0.8], [-4.0, 9.6, -1.2]], 0.6, "timber");
-        let clumps: [(V3, f64, Color); 6] = [
+        let clumps: [(Vec3, f64, Color); 6] = [
             ([0.0, 11.0, 0.0], 5.0, "leaf"),
             ([4.0, 9.6, 1.2], 3.6, "leafDark"),
             ([-4.0, 10.0, -1.0], 3.8, "leafDark"),
@@ -312,13 +315,6 @@ pub fn standing_stones() -> Mesh {
  * it (below), and terminals with a wooden bullwheel under a thatched roof. Everything that holds a
  * wheel up stands behind it, out of the way of the carriers swinging round.
  */
-
-fn cable_height() -> f64 {
-    look().lift3d.cable_height
-}
-fn cable_gap() -> f64 {
-    look().lift3d.cable_gap
-}
 
 /// A wooden bullwheel at z, at rope height: a rim on spokes round an iron-banded hub.
 fn wooden_wheel(s: Shapes, z: f64) {
@@ -412,7 +408,7 @@ pub fn rope_station() -> Mesh {
         slab_roof(s.turned(0.0, [0.0, 0.0, (h0 + h1) / 2.0], 0.0), 9.2, (h1 - h0) / 2.0 + 1.6, 8.8, 15.6, "thatch", 1.8);
 
         // The treadwheel beside it, that winds the rope: a tall wheel on an axle between two trestles.
-        let wheel_at: V3 = [-14.0, 9.0, -30.0];
+        let wheel_at: Vec3 = [-14.0, 9.0, -30.0];
         let r = 8.0;
         s.lathe(wheel_at, [1.0, 0.0, 0.0], &[[r - 1.2, -1.8], [r, -1.8], [r, 1.8], [r - 1.2, 1.8], [r - 1.2, -1.8]], "timber", 22);
         for k in 0..6 {
@@ -470,7 +466,7 @@ pub fn rope_middle_station() -> Mesh {
 }
 
 /// The rope through the points, round in a closed loop.
-pub fn rope_loop(points: &[V3]) -> Mesh {
+pub fn rope_loop(points: &[Vec3]) -> Mesh {
     super::lift::cable_loop(points, "rope", 0.55)
 }
 

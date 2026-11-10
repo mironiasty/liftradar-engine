@@ -1,16 +1,18 @@
-//! The 3D lift, and solid trees and houses, built from solid shapes. Coordinates are model units:
+//! The 3D lift, built from solid shapes. Coordinates are model units:
 //! one is a pixel of the wide view, like every cartoon size, with x to the model's right, y up, z
 //! forward (the way it travels). Shapes are closed and may overlap. Ported from the engine's liftModel.ts.
 
 use super::parts::{Dress, MODERN, TORSO, head, hips, torso};
-use super::shapes::{Color, Mesh, Shapes, V3, add, build, build_with, times, unit};
+use super::shapes::{Color, Mesh, Shapes, add, build, build_with, times, unit};
 use crate::look::look;
+use crate::math::Vec3;
 use std::f64::consts::PI;
 
-fn cable_height() -> f64 {
+/// How high the cable runs above the ground, and how far each side of the middle.
+pub(super) fn cable_height() -> f64 {
     look().lift3d.cable_height
 }
-fn cable_gap() -> f64 {
+pub(super) fn cable_gap() -> f64 {
     look().lift3d.cable_gap
 }
 
@@ -55,7 +57,7 @@ pub enum Seat {
 /// You, sitting on the right of the seat, drawn with `at(offset)`: shapes moved by `offset` and
 /// brought down to the rider's scale. The body is the skier's (parts.rs), in `dress`. On a chair the
 /// skis are on and the hands on the bar; in a cabin the skis are in the rack and the hands on the knees.
-fn draw_rider<'a>(at: &dyn Fn(V3) -> Shapes<'a>, seat: Seat, c: &Dress) {
+fn draw_rider<'a>(at: &dyn Fn(Vec3) -> Shapes<'a>, seat: Seat, c: &Dress) {
     let x = SEAT_X;
     let hip = SEAT_Y + 1.6;
     let s = at([0.0, 0.0, 0.0]);
@@ -63,7 +65,7 @@ fn draw_rider<'a>(at: &dyn Fn(V3) -> Shapes<'a>, seat: Seat, c: &Dress) {
         let leg = x + side * 1.6;
         s.pipe(&[[leg, hip, -1.4], [leg, hip + 0.2, 3.4], [leg, hip - 6.0, 4.1]], 1.35, c.leg);
         s.bx([leg - 1.3, hip - 8.4, 2.6], [leg + 1.3, hip - 6.2, 6.8], c.boot, 0.9);
-        let shoulder: V3 = [x + side * 2.7, hip + 5.0, -1.6];
+        let shoulder: Vec3 = [x + side * 2.7, hip + 5.0, -1.6];
         if seat == Seat::Chair {
             s.bx([leg - 0.65, hip - 9.0, -4.0], [leg + 0.65, hip - 8.4, 12.0], c.ski, 0.25);
             s.rod_n([leg, hip - 8.7, 12.0], [leg, hip - 7.7, 14.0], 0.55, c.ski, 0.3, 6);
@@ -73,7 +75,7 @@ fn draw_rider<'a>(at: &dyn Fn(V3) -> Shapes<'a>, seat: Seat, c: &Dress) {
             s.ball([arm, hip + 3.3, 4.6], 1.15, c.glove);
         } else {
             // A hand on each knee.
-            let hand: V3 = [x + side * 1.8, hip + 1.7, 2.8];
+            let hand: Vec3 = [x + side * 1.8, hip + 1.7, 2.8];
             s.pipe(&[shoulder, [x + side * 3.4, hip + 2.4, 0.0], hand], 1.0, "torso");
             s.ball(hand, 1.15, c.glove);
         }
@@ -150,7 +152,7 @@ pub fn draw_t_bar(s: Shapes, out: f64, c: &TBarColors) {
 
 /// You, standing on the snow on the right of the T-bar, the bar behind your seat, the inner hand on
 /// the stem and the outer holding both poles off the snow behind. Drawn like the sitting rider.
-fn draw_standing_rider<'a>(at: &dyn Fn(V3) -> Shapes<'a>, c: &Dress) {
+fn draw_standing_rider<'a>(at: &dyn Fn(Vec3) -> Shapes<'a>, c: &Dress) {
     let x = TBAR_X;
     let g = -cable_height();
     let z = 3.0;
@@ -167,10 +169,10 @@ fn draw_standing_rider<'a>(at: &dyn Fn(V3) -> Shapes<'a>, c: &Dress) {
     torso(at([x, hip, z]));
     head(at([x, hip + TORSO, z]), c.helmet());
     // Where the stem is (x 0, TBAR.z) before the rider is brought down to scale about [x, g, 0].
-    let on_stem: V3 = [x - x / rider_scale(), hip + 3.5, TBAR.z / rider_scale()];
+    let on_stem: Vec3 = [x - x / rider_scale(), hip + 3.5, TBAR.z / rider_scale()];
     s.pipe(&[[x - 2.7, hip + 5.0, z], [x - 3.6, hip + 2.8, z - 1.4], on_stem], 1.0, "torso");
     s.ball(on_stem, 1.15, c.glove);
-    let hand: V3 = [x + 3.8, hip - 0.8, z + 1.4];
+    let hand: Vec3 = [x + 3.8, hip - 0.8, z + 1.4];
     s.pipe(&[[x + 2.7, hip + 5.0, z], [x + 3.7, hip + 1.8, z - 0.2], hand], 1.0, "torso");
     s.ball(hand, 1.15, c.glove);
     let back = unit([0.15, -0.6, -0.78]);
@@ -189,8 +191,8 @@ pub fn build_ridden(draw_carrier: impl FnOnce(Shapes), seat: Seat, dress: &Dress
     build_with(stretch_below, 1.0, |s| {
         draw_carrier(s);
         // The rider is drawn at chair scale, and brought down to the size of the skier on the slope.
-        let pivot: V3 = if seat == Seat::Standing { [TBAR_X, -cable_height(), 0.0] } else { [SEAT_X, SEAT_Y, -1.5] };
-        let at = |offset: V3| s.scaled(offset, pivot, rider_scale());
+        let pivot: Vec3 = if seat == Seat::Standing { [TBAR_X, -cable_height(), 0.0] } else { [SEAT_X, SEAT_Y, -1.5] };
+        let at = |offset: Vec3| s.scaled(offset, pivot, rider_scale());
         if seat == Seat::Standing { draw_standing_rider(&at, dress) } else { draw_rider(&at, seat, dress) }
     })
 }
@@ -384,6 +386,15 @@ fn draw_bullwheel(s: Shapes, z: f64) {
     s.lathe([0.0, y - 1.8, z], [0.0, 1.0, 0.0], &[[0.0, 0.0], [2.2, 0.0], [2.2, 1.2], [1.3, 2.0], [1.3, 5.0], [0.0, 5.0]], "steel", 14);
 }
 
+/// A station's hood over its wheels from z0 to z1, `half` out to each side, snow on the ridge.
+fn draw_hood(s: Shapes, half: f64, z0: f64, z1: f64) {
+    let y = cable_height();
+    s.bx([-half + 0.6, y + 2.4, z0 + 0.6], [half - 0.6, y + 3.8, z1 - 0.6], "wall", 0.6);
+    s.bx([-half, y + 3.2, z0], [half, y + 6.0, z1], "roof", 1.2);
+    s.prism(&[[-half, y + 5.8], [half, y + 5.8], [0.0, y + 9.6]], z0, z1, "roof");
+    s.prism(&[[-3.4, y + 8.2], [3.4, y + 8.2], [0.0, y + 10.0]], z0 - 0.2, z1 + 0.2, "snow");
+}
+
 /// A terminal standing on the ground at the origin, with the cables leaving along +z from the
 /// bullwheel, whose axle is at the origin too. Chairs swing round under the hood, so everything
 /// that holds the wheel up stands behind it, out of their way: a column, and the operator's hut.
@@ -401,10 +412,7 @@ pub fn station() -> Mesh {
         // The hood over it, on a column: a red roof, so it stands out from the snow, with snow on the ridge.
         s.lathe([0.0, -1.0, column], [0.0, 1.0, 0.0], &[[0.0, 0.0], [5.0, 0.0], [5.0, 2.2], [3.6, 3.2], [0.0, 3.2]], "concrete", 16);
         s.rod_n([0.0, 0.0, column], [0.0, y + 4.0, column], 3.0, "tower", 2.6, 16);
-        s.bx([-hood_half + 0.6, y + 2.4, hood_back + 0.6], [hood_half - 0.6, y + 3.8, hood_front - 0.6], "wall", 0.6);
-        s.bx([-hood_half, y + 3.2, hood_back], [hood_half, y + 6.0, hood_front], "roof", 1.2);
-        s.prism(&[[-hood_half, y + 5.8], [hood_half, y + 5.8], [0.0, y + 9.6]], hood_back, hood_front, "roof");
-        s.prism(&[[-3.4, y + 8.2], [3.4, y + 8.2], [0.0, y + 10.0]], hood_back - 0.2, hood_front + 0.2, "snow");
+        draw_hood(s, hood_half, hood_back, hood_front);
 
         // The hut behind it, under a big snow-capped roof.
         let (hut_back, hut_front) = (-33.0, -20.0);
@@ -444,10 +452,7 @@ pub fn middle_station() -> Mesh {
             );
             s.rod_n([side * hood_half, 0.0, 0.0], [side * hood_half, y + 4.0, 0.0], 2.4, "tower", 2.0, 14);
         }
-        s.bx([-hood_half + 0.6, y + 2.4, -hood_end + 0.6], [hood_half - 0.6, y + 3.8, hood_end - 0.6], "wall", 0.6);
-        s.bx([-hood_half, y + 3.2, -hood_end], [hood_half, y + 6.0, hood_end], "roof", 1.2);
-        s.prism(&[[-hood_half, y + 5.8], [hood_half, y + 5.8], [0.0, y + 9.6]], -hood_end, hood_end, "roof");
-        s.prism(&[[-3.4, y + 8.2], [3.4, y + 8.2], [0.0, y + 10.0]], -hood_end - 0.2, hood_end + 0.2, "snow");
+        draw_hood(s, hood_half, -hood_end, hood_end);
 
         // The operator's hut, beside the deck.
         s.bx([15.5, -3.0, -7.5], [29.0, 0.2, 7.5], "concrete", 1.0);
@@ -461,65 +466,10 @@ pub fn middle_station() -> Mesh {
 }
 
 /// A cable of radius `r` in `color` through the points, which go round in a closed loop. It has no outline.
-pub fn cable_loop(points: &[V3], color: Color, r: f64) -> Mesh {
+pub fn cable_loop(points: &[Vec3], color: Color, r: f64) -> Mesh {
     build_with(f64::NEG_INFINITY, 0.0, |s| {
         for (i, &p) in points.iter().enumerate() {
             s.rod_n(p, points[(i + 1) % points.len()], r, color, r, 6);
         }
     })
-}
-
-/// Trees and houses, solid, in place of the flat ones: the same shapes, so the two can be compared.
-/// Each is PROP_SIZE units tall with its foot at the origin; an instance's size scales it. The foot
-/// goes a little into the ground, so a prop on a slope doesn't float on its low side.
-pub const PROP_SIZE: f64 = 12.0;
-pub(crate) const SINK: f64 = 2.5;
-
-/// A pine, as the flat one is drawn: a trunk under three tiers, snow on the top two if `snowy`.
-fn draw_pine(s: Shapes, snowy: bool) {
-    let size = PROP_SIZE;
-    let w = size * 0.34;
-    let sides = 8;
-    s.rod_n([0.0, -SINK, 0.0], [0.0, size * 0.24, 0.0], size * 0.05, "trunk", size * 0.05, 6);
-    // Each tier's top and height, as parts of the size, and half its width.
-    let tiers: [(f64, f64, f64, Color); 3] = [(0.66, 0.52, w, "pineShade"), (0.84, 0.42, w * 0.78, "pine"), (1.0, 0.34, w * 0.56, "pine")];
-    for (top, height, half, color) in tiers {
-        let (bottom, peak) = ((top - height) * size, top * size);
-        s.lathe([0.0, bottom, 0.0], [0.0, 1.0, 0.0], &[[0.0, 0.0], [half, 0.0], [0.0, peak - bottom]], color, sides);
-    }
-    if !snowy {
-        return;
-    }
-    // A cap on each of the top two tiers, a little wider than the tier where it sits.
-    for ((top, height, half, _), from) in [(tiers[2], 0.84), (tiers[1], 0.56)] {
-        let (peak, bottom) = (top * size, (top - height) * size);
-        let y = from * size;
-        let r = ((half * (peak - y)) / (peak - bottom)) * 1.06;
-        s.lathe([0.0, y, 0.0], [0.0, 1.0, 0.0], &[[0.0, 0.0], [r, 0.0], [0.0, peak - y + 0.25]], "snow", sides);
-    }
-}
-
-/// A house, as the flat one is drawn: white walls, a window and a door at the front, a pitched roof.
-fn draw_house(s: Shapes, roof: Color) {
-    let size = PROP_SIZE;
-    let w = size * 0.36;
-    let depth = size * 0.3;
-    let wall = size * 0.48;
-    s.bx([-w, -SINK, -depth], [w, wall, depth], "wall", size * 0.03);
-    s.bx([-w * 0.35 - size * 0.08, size * 0.17, depth - 0.3], [-w * 0.35 + size * 0.08, size * 0.35, depth + 0.3], "window", 0.2);
-    s.bx([w * 0.42 - size * 0.08, 0.0, depth - 0.3], [w * 0.42 + size * 0.08, size * 0.3, depth + 0.3], "deck", 0.2);
-    // The roof: its ridge runs front to back, so the front shows the gable, as the flat house does.
-    s.prism(&[[-w * 1.4, wall - 0.4], [w * 1.4, wall - 0.4], [0.0, size * 0.92]], -depth - 0.8, depth + 0.8, roof);
-}
-
-pub fn pine() -> Mesh {
-    build(|s| draw_pine(s, false))
-}
-pub fn snowy_pine() -> Mesh {
-    build(|s| draw_pine(s, true))
-}
-/// The house with each of the flat houses' three roof colors, by their `shade`: under 0.4, under 0.75, the rest.
-pub const HOUSE_ROOFS: [Color; 3] = ["roof", "roofOrange", "roofBrown"];
-pub fn house(roof: Color) -> Mesh {
-    build(|s| draw_house(s, roof))
 }

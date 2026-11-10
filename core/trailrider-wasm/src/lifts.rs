@@ -1,0 +1,94 @@
+//! The day's lifts (core/trailrider-core/src/lift_scene.rs): web/src/animation/lifts.ts.
+
+use crate::boundary::{day_of, from_json, grid_of, place_out, to_json};
+use serde::{Deserialize, Serialize};
+use trailrider_core::lift_scene::{Pylon, Station};
+use wasm_bindgen::prelude::*;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LiftSettings {
+    centre: [f64; 2],
+    ground_scale: f64,
+    day_start: f64,
+    people: usize,
+    /// A cartoon size unit, in metres (cartoonUnit): the lifts are look.json's.
+    px_m: f64,
+    /// The land's n, x0, y0, step.
+    grid: [f64; 4],
+}
+
+/// The day's lifts, and their cables as they run. Free it when the scene goes.
+#[wasm_bindgen]
+pub struct Lifts {
+    pub(crate) lifts: trailrider_core::lift_scene::Lifts,
+}
+
+/// What `json` writes: each kind with its chair count as `[name, chairs]`.
+#[derive(Serialize)]
+struct LiftsOut<'a> {
+    stations: &'a [Station],
+    pylons: &'a [Pylon],
+    kinds: Vec<(&'static str, usize)>,
+}
+
+/// The lifts of a day: its meta, its plan's samples, its heights, the land's heights (row by row),
+/// and `settings` as JSON (LiftSettings).
+#[wasm_bindgen(js_name = buildLifts)]
+pub fn build_lifts(meta: &str, samples: &[f32], altitude: &[f32], land: Vec<f32>, settings: &str) -> Result<Lifts, JsError> {
+    let day = day_of(meta, samples, altitude)?;
+    let s: LiftSettings = from_json("lift settings", settings)?;
+    let lifts = trailrider_core::lift_scene::Lifts::build(
+        &day.meta,
+        &day.samples,
+        &day.altitude,
+        s.centre,
+        s.ground_scale,
+        grid_of(land, s.grid),
+        s.day_start,
+        s.px_m,
+        s.people,
+    );
+    Ok(Lifts { lifts })
+}
+
+#[wasm_bindgen]
+impl Lifts {
+    /// The stations and pylons, with their kinds, and each kind's chair count, in the order the kinds first come, as JSON.
+    pub fn json(&self) -> String {
+        to_json(&LiftsOut {
+            stations: &self.lifts.stations,
+            pylons: &self.lifts.pylons,
+            kinds: self.lifts.kinds().into_iter().map(|k| (k.kind.as_str(), k.chairs)).collect(),
+        })
+    }
+
+    /// The cables: two points a piece, `x, y, z, 0` each.
+    pub fn cables(&self) -> Vec<f32> {
+        self.lifts.cable_segments.clone()
+    }
+
+    /// Every lift's line, sampled, `x, y, z` each.
+    pub fn paths(&self) -> Vec<f64> {
+        self.lifts.paths().into_iter().flatten().collect()
+    }
+
+    /// The chairs at replay time t: `x, y, z, yaw, pitch, occupied, kind (0 chair, 1 gondola, 2 T-bar), stretch (NaN for none)` each.
+    #[wasm_bindgen(js_name = placeChairs)]
+    pub fn place_chairs(&mut self, t: f64, watched: usize, sway_time: f64, skied: bool, dt: f64) -> Vec<f64> {
+        self.lifts.place_chairs(t, watched, sway_time, skied, dt).iter().flat_map(|c| c.packed()).collect()
+    }
+
+    /// The lift `person` rides at replay time t (-1 for none), and how far up it.
+    #[wasm_bindgen(js_name = riderAt)]
+    pub fn rider_at(&self, t: f64, person: usize) -> Vec<f64> {
+        let at = self.lifts.rider_at(t, person);
+        vec![at.lift.map_or(-1.0, |l| l as f64), at.f]
+    }
+
+    /// Where `person` is on a lift at replay time t, `x, y, z`, and which way it goes; undefined off them.
+    #[wasm_bindgen(js_name = riderPlace)]
+    pub fn rider_place(&self, t: f64, person: usize) -> Option<Vec<f64>> {
+        self.lifts.rider_place(t, person).map(|(at, heading)| place_out(at, heading))
+    }
+}

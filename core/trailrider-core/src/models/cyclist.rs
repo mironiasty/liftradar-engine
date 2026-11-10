@@ -6,18 +6,19 @@
 //!   MOUNTAIN: an orange mountain bike with fat tyres and a wide flat bar, sitting more upright,
 //!   in a full-face helmet with goggles.
 
-use super::parts::{FOREARM, Head, SHIN, THIGH, TORSO, UPPER_ARM, head, hips, limb, torso};
-use super::rig::{Figure, FigurePose, IDENTITY, M4, Rig, SIDES, about, aim, apply, joint, mul, pitch_by, roll_by, write};
-use super::shapes::{Color, Part, Shapes, V3, add, build_parts, times};
+use super::parts::{FOREARM, Head, SHIN, SHOULDER, THIGH, TORSO, UPPER_ARM, limb, trunk};
+use super::rig::{Figure, FigurePose, IDENTITY, M4, Rig, SIDES, about, aim, aim_limb, apply, joint, mul, pitch_by, roll_by, shift, write};
+use super::shapes::{Color, Part, Shapes, add, build_parts, times};
+use crate::math::Vec3;
 use std::f64::consts::PI;
 
 const WHEEL: f64 = 5.0; // radius
-const REAR: V3 = [0.0, WHEEL, -8.5]; // hubs
-const FRONT: V3 = [0.0, WHEEL, 9.5];
-const CRANK_AT: V3 = [0.0, WHEEL, 0.0]; // the bottom bracket
-const SEAT_TOP: V3 = [0.0, 12.0, -2.4];
-const HEAD_TOP: V3 = [0.0, 12.2, 7.0];
-const SADDLE: V3 = [0.0, 13.0, -3.2];
+const REAR: Vec3 = [0.0, WHEEL, -8.5]; // hubs
+const FRONT: Vec3 = [0.0, WHEEL, 9.5];
+const CRANK_AT: Vec3 = [0.0, WHEEL, 0.0]; // the bottom bracket
+const SEAT_TOP: Vec3 = [0.0, 12.0, -2.4];
+const HEAD_TOP: Vec3 = [0.0, 12.2, 7.0];
+const SADDLE: Vec3 = [0.0, 13.0, -3.2];
 const CRANK: f64 = 2.2; // crank length
 const PEDAL_OUT: f64 = 1.9; // each pedal from the middle
 const LEAN: f64 = 0.5; // radians per unit of lean
@@ -39,7 +40,7 @@ pub struct Kind {
     /// Half the tyre's thickness.
     tyre: f64,
     /// The middle of the handlebar.
-    bar: V3,
+    bar: Vec3,
     bar_half: f64,
     /// The torso forward of upright, more as they go faster.
     bend: f64,
@@ -50,7 +51,7 @@ pub const ROAD: Kind = Kind { frame: "frame", tyre: 0.8, bar: [0.0, 14.4, 7.2], 
 pub const MOUNTAIN: Kind = Kind { frame: "mtbFrame", tyre: 1.3, bar: [0.0, 15.4, 6.6], bar_half: 3.1, bend: 0.9, helmet: Head::FullFace };
 
 /// A tyre round the x axis through `at`.
-fn tyre(s: Shapes, at: V3, thick: f64) {
+fn tyre(s: Shapes, at: Vec3, thick: f64) {
     const STEPS: usize = 14;
     let ring: Vec<[f64; 2]> = (0..=STEPS)
         .map(|i| {
@@ -68,7 +69,7 @@ pub fn cyclist(kind: Kind) -> Figure {
         Part::new(BIKE, |s| {
             tyre(s, REAR, kind.tyre);
             tyre(s, FRONT, kind.tyre);
-            let tube = |a: V3, b: V3| s.rod(a, b, 0.55, kind.frame);
+            let tube = |a: Vec3, b: Vec3| s.rod(a, b, 0.55, kind.frame);
             tube(REAR, CRANK_AT);
             tube(CRANK_AT, HEAD_TOP);
             tube(CRANK_AT, SEAT_TOP);
@@ -105,27 +106,23 @@ pub fn cyclist(kind: Kind) -> Figure {
             s.ball([0.0, FOREARM, 0.0], 1.05, "gear");
         }));
     }
-    parts.push(Part::new(TORSO_B, |s| hips(s, "leg")));
-    parts.push(Part::tinted(TORSO_B, torso));
-    parts.push(Part::new(HEAD_B, |s| head(s, kind.helmet)));
+    parts.extend(trunk(TORSO_B, HEAD_B, "leg", kind.helmet));
     Figure::new(build_parts(&parts), BONES, Rig::Cyclist(kind), HEAD_B)
 }
 
 pub fn pose(kind: &Kind, &FigurePose { crouch: c, lean, slope, phase, .. }: &FigurePose, out: &mut [f32]) {
     let mut bones: [M4; BONES] = [[0.0; 16]; BONES];
     bones[BIKE] = IDENTITY;
-    bones[CRANK_B] =
-        mul(&[1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, CRANK_AT[0], CRANK_AT[1], CRANK_AT[2], 1.0], &pitch_by(phase));
+    bones[CRANK_B] = mul(&shift(CRANK_AT), &pitch_by(phase));
     let hip = add(SADDLE, [0.0, 1.3, -0.3]);
     for (k, s) in SIDES.into_iter().enumerate() {
         // The left pedal at `phase` (0 at the top, going forward), the right one opposite.
         let a = phase + if s < 0.0 { 0.0 } else { PI };
-        let pedal: V3 = [s * PEDAL_OUT, CRANK_AT[1] + CRANK * a.cos(), CRANK_AT[2] + CRANK * a.sin()];
+        let pedal: Vec3 = [s * PEDAL_OUT, CRANK_AT[1] + CRANK * a.cos(), CRANK_AT[2] + CRANK * a.sin()];
         let ankle = add(pedal, [0.0, 1.0, -0.6]);
         let hip_side = add(hip, [s * 1.5, 0.0, 0.0]);
         let knee = joint(hip_side, ankle, THIGH, SHIN, [s * 0.15, 0.2, 1.0]);
-        bones[THIGH_B + k] = aim(hip_side, knee, [0.0, 0.0, 1.0]);
-        bones[SHIN_B + k] = aim(knee, ankle, [0.0, 0.0, 1.0]);
+        aim_limb(&mut bones, THIGH_B + k, SHIN_B + k, [hip_side, knee, ankle], [0.0, 0.0, 1.0]);
     }
     let bend = kind.bend + 0.15 * c;
     let neck = add(hip, times([0.0, bend.cos(), bend.sin()], TORSO));
@@ -133,11 +130,10 @@ pub fn pose(kind: &Kind, &FigurePose { crouch: c, lean, slope, phase, .. }: &Fig
     bones[TORSO_B] = torso_m;
     bones[HEAD_B] = aim(neck, add(neck, [0.0, 1.0, 0.55]), [0.0, -0.3, 1.0]);
     for (k, s) in SIDES.into_iter().enumerate() {
-        let shoulder = apply(&torso_m, [s * 2.7, 5.0, 0.0]);
-        let hand: V3 = [s * (kind.bar_half - 0.4), kind.bar[1] + 0.6, kind.bar[2]];
+        let shoulder = apply(&torso_m, [s * SHOULDER[0], SHOULDER[1], SHOULDER[2]]);
+        let hand: Vec3 = [s * (kind.bar_half - 0.4), kind.bar[1] + 0.6, kind.bar[2]];
         let elbow = joint(shoulder, hand, UPPER_ARM, FOREARM, [s, -0.4, -0.4]);
-        bones[UPPER_ARM_B + k] = aim(shoulder, elbow, [0.0, 0.0, 1.0]);
-        bones[FOREARM_B + k] = aim(elbow, hand, [0.0, 0.0, 1.0]);
+        aim_limb(&mut bones, UPPER_ARM_B + k, FOREARM_B + k, [shoulder, elbow, hand], [0.0, 0.0, 1.0]);
     }
     // Bike and rider tip together: onto the slope, then into the turn.
     write(&bones, &mul(&roll_by(lean * LEAN), &about([0.0, 0.0, 0.0], &pitch_by(-slope))), out);

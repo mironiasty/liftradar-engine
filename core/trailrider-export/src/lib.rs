@@ -24,13 +24,23 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::f64::consts::TAU;
 use trailrider_core::look::{look, model_palette};
-use trailrider_core::models::{self, FIGURES, Figure, FigurePose, MESH_FLOATS, MESHES, Mesh};
+use trailrider_core::models::{self, FIGURES, Figure, FigurePose, MESH_FLOATS, MESHES, Mesh, slot};
 
 const FLOAT: u32 = 5126;
 const UNSIGNED_SHORT: u32 = 5123;
 const UNSIGNED_INT: u32 = 5125;
 const ARRAY_BUFFER: u32 = 34962;
 const ELEMENT_ARRAY_BUFFER: u32 = 34963;
+const TRIANGLES: u32 = 4;
+
+/// A `.glb` starts "glTF", version 2, then its whole length: 12 bytes.
+const GLB_MAGIC: &[u8; 4] = b"glTF";
+const GLB_VERSION: u32 = 2;
+const GLB_HEADER: usize = 12;
+/// Each chunk starts with its length and its type: 8 bytes.
+const CHUNK_HEADER: usize = 8;
+const JSON_CHUNK: &[u8; 4] = b"JSON";
+const BIN_CHUNK: &[u8; 4] = b"BIN\0";
 
 /// The pose a figure stands in: the one its height is measured at.
 pub const REST: FigurePose = FigurePose { crouch: 0.5, lean: 0.0, turn: 0.0, slope: 0.0, phase: 0.0 };
@@ -69,12 +79,16 @@ pub fn figure_glb(name: &str, figure: &Figure) -> Vec<u8> {
     let mut gltf = Gltf::default();
     let mut parts: Vec<Vec<&[f32; MESH_FLOATS]>> = vec![Vec::new(); figure.bones];
     for vertex in figure.mesh.data.as_chunks::<MESH_FLOATS>().0.iter() {
-        parts[vertex[7] as usize].push(vertex);
+        parts[vertex[slot::BONE] as usize].push(vertex);
     }
     let rest = figure.posed(&REST);
-    let bones: Vec<usize> = (0..figure.bones)
-        .map(|bone| {
-            let (t, r, s) = decompose(&rest[bone * 16..bone * 16 + 16]);
+    let bones: Vec<usize> = rest
+        .as_chunks::<16>()
+        .0
+        .iter()
+        .enumerate()
+        .map(|(bone, matrix)| {
+            let (t, r, s) = decompose(matrix);
             let mut node = json!({ "name": format!("bone {bone}"), "translation": t, "rotation": r, "scale": s });
             if !parts[bone].is_empty() {
                 node["mesh"] = json!(gltf.mesh(&format!("{name} bone {bone}"), parts[bone].iter().copied()));
@@ -157,7 +171,8 @@ impl Gltf {
         let kind = match width {
             1 => "SCALAR",
             3 => "VEC3",
-            _ => "VEC4",
+            4 => "VEC4",
+            _ => unreachable!("no accessor is {width} floats wide"),
         };
         let mut accessor = json!({ "bufferView": view, "componentType": FLOAT, "count": values.len() / width, "type": kind });
         if bounds {
@@ -198,15 +213,15 @@ impl Gltf {
         }
         let palette: Vec<[f32; 3]> = model_palette().iter().map(|(_, hex)| linear(hex)).collect();
         let pick = |range: std::ops::Range<usize>| -> Vec<f32> { unique.iter().flat_map(|v| v[range.clone()].to_vec()).collect() };
-        let colors: Vec<f32> = unique.iter().flat_map(|v| palette[v[8] as usize]).collect();
+        let colors: Vec<f32> = unique.iter().flat_map(|v| palette[v[slot::PALETTE] as usize]).collect();
         let mut attributes = json!({
-            "POSITION": self.floats(&pick(0..3), 3, Some(ARRAY_BUFFER), true),
-            "NORMAL": self.floats(&pick(4..7), 3, Some(ARRAY_BUFFER), false),
+            "POSITION": self.floats(&pick(slot::POSITION), 3, Some(ARRAY_BUFFER), true),
+            "NORMAL": self.floats(&pick(slot::NORMAL), 3, Some(ARRAY_BUFFER), false),
             "COLOR_0": self.floats(&colors, 3, Some(ARRAY_BUFFER), false),
-            "_PALETTE": self.floats(&pick(8..9), 1, Some(ARRAY_BUFFER), false),
-            "_OUTLINE": self.floats(&pick(12..15), 3, Some(ARRAY_BUFFER), false),
+            "_PALETTE": self.floats(&pick(slot::PALETTE..slot::PALETTE + 1), 1, Some(ARRAY_BUFFER), false),
+            "_OUTLINE": self.floats(&pick(slot::OUTLINE), 3, Some(ARRAY_BUFFER), false),
         });
-        for (attribute, at) in [("_STRETCH", 3), ("_TINT", 11)] {
+        for (attribute, at) in [("_STRETCH", slot::STRETCH), ("_TINT", slot::TINT)] {
             let values = pick(at..at + 1);
             if values.iter().any(|&v| v != 0.0) {
                 attributes[attribute] = json!(self.floats(&values, 1, Some(ARRAY_BUFFER), false));
@@ -215,7 +230,7 @@ impl Gltf {
         let indices = self.indices(&indices, unique.len());
         self.meshes.push(json!({
             "name": name,
-            "primitives": [{ "attributes": attributes, "indices": indices, "material": 0, "mode": 4 }],
+            "primitives": [{ "attributes": attributes, "indices": indices, "material": 0, "mode": TRIANGLES }],
         }));
         self.meshes.len() - 1
     }
@@ -231,8 +246,8 @@ impl Gltf {
         let mut keys = vec![(Vec::new(), Vec::new(), Vec::new()); bones.len()];
         for k in 0..=KEYS {
             let posed = figure.posed(&pose(k as f64 / KEYS as f64));
-            for (bone, (ts, rs, ss)) in keys.iter_mut().enumerate() {
-                let (t, mut r, s) = decompose(&posed[bone * 16..bone * 16 + 16]);
+            for ((ts, rs, ss), matrix) in keys.iter_mut().zip(posed.as_chunks::<16>().0) {
+                let (t, mut r, s) = decompose(matrix);
                 // The shorter way round from the last key, so the turn between keys is the small one.
                 if let Some(last) = rs.len().checked_sub(4).map(|at| &rs[at..])
                     && r.iter().zip(last).map(|(a, &b)| a * f64::from(b)).sum::<f64>() < 0.0
@@ -280,19 +295,23 @@ impl Gltf {
         }
         let mut text = serde_json::to_vec(&doc).expect("plain data");
         text.resize(text.len().next_multiple_of(4), b' ');
-        let total = 12 + 8 + text.len() + 8 + self.bin.len();
-        let mut glb = Vec::with_capacity(total);
-        glb.extend_from_slice(b"glTF");
-        glb.extend_from_slice(&2u32.to_le_bytes());
-        glb.extend_from_slice(&(total as u32).to_le_bytes());
-        glb.extend_from_slice(&(text.len() as u32).to_le_bytes());
-        glb.extend_from_slice(b"JSON");
-        glb.extend_from_slice(&text);
-        glb.extend_from_slice(&(self.bin.len() as u32).to_le_bytes());
-        glb.extend_from_slice(b"BIN\0");
-        glb.extend_from_slice(&self.bin);
-        glb
+        glb(&text, &self.bin)
     }
+}
+
+/// The `.glb` container round a glTF's JSON and its binary buffer, both already padded to four bytes.
+fn glb(json: &[u8], bin: &[u8]) -> Vec<u8> {
+    let total = GLB_HEADER + CHUNK_HEADER + json.len() + CHUNK_HEADER + bin.len();
+    let mut glb = Vec::with_capacity(total);
+    glb.extend_from_slice(GLB_MAGIC);
+    glb.extend_from_slice(&GLB_VERSION.to_le_bytes());
+    glb.extend_from_slice(&(total as u32).to_le_bytes());
+    for (chunk, kind) in [(json, JSON_CHUNK), (bin, BIN_CHUNK)] {
+        glb.extend_from_slice(&(chunk.len() as u32).to_le_bytes());
+        glb.extend_from_slice(kind);
+        glb.extend_from_slice(chunk);
+    }
+    glb
 }
 
 #[cfg(test)]
@@ -371,7 +390,7 @@ mod tests {
             .iter()
             .map(|v| {
                 let mut v = *v;
-                v[7] = 0.0;
+                v[slot::BONE] = 0.0;
                 v
             })
             .collect()
@@ -412,8 +431,16 @@ mod tests {
             let (doc, bin) = read(&figure_glb(name, &figure));
             let mut back = Vec::new();
             for bone in 0..figure.bones {
-                let expected: Vec<f32> =
-                    figure.mesh.data.as_chunks::<MESH_FLOATS>().0.iter().filter(|v| v[7] as usize == bone).flatten().copied().collect();
+                let expected: Vec<f32> = figure
+                    .mesh
+                    .data
+                    .as_chunks::<MESH_FLOATS>()
+                    .0
+                    .iter()
+                    .filter(|v| v[slot::BONE] as usize == bone)
+                    .flatten()
+                    .copied()
+                    .collect();
                 match doc["nodes"][bone].get("mesh") {
                     Some(mesh) => back.extend(triangles(&doc, &bin, mesh.as_u64().unwrap() as usize)),
                     None => assert!(expected.is_empty(), "{name} bone {bone}"),

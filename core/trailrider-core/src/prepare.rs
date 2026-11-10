@@ -1,10 +1,11 @@
 //! Turns a GPX track into what the animation plays: samples every SAMPLE_S seconds, each marked as
 //! moving, on a lift, or a recording gap (web/src/core/prepare.ts).
 
-use crate::gpx::{TrackPoint, haversine_deg};
-use crate::model::Activity;
+use crate::earth::{EARTH_CIRCUMFERENCE_M, haversine_deg, to_mercator};
+use crate::gpx::TrackPoint;
+use crate::samples::State;
+use crate::{Activity, Day, DayActivity, DayKind, DayMeta};
 use jiff::{Timestamp, tz::TimeZone};
-use serde::{Deserialize, Serialize};
 use std::f64::consts::PI;
 use std::fmt;
 
@@ -20,7 +21,6 @@ const SPEED_WINDOW: usize = 3; // samples each side used for speed
 const CLIMB_NOISE_M: f64 = 3.0; // elevation wobble smaller than this doesn't count as climbing
 const MOUNTAIN_M_PER_KM: f64 = 20.0; // a ride climbing this much is mountain biking...
 const MOUNTAIN_MIN_KM: f64 = 5.0; // ...over at least this far
-const EARTH_CIRCUMFERENCE_M: f64 = 40_075_016.686;
 
 /// For a file without timestamps: a steady speed per sport, in m/s.
 fn assumed_mps(activity: Activity) -> f64 {
@@ -31,10 +31,6 @@ fn assumed_mps(activity: Activity) -> f64 {
         Activity::Run => 2.8,
     }
 }
-
-pub const RUN: f32 = 0.0;
-pub const LIFT: f32 = 1.0;
-pub const HIDDEN: f32 = -1.0;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PrepareError(pub &'static str);
@@ -47,59 +43,14 @@ impl fmt::Display for PrepareError {
 
 impl std::error::Error for PrepareError {}
 
-/// A bike ride or a run: one long run on the street map, with no lifts.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum DayKind {
-    Road,
-    Mountain,
-    Run,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct DayActivity {
-    pub offset: usize,
-    pub count: usize,
-    /// Local time of day of its start, in seconds.
-    pub start_tod: f64,
-}
-
-/// What the animation needs to know of a day, besides its samples (DayMeta in animation-api.d.ts).
-/// Read back from the web app's DayMeta too, which may carry more (the lifts and pistes) than this.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct DayMeta {
-    /// Local date of the start, YYYY-MM-DD.
-    pub date: String,
-    /// The local clock's offset from UTC, in seconds.
-    pub utc_offset_s: i32,
-    /// Mercator 0..1 of local (0, 0).
-    pub origin: [f64; 2],
-    /// Local units per mercator unit.
-    pub unit_m: f64,
-    pub sample_s: u32,
-    pub samples: usize,
-    pub activities: Vec<DayActivity>,
-    // Last, as the TypeScript added them, so the JSON reads the same.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub kind: Option<DayKind>,
-    /// True when the file has no elevation: a ski route is then one long run.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub one_run: Option<bool>,
-    /// The lifts recognised on the map (ski::recognise), when the day has been through it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub lifts: Option<Vec<crate::ski::RecognisedLift>>,
-    /// The pistes painted on the snow (ski::recognise), when the day has been through it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pistes: Option<Vec<crate::ski::Piste>>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct Day {
-    pub meta: DayMeta,
-    /// x, y, km/h, state per sample.
-    pub samples: Vec<f32>,
-    /// Metres, per sample.
-    pub altitude: Vec<f32>,
+/// A sample while it is worked out, in f64 until it is packed.
+#[derive(Clone, Copy)]
+struct Sample {
+    x: f64,
+    y: f64,
+    kmh: f64,
+    state: State,
+    alt: f64,
 }
 
 #[derive(Clone, Copy)]
@@ -108,12 +59,6 @@ struct Fix {
     lat: f64,
     lon: f64,
     alt: f64,
-}
-
-/// Web mercator, 0 to 1 across, y growing southwards.
-pub fn to_mercator(lon: f64, lat: f64) -> [f64; 2] {
-    let phi = lat * PI / 180.0;
-    [(lon + 180.0) / 360.0, (1.0 - (phi.tan() + 1.0 / phi.cos()).ln() / PI) / 2.0]
 }
 
 /// Times and heights for every point. Without timestamps the route is ridden at a steady speed for
@@ -247,8 +192,8 @@ pub fn prepare(points: &[TrackPoint], activity: Activity, tz: &TimeZone) -> Resu
         })
         .collect();
 
-    // [x, y, km/h, state, altitude] every SAMPLE_S.
-    let mut samples: Vec<[f64; 5]> = Vec::new();
+    // One every SAMPLE_S.
+    let mut samples: Vec<Sample> = Vec::new();
     let first = track[0];
     let end = track[track.len() - 1].t;
     let mut j = 0;
@@ -264,16 +209,22 @@ pub fn prepare(points: &[TrackPoint], activity: Activity, tz: &TimeZone) -> Resu
         let gap = b.t - a.t;
         let climb = b.alt - a.alt;
         let unrecorded_lift = lifts && climb >= GAP_LIFT_CLIMB_M && climb >= GAP_LIFT_RATE * gap;
-        let along = |f: f64, state: f32| [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f, 0.0, state as f64, a.alt + climb * f];
+        let along = |f: f64, state: State| Sample {
+            x: p[0] + (q[0] - p[0]) * f,
+            y: p[1] + (q[1] - p[1]) * f,
+            kmh: 0.0,
+            state,
+            alt: a.alt + climb * f,
+        };
         // Only a recorded time can show a gap: made-up times are evenly paced.
         if timed && gap > MAX_GAP_S && !unrecorded_lift {
-            samples.push([p[0], p[1], 0.0, HIDDEN as f64, a.alt]);
+            samples.push(Sample { x: p[0], y: p[1], kmh: 0.0, state: State::Hidden, alt: a.alt });
         } else if unrecorded_lift {
             let ride_s = gap.min((q[0] - p[0]).hypot(q[1] - p[1]) * (a.lat * PI / 180.0).cos() / GAP_LIFT_MPS);
             let queueing = t - a.t < gap - ride_s;
-            samples.push(if queueing { along(0.0, RUN) } else { along(1.0 - (b.t - t) / ride_s.max(1.0), LIFT) });
+            samples.push(if queueing { along(0.0, State::Run) } else { along(1.0 - (b.t - t) / ride_s.max(1.0), State::Lift) });
         } else {
-            samples.push(along(if gap == 0.0 { 0.0 } else { (t - a.t) / gap }, if states[j] { LIFT } else { RUN }));
+            samples.push(along(if gap == 0.0 { 0.0 } else { (t - a.t) / gap }, if states[j] { State::Lift } else { State::Run }));
         }
         t += SAMPLE_S;
     }
@@ -284,14 +235,15 @@ pub fn prepare(points: &[TrackPoint], activity: Activity, tz: &TimeZone) -> Resu
     for i in 0..n {
         let (lo, hi) = (i.saturating_sub(SPEED_WINDOW), (i + SPEED_WINDOW).min(n - 1));
         let (a, b) = (samples[lo], samples[hi]);
-        if samples[i][3] == HIDDEN as f64 || hi == lo || a[3] == HIDDEN as f64 || b[3] == HIDDEN as f64 {
+        let hidden = |s: Sample| s.state == State::Hidden;
+        if hidden(samples[i]) || hi == lo || hidden(a) || hidden(b) {
             continue;
         }
-        samples[i][2] = (b[0] - a[0]).hypot(b[1] - a[1]) * ground_scale / ((hi - lo) as f64 * SAMPLE_S) * 3.6;
+        samples[i].kmh = (b.x - a.x).hypot(b.y - a.y) * ground_scale / ((hi - lo) as f64 * SAMPLE_S) * 3.6;
     }
 
-    let packed: Vec<f32> = samples.iter().flat_map(|s| [s[0] as f32, s[1] as f32, s[2] as f32, s[3] as f32]).collect();
-    let altitude: Vec<f32> = samples.iter().map(|s| s[4] as f32).collect();
+    let packed: Vec<f32> = samples.iter().flat_map(|s| [s.x as f32, s.y as f32, s.kmh as f32, s.state.code()]).collect();
+    let altitude: Vec<f32> = samples.iter().map(|s| s.alt as f32).collect();
 
     let km = track.windows(2).map(|w| haversine_deg(w[0].lat, w[0].lon, w[1].lat, w[1].lon)).sum::<f64>() / 1000.0;
     let mountain = has_elevation && km >= MOUNTAIN_MIN_KM && climbed(&track) / km >= MOUNTAIN_M_PER_KM;
@@ -305,7 +257,7 @@ pub fn prepare(points: &[TrackPoint], activity: Activity, tz: &TimeZone) -> Resu
     let meta = DayMeta {
         date,
         kind,
-        one_run: (snow && !has_elevation).then_some(true),
+        one_run: snow && !has_elevation,
         utc_offset_s: offset,
         origin,
         unit_m: EARTH_CIRCUMFERENCE_M,

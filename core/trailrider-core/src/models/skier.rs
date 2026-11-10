@@ -2,16 +2,16 @@
 //! own direction and the slope. Dressed for the fantasy world (parts.rs) it is the same skier, part
 //! for part: a hood, wooden skis and staffs, leather and wool. Ported from the engine's skierMesh.ts.
 
-use super::parts::{Dress, FOREARM, SHIN, THIGH, TORSO, UPPER_ARM, head, hips, torso};
+use super::parts::{Dress, FOREARM, SHIN, SHOULDER, THIGH, TORSO, UPPER_ARM, limb, trunk};
 use super::rig::{Figure, FigurePose, M4, Rig, SIDES, about, along, clamp, mul, pitch_by, roll_by, shift, write, yaw_by};
-use super::shapes::{Part, V3, build_parts};
+use super::shapes::{Part, build_parts};
 use crate::look::look;
+use crate::math::Vec3;
 
 const FEET_APART: f64 = 1.7; // each leg from the middle
 const ANKLE: f64 = 1.6; // above the snow
-const SHOULDER: V3 = [2.7, 5.0, 0.0]; // on the torso, from the hip
-const ELBOW: V3 = [0.9, -UPPER_ARM, 0.0]; // from the shoulder, so the hands stand out to the sides
-const HAND: V3 = [0.9, -FOREARM, 0.0]; // from the elbow
+const ELBOW: Vec3 = [0.9, -UPPER_ARM, 0.0]; // from the shoulder, so the hands stand out to the sides
+const HAND: Vec3 = [0.9, -FOREARM, 0.0]; // from the elbow
 const POLE_SPLAY: f64 = 0.15; // the poles lean out, so seen from the front they are not stilts
 const MAX_TURN: f64 = 1.0; // the upper body turns at most this far from the skis
 const LEAN: f64 = 0.4; // radians per unit of lean: the whole skier...
@@ -42,14 +42,8 @@ pub fn skier(c: &Dress) -> Figure {
             sh.rod_n([0.0, 0.3, 9.4], [0.0, 1.7, 11.2], 0.55, c.ski, 0.3, 6);
             sh.bx([-1.3, 0.6, -2.0], [1.3, 3.0, 2.3], c.boot, 0.9);
         }));
-        parts.push(Part::new(SHIN_B + k, move |sh| {
-            sh.rod_to([0.0, 0.0, 0.0], [0.0, SHIN, 0.0], 1.3, c.leg, 1.4);
-            sh.ball([0.0, SHIN, 0.0], 1.4, c.leg);
-        }));
-        parts.push(Part::new(THIGH_B + k, move |sh| {
-            sh.rod_to([0.0, 0.0, 0.0], [0.0, THIGH, 0.0], 1.4, c.leg, 1.6);
-            sh.ball([0.0, THIGH, 0.0], 1.6, c.leg);
-        }));
+        parts.push(Part::new(SHIN_B + k, move |sh| limb(sh, SHIN, 1.3, 1.4, c.leg)));
+        parts.push(Part::new(THIGH_B + k, move |sh| limb(sh, THIGH, 1.4, 1.6, c.leg)));
         parts.push(Part::tinted(UPPER_ARM_B + k, move |sh| {
             sh.ball([0.0, 0.0, 0.0], 1.15, "torso");
             sh.rod_to([0.0, 0.0, 0.0], [s * ELBOW[0], ELBOW[1], 0.0], 1.05, "torso", 1.0);
@@ -63,9 +57,7 @@ pub fn skier(c: &Dress) -> Figure {
             sh.rod_n([0.0, -pole + 1.3, 0.0], [0.0, -pole + 1.6, 0.0], 1.0, c.basket, 1.0, 8);
         }));
     }
-    parts.push(Part::new(TORSO_B, |sh| hips(sh, c.leg)));
-    parts.push(Part::tinted(TORSO_B, torso));
-    parts.push(Part::new(HEAD_B, |sh| head(sh, c.helmet())));
+    parts.extend(trunk(TORSO_B, HEAD_B, c.leg, c.helmet()));
     Figure::new(build_parts(&parts), BONES, Rig::Skier, HEAD_B)
 }
 
@@ -83,7 +75,7 @@ pub fn pose(&FigurePose { crouch: c, lean, turn, slope, .. }: &FigurePose, out: 
     let forearm_a = torso_a - 1.6 - 0.1 * c;
 
     let mut bones: [M4; BONES] = [[0.0; 16]; BONES];
-    let mut hip: V3 = [0.0; 3];
+    let mut hip: Vec3 = [0.0; 3];
     for (k, s) in SIDES.into_iter().enumerate() {
         let ankle = along([s * FEET_APART, 0.0, 0.0], ski, [0.0, ANKLE, 0.0]);
         let knee = along(ankle, shin_a, [0.0, SHIN, 0.0]);
