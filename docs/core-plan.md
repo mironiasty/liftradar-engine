@@ -36,6 +36,30 @@ W silniku (`web/src/animation`) zostało rysowanie:
   (`terrain.ts`: `loadMapImage`, `paintLand`, `markWater`).
 - **Obsługa:** gesty orbity i macierze GPU (`orbit.ts`), odtwarzacz i nagrywanie MP4 (`player.ts`).
 
+## Próba na telefonach (10 listopada 2026)
+
+Zanim powstały kroki 3 i 4 w całości, zrobiona jest próba w pionie na obu telefonach. Powstał crate
+`core/trailrider-ffi` (UniFFI), który składa scenę w Ruście, tak jak `player.ts` w webie. Telefon tylko
+pobiera kafle, które wskaże rdzeń, dekoduje PNG i rysuje. Android rysuje w OpenGL ES 3.0
+(`android/.../engine/`), iOS w Metalu (`ios/TrailRider/Engine/`). Shadery to przepisany WGSL z webu.
+Generuj naprawdę wczytuje dzień, a Gotowe pokazuje go na żywo: teren z cieniami, trasy, wyciągi z
+krzesełkami, figurę, kamerę z rdzenia, przewijanie i pauzę, w obu światach. Test
+`trailrider-ffi/tests/scene.rs` przepuszcza `hintertux.gpx` przez cały przebieg bez sieci.
+
+Decyzje, które ta próba podjęła:
+
+- **Bufory z rdzenia, nie glTF.** Siatki idą z rdzenia w czasie działania (bajty f32), a kolor palety
+  jest już zamieniony na RGB. glTF z kroku 2c zostaje narzędziem do podglądu.
+- **Scena w rdzeniu.** API telefonów jest wyższego poziomu niż `trailrider-wasm`: `DayLoader` i
+  `Scene::frame`. Logika klatki (tempo, kamera, krzesełka, pozy, słońce) jest w Ruście raz dla obu
+  platform.
+- **OpenGL ES 3.0 zamiast Filamentu.** Toon-shading wymaga własnych shaderów, a Filament potrzebowałby
+  do nich kompilatora materiałów (`matc`). GLSL to prawie 1:1 z WGSL.
+
+Czego jeszcze nie ma: mapy ulic pod rowerem i biegiem (klasyfikacja kolorów OSM, krok 3.2, a do tego
+polityka kafli OSM), gestów orbity, zapisu MP4, złotych klatek i budowy w CI. Na emulatorze Pixela
+klatka trwa około 21 ms (mediana).
+
 ## Krok 1: wygląd jako dane (`shared/look.json`)
 
 Dziś liczby wyglądu siedzą w `look.ts` (około 100 kolorów, rozmiary, liczba sosen, granica

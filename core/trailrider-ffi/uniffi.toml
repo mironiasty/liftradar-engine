@@ -1,0 +1,6 @@
+[bindings.kotlin]
+package_name = "asia.miron.trailrider.core"
+
+[bindings.swift]
+module_name = "TrailRiderCore"
+ffi_module_name = "TrailRiderCoreFFI"

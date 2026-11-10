@@ -1,0 +1,14 @@
+[package]
+name = "uniffi-bindgen"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Writes the phones' bindings from the built trailrider-ffi library:
+#   cargo run -p uniffi-bindgen -- generate --library <lib> --language kotlin --out-dir <dir>
+[dependencies]
+uniffi = { version = "=0.32.2", features = ["cli"] }
+
+[lints]
+workspace = true

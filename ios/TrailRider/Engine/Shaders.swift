@@ -1,0 +1,492 @@
+import SwiftUI
+
+// The engine's shaders in Metal Shading Language: the web engine's WGSL (web/src/animation/
+// terrainLayer.ts, meshes.ts, rig.ts, scene.ts) written again for Metal, with the same bands,
+// outlines and colors as Android's GLSL (android/.../engine/Shaders.kt). Built when the scene
+// first draws, with the look's numbers written in, as the web's are.
+//
+// Metal's clip space and pictures are the web's: depth 0 to 1, a texture's first row at the top.
+
+enum Shaders {
+    private static func v(_ c: Color) -> String {
+        let (r, g, b) = c.components
+        return "float3(\(r), \(g), \(b))"
+    }
+
+    static var source: String {
+        let f = Look.FantasyMap.self
+        return """
+        #include <metal_stdlib>
+        using namespace metal;
+
+        // ---------- What the passes are given ----------
+
+        struct Land {
+          float4x4 viewProj;
+          float4 eye;
+          float4 sunDir;
+          float4 sunColor;
+          float4 fog;   // near, far, time, trackStep
+          float4 grid;  // n, spacing, lightSize
+        };
+        struct Grooves {
+          float4 a;     // time, sampleS, halfSize, halfM
+          int4 b;       // maxCount
+        };
+        struct Lines {
+          float4x4 viewProj;
+          float4 viewPx;  // w, h
+          float4 trail;   // time, sampleS, fadePower, minAlpha
+          float4 width;   // trail width px
+          int4 counts;    // trailCount, runCount
+          float4 ramp[6]; // r, g, b, km/h
+          float4 outline;
+          float4 color;   // the cables'
+        };
+        struct Model {
+          float4x4 viewProj;
+          float4 sunDir;
+          float4 sunColor;
+          float4 flatColor;
+          float4 p;   // unit, grow, flat (1: outline or halo), 0
+          float4 fig; // viewPx.y, height, ink, inkPx
+        };
+
+        // ---------- Shared ----------
+
+        float2 corner(uint v) {
+          return float2((v == 1 || v == 4 || v == 5) ? 1.0 : -1.0, (v == 2 || v == 3 || v == 5) ? 1.0 : -1.0);
+        }
+
+        float4 sampleAt(device const float4 *points, device const float4 *runs, int run, float f) {
+          float4 r = runs[run];
+          int i = int(floor(f));
+          int count = int(r.y);
+          float4 s0 = points[int(r.x) + i];
+          float4 s1 = points[int(r.x) + min(i + 1, count - 1)];
+          return mix(s0, s1, f - floor(f));
+        }
+
+        struct Heights {
+          device const float *h;
+          int n;
+          float spacing;
+          float cell(int c, int r) const { return h[clamp(r, 0, n - 1) * n + clamp(c, 0, n - 1)]; }
+          float halfSize() const { return float(n - 1) * spacing * 0.5; }
+          float at(float x, float z) const {
+            float fx = (x + halfSize()) / spacing;
+            float fz = (z + halfSize()) / spacing;
+            int c = int(floor(fx));
+            int r = int(floor(fz));
+            float tx = fx - floor(fx);
+            float tz = fz - floor(fz);
+            return mix(mix(cell(c, r), cell(c + 1, r), tx), mix(cell(c, r + 1), cell(c + 1, r + 1), tx), tz);
+          }
+        };
+
+        struct Plain { float4 pos [[position]]; };
+
+        vertex Plain fullScreen(uint v [[vertex_id]]) {
+          float2 p = v == 1 ? float2(3.0, -1.0) : v == 2 ? float2(-1.0, 3.0) : float2(-1.0, -1.0);
+          return { float4(p, 0.0, 1.0) };
+        }
+
+        // ---------- The light map: each texel marches toward the sun over the heights ----------
+
+        fragment float4 shadowFragment(Plain in [[stage_in]], constant Land &u [[buffer(0)]], device const float *heights [[buffer(1)]]) {
+          Heights hs = { heights, int(u.grid.x), u.grid.y };
+          float2 uv = in.pos.xy / u.grid.z;
+          float hsz = hs.halfSize();
+          float x = uv.x * 2.0 * hsz - hsz;
+          float z = uv.y * 2.0 * hsz - hsz;
+          float3 sun = u.sunDir.xyz;
+          float3 start = float3(x, hs.at(x, z) + hs.spacing * 0.5, z);
+          float light = 1.0;
+          float t = hs.spacing;
+          for (int i = 0; i < 48; i++) {
+            float3 p = start + sun * t;
+            if (abs(p.x) > hsz || abs(p.z) > hsz) break;
+            light = min(light, (10.0 * (p.y - hs.at(p.x, p.z))) / t);
+            t = t * 1.1 + hs.spacing * 0.5;
+          }
+          return float4(float3(smoothstep(0.0, 1.0, clamp(light, 0.0, 1.0))), 1.0);
+        }
+
+        // ---------- The land ----------
+
+        struct LandOut { float4 pos [[position]]; float3 normal; float3 world; };
+
+        vertex LandOut terrainVertex(uint v [[vertex_id]], constant Land &u [[buffer(0)]], device const float *heights [[buffer(1)]]) {
+          Heights hs = { heights, int(u.grid.x), u.grid.y };
+          int quad = int(v) / 6;
+          int corner = int(v) % 6;
+          int cells = hs.n - 1;
+          int col = quad % cells;
+          int row = quad / cells;
+          if (corner == 1 || corner == 4 || corner == 5) col += 1;
+          if (corner == 2 || corner == 3 || corner == 5) row += 1;
+          float3 world = float3(float(col) * hs.spacing - hs.halfSize(), hs.cell(col, row), float(row) * hs.spacing - hs.halfSize());
+          float dx = hs.cell(col + 1, row) - hs.cell(col - 1, row);
+          float dz = hs.cell(col, row + 1) - hs.cell(col, row - 1);
+          LandOut out;
+          out.normal = normalize(float3(-dx, 2.0 * hs.spacing, -dz));
+          out.world = world;
+          out.pos = u.viewProj * float4(world, 1.0);
+          return out;
+        }
+
+        constant bool SNOW [[function_constant(0)]];
+        constant bool FANTASY [[function_constant(1)]];
+
+        constant float3 CARTOON_SKY = float3(0.84, 0.88, 0.93);
+        constant float3 FANTASY_SKY = \(v(f.sky));
+        constant float3 PAPER = \(v(f.paper));
+        constant float3 STAIN = \(v(f.paperStain));
+        constant float3 LOWLAND = \(v(f.lowland));
+        constant float3 ROCK = \(v(f.rock));
+        constant float3 INK = \(v(f.ink));
+        constant float3 FOREST = \(v(f.forest));
+        constant float3 OLD_WATER = \(v(f.water));
+        constant float3 OLD_DEEP = \(v(f.waterDeep));
+        constant float3 TRACK_INK = \(v(f.trail[2]));
+        constant float3 PAPER_SHADE = \(v(f.shade)) / \(v(f.paper));
+        constant float CONTOUR_M = \(f.contourM);
+        constant float TREELINE_M = \(Look.Pines.treelineM);
+        constant float3 SHALLOWS = float3(0.56, 0.86, 0.87);
+        constant float3 WATER = float3(0.32, 0.72, 0.86);
+        constant float3 DEEP = float3(0.27, 0.64, 0.83);
+        constant float SHALLOWS_PX = 9.0;
+        constant float DEEP_PX = 30.0;
+        constant float EDGE_HAZE = 0.09;
+        constant float GROOVE_STEEP = 2.0;
+
+        float hash2(float2 p) { return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
+        float valueNoise(float2 p) {
+          float2 i = floor(p);
+          float2 f = fract(p);
+          float2 u = f * f * (3.0 - 2.0 * f);
+          return mix(mix(hash2(i), hash2(i + float2(1.0, 0.0)), u.x), mix(hash2(i + float2(0.0, 1.0)), hash2(i + float2(1.0, 1.0)), u.x), u.y);
+        }
+        float isoLine(float v, float width) {
+          float f = fract(v);
+          float dist = min(f, 1.0 - f);
+          float w = fwidth(v);
+          return (1.0 - smoothstep(w * width * 0.5, w * (width * 0.5 + 1.0), dist)) * (1.0 - smoothstep(0.12, 0.3, w));
+        }
+        float bands(float light) {
+          return 0.34 * smoothstep(0.17, 0.2, light) + 0.33 * smoothstep(0.42, 0.45, light) + 0.33 * smoothstep(0.68, 0.71, light);
+        }
+
+        float3 parchment(float3 w, float spacing) {
+          float2 p = w.xz / (spacing * 9.0);
+          float blot = valueNoise(p) * 0.65 + valueNoise(p * 2.7) * 0.35;
+          return mix(PAPER, STAIN, smoothstep(0.35, 0.9, blot) * 0.55);
+        }
+        float3 inked(float3 rgb, float3 w, float l, float strength, float spacing) {
+          float3 shaded = mix(rgb * PAPER_SHADE, rgb, 0.3 + 0.7 * l);
+          float hatch = isoLine((w.x - w.z) / (spacing * 1.4), 1.1) * (1.0 - smoothstep(0.3, 0.6, l)) * 0.25;
+          float contour = max(isoLine(w.y / CONTOUR_M, 1.0) * 0.3, isoLine(w.y / (CONTOUR_M * 5.0), 1.8) * 0.5);
+          return mix(shaded, INK, max(hatch, contour) * strength);
+        }
+
+        fragment float4 terrainFragment(LandOut in [[stage_in]], constant Land &u [[buffer(0)]],
+            texture2d<float> light [[texture(0)]], texture2d<float> tracks [[texture(1)]], texture2d<float> map [[texture(2)]]) {
+          constexpr sampler linear(filter::linear, address::clamp_to_edge);
+          float3 sky = FANTASY ? FANTASY_SKY : CARTOON_SKY;
+          float spacing = u.grid.y;
+          float3 n = normalize(in.normal);
+          float3 world = in.world;
+          float2 uv = world.xz / ((u.grid.x - 1.0) * spacing) + 0.5;
+          float sunlight = light.sample(linear, uv).x;
+          float3 sunDir = u.sunDir.xyz;
+          float fog = smoothstep(u.fog.x, u.fog.y, length(world - u.eye.xyz));
+          float edge = max(abs(uv.x - 0.5), abs(uv.y - 0.5));
+          float haze = smoothstep(0.5 - EDGE_HAZE, 0.5 - 0.01, edge);
+          float facing = dot(n, normalize(u.eye.xyz - world));
+          float ridge = 1.0 - smoothstep(0.1, 0.17, facing);
+          if (SNOW && !FANTASY) {
+            float step = u.fog.w;
+            float4 track = tracks.sample(linear, uv);
+            float2 across = float2(
+              tracks.sample(linear, uv + float2(step, 0.0)).x - tracks.sample(linear, uv - float2(step, 0.0)).x,
+              tracks.sample(linear, uv + float2(0.0, step)).x - tracks.sample(linear, uv - float2(0.0, step)).x);
+            float3 pressed = normalize(n + float3(across.x, 0.0, across.y) * GROOVE_STEEP);
+            float wall = (dot(pressed, sunDir) - dot(n, sunDir)) * mix(0.4, 1.0, sunlight);
+            float l = bands(max(dot(n, sunDir), 0.0) * sunlight);
+            float3 piste = map.sample(linear, uv).xyz;
+            float3 snow = mix(float3(0.56, 0.68, 0.9), float3(1.0) * u.sunColor.xyz, l) * piste;
+            float3 rock = mix(float3(0.34, 0.33, 0.4), float3(0.62, 0.57, 0.53) * u.sunColor.xyz, l);
+            float bare = smoothstep(0.69, 0.68, n.y);
+            float3 floorColor = mix(snow, snow * mix(float3(0.93, 0.95, 0.99), float3(0.82, 0.85, 0.92), track.w), smoothstep(0.4, 0.7, track.x));
+            float3 shaded = mix(floorColor, floorColor * float3(0.7, 0.76, 0.88), clamp(-wall * 1.6, 0.0, 1.0));
+            float3 rgb = mix(mix(shaded, rock, bare), float3(0.2, 0.27, 0.45), ridge * 0.8);
+            return float4(mix(rgb, sky, fog), 1.0);
+          }
+          if (SNOW) {
+            float4 track = tracks.sample(linear, uv);
+            float l = bands(max(dot(n, sunDir), 0.0) * sunlight);
+            float3 paper = parchment(world, spacing);
+            float below = 1.0 - smoothstep(TREELINE_M - 700.0, TREELINE_M - 100.0, world.y);
+            float3 land = mix(paper, mix(paper, LOWLAND, 0.6), below);
+            float bare = smoothstep(0.69, 0.68, n.y);
+            float3 piste = map.sample(linear, uv).xyz;
+            float3 drawn = inked(mix(land * mix(float3(1.0), piste, 0.6), ROCK, bare * 0.85), world, l, 1.0, spacing);
+            float3 outlined = mix(drawn, INK, smoothstep(0.35, 0.55, track.y) * 0.9);
+            float3 grooved = mix(outlined, mix(drawn, TRACK_INK, mix(0.55, 0.95, track.w)), smoothstep(0.4, 0.6, track.x));
+            return float4(mix(mix(mix(grooved, INK, ridge * 0.85), sky, fog), sky, haze), 1.0);
+          }
+          float4 mapColor = map.sample(linear, uv);
+          float shore = mapColor.w * 255.0;
+          float isLake = smoothstep(0.3, 1.3, shore);
+          if (FANTASY) {
+            float3 street = mapColor.xyz;
+            float l = bands(max(dot(n, sunDir), 0.0) * sunlight);
+            float lum = dot(street, float3(0.3, 0.59, 0.11));
+            float woods = smoothstep(0.02, 0.1, street.y - max(street.x, street.z));
+            float3 paper = parchment(world, spacing);
+            float3 toned = mix(ROCK, paper, smoothstep(0.1, 0.8, lum));
+            float3 land = inked(mix(toned, FOREST * paper, woods * 0.5), world, mix(0.55, 1.0, l), 0.7, spacing);
+            float3 water = mix(OLD_WATER, OLD_DEEP, smoothstep(SHALLOWS_PX, DEEP_PX, shore));
+            float3 lake = mix(water, INK, isoLine(shore / 6.0, 1.0) * 0.35 * (1.0 - smoothstep(18.0, 30.0, shore)));
+            return float4(mix(mix(mix(land, lake, isLake), sky, fog), sky, haze), 1.0);
+          }
+          float l = max(dot(n, sunDir), 0.0) * sunlight;
+          float3 land = mapColor.xyz * mix(0.72, 1.06, bands(l));
+          float3 blue = mix(mix(SHALLOWS, WATER, smoothstep(SHALLOWS_PX - 1.0, SHALLOWS_PX + 1.0, shore)), DEEP,
+            smoothstep(DEEP_PX - 1.0, DEEP_PX + 1.0, shore));
+          float2 ripple = world.xz / (spacing * 4.0);
+          float t = u.fog.z;
+          float glint = sin(ripple.x + t * 0.8 + sin(ripple.y * 0.7) * 2.0) * sin(ripple.y * 1.7 - t * 0.5 + sin(ripple.x * 0.5));
+          float3 lake = mix(blue, float3(0.93, 0.98, 1.0), smoothstep(0.93, 0.98, glint) * 0.4);
+          return float4(mix(mix(mix(land, lake, isLake), sky, fog), sky, haze), 1.0);
+        }
+
+        // ---------- Grooves: every piece of every run skied so far, as a capsule over the land ----------
+
+        struct GrooveOut { float4 pos [[position]]; float2 local; float length; float speed; };
+        constant float GROOVE_OUTLINE = 1.5;
+
+        vertex GrooveOut grooveVertex(uint v [[vertex_id]], uint inst [[instance_id]], constant Grooves &u [[buffer(0)]],
+            device const float4 *points [[buffer(1)]], device const float4 *runs [[buffer(2)]]) {
+          int maxCount = u.b.x;
+          int run = int(inst) / maxCount;
+          int i = int(inst) % maxCount;
+          float4 r = runs[run];
+          float now = (u.a.x - r.z) / u.a.y;
+          GrooveOut out = { float4(2.0, 2.0, 2.0, 1.0), float2(0.0), 0.0, 0.0 };
+          if (i + 1 < int(r.y) && float(i) < now) {
+            float4 a = sampleAt(points, runs, run, float(i));
+            float4 b = sampleAt(points, runs, run, min(float(i + 1), now));
+            float2 along = b.xz - a.xz;
+            float len = length(along);
+            if (len < 0.001) along = float2(1.0, 0.0);
+            along = normalize(along);
+            float2 across = float2(-along.y, along.x);
+            float2 c = corner(v);
+            float padM = u.a.w * GROOVE_OUTLINE;
+            float alongM = c.x > 0.0 ? len + padM : -padM;
+            float acrossM = c.y * padM;
+            float2 world = a.xz + along * alongM + across * acrossM;
+            float2 uv = world / (2.0 * u.a.z) + 0.5;
+            out.pos = float4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0);
+            out.local = float2(alongM, acrossM);
+            out.length = len;
+            out.speed = clamp(b.w / 60.0, 0.0, 1.0);
+          }
+          return out;
+        }
+
+        fragment float4 grooveFragment(GrooveOut in [[stage_in]], constant Grooves &u [[buffer(0)]]) {
+          float halfM = u.a.w;
+          float dist = length(float2(in.local.x - clamp(in.local.x, 0.0, in.length), in.local.y));
+          float groove = smoothstep(halfM, halfM * 0.7, dist);
+          float outline = smoothstep(halfM * GROOVE_OUTLINE, halfM * (GROOVE_OUTLINE - 0.25), dist);
+          return float4(groove, outline, 0.0, outline * in.speed);
+        }
+
+        // ---------- A ride's trail through its recorded points, outlined, faded with age ----------
+
+        struct LineOut { float4 pos [[position]]; float4 color; float2 uv; };
+
+        float3 speedColor(constant Lines &u, float kmh) {
+          float3 c = u.ramp[0].xyz;
+          for (int i = 1; i < 6; i++) {
+            float4 lo = u.ramp[i - 1];
+            float4 hi = u.ramp[i];
+            if (kmh > lo.w) c = mix(lo.xyz, hi.xyz, clamp((kmh - lo.w) / (hi.w - lo.w), 0.0, 1.0));
+          }
+          return c;
+        }
+
+        vertex LineOut trailVertex(uint v [[vertex_id]], uint inst [[instance_id]], constant Lines &u [[buffer(0)]],
+            device const float4 *points [[buffer(1)]], device const float4 *runs [[buffer(2)]]) {
+          int trailCount = u.counts.x;
+          int perRun = trailCount + 1;
+          int allTrails = perRun * u.counts.y;
+          bool outline = int(inst) < allTrails;
+          int piece = int(inst) % allTrails;
+          int run = piece / perRun;
+          int seg = piece % perRun;
+          float4 r = runs[run];
+          float2 c = corner(v);
+          LineOut out = { float4(2.0, 2.0, 2.0, 1.0), float4(0.0), c };
+          float now = (u.trail.x - r.z) / u.trail.y;
+          float last = r.y - 1.0;
+          if (seg > 0 && now >= 0.0) {
+            float fHead = min(now, last);
+            int iHead = int(floor(fHead));
+            float newerF = fHead;
+            int olderIndex = iHead;
+            if (seg > 1) {
+              newerF = float(iHead - seg + 2);
+              olderIndex = iHead - seg + 1;
+            }
+            if (olderIndex >= 0) {
+              float4 s0 = sampleAt(points, runs, run, newerF);
+              float4 s1 = sampleAt(points, runs, run, float(olderIndex));
+              float4 c0 = u.viewProj * float4(s0.xyz, 1.0);
+              float4 c1 = u.viewProj * float4(s1.xyz, 1.0);
+              c0.z -= 0.0015 * c0.w;
+              c1.z -= 0.0015 * c1.w;
+              float2 px = u.viewPx.xy;
+              float2 dir = (c1.xy / c1.w - c0.xy / c0.w) * px;
+              if (length(dir) < 0.0001) dir = float2(1.0, 0.0);
+              dir = normalize(dir);
+              float age = clamp((now - newerF) / float(trailCount), 0.0, 1.0);
+              float halfWidth = u.width.x * 0.5 * (1.0 - age * 0.3) + (outline ? 2.2 : 0.5);
+              float4 at = c.y > 0.0 ? c1 : c0;
+              float2 offset = float2(-dir.y, dir.x) * (halfWidth * c.x * 2.0) / px;
+              out.pos = float4(at.xy + offset * at.w, at.z, at.w);
+              float fade = max(pow(1.0 - age, u.trail.z), u.trail.w) * 0.9;
+              out.color = float4(outline ? u.outline.xyz : speedColor(u, s0.w), fade);
+            }
+          }
+          return out;
+        }
+
+        fragment float4 trailFragment(LineOut in [[stage_in]]) {
+          float alpha = in.color.w * smoothstep(1.0, 0.15, abs(in.uv.x));
+          return float4(in.color.xyz * alpha, alpha);
+        }
+
+        // ---------- Cables: thin lines with true depth ----------
+
+        vertex LineOut cableVertex(uint v [[vertex_id]], uint inst [[instance_id]], constant Lines &u [[buffer(0)]],
+            device const float4 *ends [[buffer(1)]]) {
+          float2 c = corner(v);
+          float4 c0 = u.viewProj * float4(ends[inst * 2].xyz, 1.0);
+          float4 c1 = u.viewProj * float4(ends[inst * 2 + 1].xyz, 1.0);
+          float2 px = u.viewPx.xy;
+          float2 dir = (c1.xy / c1.w - c0.xy / c0.w) * px;
+          if (length(dir) < 0.0001) dir = float2(1.0, 0.0);
+          dir = normalize(dir);
+          float4 at = c.y > 0.0 ? c1 : c0;
+          float2 offset = float2(-dir.y, dir.x) * (2.0 * 1.1 * c.x) / px;
+          return { float4(at.xy + offset * at.w, at.z, at.w), u.color, c };
+        }
+
+        fragment float4 cableFragment(LineOut in [[stage_in]]) {
+          return float4(in.color.xyz, 0.9 * smoothstep(1.0, 0.3, abs(in.uv.x)));
+        }
+
+        // ---------- Solid models: toon bands, an ink outline and a white halo (meshes.ts) ----------
+
+        struct ModelOut { float4 pos [[position]]; float3 normal; float3 color; };
+        constant float3 SHADE = float3(0.74, 0.77, 0.87);
+
+        float3 turnModel(float3 v, float yaw, float pitch) {
+          float y = v.y * cos(pitch) + v.z * sin(pitch);
+          float z = v.z * cos(pitch) - v.y * sin(pitch);
+          return float3(v.x * cos(yaw) + z * sin(yaw), y, z * cos(yaw) - v.x * sin(yaw));
+        }
+
+        // A vertex: position + stretch, normal + bone, r g b + tint, outline direction.
+        vertex ModelOut meshVertex(uint v [[vertex_id]], uint inst [[instance_id]], constant Model &u [[buffer(0)]],
+            device const float4 *vertices [[buffer(1)]], device const float4 *instances [[buffer(2)]]) {
+          float4 one = instances[inst * 2];
+          float4 two = instances[inst * 2 + 1];
+          float4 position = vertices[v * 4];
+          float3 outward = vertices[v * 4 + 3].xyz;
+          float3 local = (float3(position.x, position.y - position.w * two.y, position.z) + outward * u.p.y) * two.z;
+          float3 world = one.xyz + turnModel(local, one.w, two.x) * u.p.x;
+          return { u.viewProj * float4(world, 1.0), turnModel(vertices[v * 4 + 1].xyz, one.w, two.x), vertices[v * 4 + 2].xyz };
+        }
+
+        fragment float4 modelFragment(ModelOut in [[stage_in]], constant Model &u [[buffer(0)]]) {
+          if (u.p.z > 0.5) return float4(u.flatColor.xyz, 1.0);
+          float sun = dot(normalize(in.normal), u.sunDir.xyz);
+          float3 lit = SHADE + u.sunColor.xyz * 0.3;
+          float band = smoothstep(0.02, 0.1, sun);
+          float bright = 1.0 + 0.07 * smoothstep(0.62, 0.7, sun);
+          return float4(in.color * mix(SHADE, lit, band) * bright, 1.0);
+        }
+
+        // ---------- Figures: rigid parts on bones, never smaller than a few pixels (rig.ts) ----------
+
+        constant float SCALE = \(Look.SkierMesh.scale);
+        constant float MIN_HEIGHT_PX = \(Look.SkierMesh.minHeightPx);
+        constant float PX_PER_UNIT_DEPTH = \(0.5 / tan(Double.pi / 8));
+
+        float3 turnYaw(float3 v, float yaw) { return float3(v.x * cos(yaw) + v.z * sin(yaw), v.y, v.z * cos(yaw) - v.x * sin(yaw)); }
+
+        // An instance: at + yaw, jacket.
+        vertex ModelOut figureVertex(uint v [[vertex_id]], uint inst [[instance_id]], constant Model &u [[buffer(0)]],
+            device const float4 *vertices [[buffer(1)]], device const float4 *instances [[buffer(2)]],
+            device const float4x4 *bones [[buffer(3)]], constant int &boneCount [[buffer(4)]]) {
+          float4 one = instances[inst * 2];
+          float4 tint = instances[inst * 2 + 1];
+          float4 normal = vertices[v * 4 + 1];
+          float4 paint = vertices[v * 4 + 2];
+          float4x4 m = bones[int(inst) * boneCount + int(normal.w + 0.5)];
+          float4 c = u.viewProj * float4(one.xyz, 1.0);
+          float unit = u.p.x;
+          float pxPerUnit = (unit * u.fig.x * PX_PER_UNIT_DEPTH) / max(c.w, 0.0001);
+          float grow = max(1.0, MIN_HEIGHT_PX / (u.fig.y * pxPerUnit));
+          float unitsPerPx = 1.0 / (pxPerUnit * grow);
+          float3 posed = (m * float4(vertices[v * 4].xyz, 1.0)).xyz * SCALE;
+          float3 outward = (m * float4(vertices[v * 4 + 3].xyz, 0.0)).xyz;
+          float3 local = posed + outward * max(u.fig.z, u.fig.w * unitsPerPx);
+          float3 world = one.xyz + turnYaw(local, one.w) * (unit * grow);
+          return { u.viewProj * float4(world, 1.0), turnYaw((m * float4(normal.xyz, 0.0)).xyz, one.w), paint.w > 0.5 ? tint.xyz : paint.xyz };
+        }
+
+        // ---------- The fantasy map's finish over the whole frame (createTargets) ----------
+
+        float noise(float2 p) {
+          float2 i = floor(p);
+          float2 f = fract(p);
+          float2 u = f * f * (3.0 - 2.0 * f);
+          return mix(mix(hash2(i), hash2(i + float2(1.0, 0.0)), u.x), mix(hash2(i + float2(0.0, 1.0)), hash2(i + float2(1.0, 1.0)), u.x), u.y);
+        }
+
+        fragment float4 finishFragment(Plain in [[stage_in]], texture2d<float> frame [[texture(0)]]) {
+          float2 size = float2(frame.get_width(), frame.get_height());
+          float2 pos = in.pos.xy;
+          float3 c = frame.read(uint2(pos)).rgb;
+          float lum = dot(c, float3(0.299, 0.587, 0.114));
+          float3 sepia = mix(float3(0.24, 0.15, 0.08), float3(1.0, 0.94, 0.8), lum);
+          float3 rgb = mix(c, sepia, 0.22) * float3(1.03, 0.98, 0.9);
+          float grain = hash2(floor(pos)) * 0.4 + noise(pos / 6.0) * 0.6;
+          rgb = rgb * (0.95 + 0.08 * grain);
+          float2 uv = pos / size;
+          float2 round = (uv - 0.5) * 2.0 * size / max(size.x, size.y);
+          float burn = smoothstep(0.85, 1.45, length(round) + (noise(uv * 9.0) - 0.5) * 0.18);
+          return float4(mix(rgb, rgb * float3(0.58, 0.42, 0.27), burn), 1.0);
+        }
+        """
+    }
+}
+
+extension Color {
+    /// Its red, green and blue, 0 to 1, as sRGB.
+    var components: (Float, Float, Float) {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        UIColor(self).getRed(&r, green: &g, blue: &b, alpha: &a)
+        return (Float(r), Float(g), Float(b))
+    }
+
+    var simd: SIMD4<Float> {
+        let (r, g, b) = components
+        return SIMD4(r, g, b, 1)
+    }
+}

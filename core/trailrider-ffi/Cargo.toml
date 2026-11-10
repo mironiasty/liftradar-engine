@@ -1,0 +1,17 @@
+[package]
+name = "trailrider-ffi"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde_json = "=1.0.154"
+trailrider-core = { path = "../trailrider-core" }
+uniffi = "=0.32.2"
+
+[lib]
+crate-type = ["cdylib", "staticlib", "lib"]
+
+[lints]
+workspace = true
