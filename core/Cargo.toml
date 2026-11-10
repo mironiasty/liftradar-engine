@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["trailrider-core", "trailrider-wasm"]
+members = ["trailrider-core", "trailrider-wasm", "trailrider-export"]
 
 [workspace.package]
 edition = "2024"

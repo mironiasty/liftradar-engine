@@ -57,7 +57,7 @@ szerokość tras, wysokość liny modelu.
 
 ## Krok 2: modele 3D w rdzeniu i ich konwersja
 
-**Stan:** 2a i 2b zrobione, 2c czeka. Fixtury są w `shared/fixtures/models` (44 siatki, 10 figur,
+**Stan:** 2a i 2b zrobione, 2c zrobione jako narzędzie offline (web dalej bierze bufory z WASM). Fixtury są w `shared/fixtures/models` (44 siatki, 10 figur,
 6 póz). WASM buduje je bajt w bajt tak jak TS, a natywnie różni się mniej niż 1% floatów, i to
 tylko w ostatnim bicie (`sin` i `cos` z libm), podczas gdy pozy wychodzą bit w bit. Web bierze
 siatki i pozy z rdzenia, a `liftModel.ts`, `fantasyModel.ts`, `parts.ts` i pliki `*Mesh.ts`
@@ -90,11 +90,20 @@ fantasy podmienia się materiały (`DRESS`) i całe modele (`fantasyModel.ts`, `
 
 ### 2c. Eksport do glTF dla natywnych silników
 
-- Narzędzie `cargo run -p trailrider-export` (albo `npm run export-models`) zapisuje
-  `shared/models/*.glb`.
+**Stan:** jest `core/trailrider-export`. `cargo run -p trailrider-export [-- <katalog>]` zapisuje
+52 pliki `.glb` (42 modele i 10 figur, około 7,5 MB) do `shared/models/`, które nie trafia do
+gita. Pliki przechodzą walidator Khronosa bez błędów i ostrzeżeń. Test zgodności czyta każdy plik
+z powrotem i porównuje go z siatką rdzenia float w float. Figury stoją w pozie `crouch: 0.5` i
+mają dwie animacje: `cycle` (pełny obrót `phase`) i `carve` (przechył na boki). Web z plików nie
+korzysta, bo dzięki WASM jest mniejszy i ma liny oraz pozy w czasie działania. Wybór między glTF a
+buforami z rdzenia na telefonach nadal czeka na pierwszy natywny silnik.
+
+- Narzędzie `cargo run -p trailrider-export` zapisuje `shared/models/*.glb`.
 - Każda część figury to osobny węzeł na kości, bez skinningu, bo części są sztywne. Dzięki temu
   wprost czytają to SceneKit/RealityKit i Filament.
-- Atrybuty własne: `_PALETTE` (indeks koloru) i `_OUTLINE` (kierunek obrysu). Materiał toon
+- Atrybuty własne: `_PALETTE` (indeks koloru) i `_OUTLINE` (kierunek obrysu), a gdzie trzeba,
+  też `_STRETCH` (rozciąganie podpór) i `_TINT` (kolor kurtki dnia). `COLOR_0` to kolor palety
+  w przestrzeni liniowej, na potrzeby podglądu. Paleta jest w `extras` pliku. Materiał toon
   czyta paletę z `look.json`.
 - Alternatywa bez glTF: rdzeń oddaje bufory wierzchołków w czasie działania (tak jak web dziś
   sam je liczy). Wtedy glTF służy tylko do podglądu w narzędziach. Decyzja przy pierwszym

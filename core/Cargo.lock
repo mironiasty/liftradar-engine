@@ -238,6 +238,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "trailrider-export"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "trailrider-core",
+]
+
+[[package]]
 name = "trailrider-wasm"
 version = "0.1.0"
 dependencies = [
