@@ -10,6 +10,7 @@ pub mod heights;
 pub mod lifts;
 pub mod look;
 mod model;
+pub mod models;
 pub mod motion;
 pub mod plan;
 mod prepare;

@@ -175,6 +175,11 @@
   "lift": {
     "cable": "#3f4046"
   },
+  "models": {
+    "snow": "#fafcff",
+    "roofOrange": "#e0803f",
+    "roofBrown": "#995c47"
+  },
   "trail": {
     "speedStops": [5, 15, 25, 35, 45, 60],
     "speedColors": ["#ec8583", "#e34948", "#c8302f", "#a3211f", "#7d1715", "#5c0f0d"],

@@ -1,19 +1,14 @@
-// What every solid figure shares: rigid parts on a small skeleton, posed on the CPU each frame and
-// drawn like the 3D lift, with an ink outline and a white halo. A figure (skierMesh.ts,
-// snowboarderMesh.ts, cyclistMesh.ts, runnerMesh.ts) provides its mesh and how to pose it; this
-// file has the maths, the parts they share (head, torso, limbs) and the layer that draws them.
-// Model units are the chair's, like the rider in liftModel.ts: x to the figure's right, y up,
-// z forward, feet at the origin. LOOK.skierMesh.scale brings them down to the lift's size.
+// The solid figures' layer: rigid parts on a small skeleton, posed each frame by the Rust core
+// (models.ts, core/trailrider-core/src/models) and drawn like the 3D lift, with an ink outline and
+// a white halo. Model units are the chair's: x to the figure's right, y up, z forward, feet at the
+// origin; LOOK.skierMesh.scale brings them down to the lift's size.
 
 import tgpu, { type TgpuRoot } from 'typegpu';
 import * as d from 'typegpu/data';
 import * as std from 'typegpu/std';
 import { hexToVec3, rgb } from './common.ts';
-import { MESH_FLOATS, type Mesh } from './liftModel.ts';
 import { LOOK } from './look.ts';
-
-export { FOREARM, head, hips, limb, SHIN, THIGH, TORSO, torso, UPPER_ARM } from './parts.ts';
-
+import { MESH_FLOATS, type Mesh, painted } from './models.ts';
 import { FOVY } from './orbit.ts';
 import type { FigureFrame, Stage, Vec3 } from './stage.ts';
 import { SAMPLES } from './terrainLayer.ts';
@@ -21,13 +16,8 @@ import { SAMPLES } from './terrainLayer.ts';
 /** A column-major 4×4 matrix. */
 // biome-ignore format: sixteen numbers
 export type M4 = [number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number];
-export type V3 = [number, number, number];
 
 const SCALE = LOOK.skierMesh.scale;
-export const sides = [
-  [-1, 'L'],
-  [1, 'R'],
-] as const;
 
 /**
  * How a figure stands this frame. `crouch` 0 is the most upright, 1 the deepest (or fastest);
@@ -37,76 +27,13 @@ export const sides = [
  */
 export type FigurePose = { crouch: number; lean: number; turn: number; slope: number; phase: number };
 
+/** A figure's mesh, its bones, and how to pose them: 16 floats a bone into `out` from `at`. */
 export type Figure = {
   mesh: Mesh;
   bones: number;
   height: number; // at a middling pose, in scaled model units, for the smallest size on screen
   pose(p: FigurePose, out: Float32Array, at: number): void;
 };
-
-// Column-major 4x4 helpers.
-export const mul = (a: M4, b: M4): M4 => {
-  const out = new Array<number>(16).fill(0) as M4;
-  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) out[c * 4 + r]! += a[k * 4 + r]! * b[c * 4 + k]!;
-  return out;
-};
-export const move = ([x, y, z]: V3): M4 => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1];
-/** Tips +y toward +z by `a`. */
-export const pitchBy = (a: number): M4 => [1, 0, 0, 0, 0, Math.cos(a), Math.sin(a), 0, 0, -Math.sin(a), Math.cos(a), 0, 0, 0, 0, 1];
-/** Turns +z toward +x by `a`, like an instance's yaw. */
-export const yawBy = (a: number): M4 => [Math.cos(a), 0, -Math.sin(a), 0, 0, 1, 0, 0, Math.sin(a), 0, Math.cos(a), 0, 0, 0, 0, 1];
-/** Tips +y toward +x by `a`. */
-export const rollBy = (a: number): M4 => [Math.cos(a), -Math.sin(a), 0, 0, Math.sin(a), Math.cos(a), 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
-/** `m` applied about `pivot` instead of the origin. */
-export const about = (pivot: V3, m: M4) => mul(move(pivot), mul(m, move([-pivot[0], -pivot[1], -pivot[2]])));
-/** `v` tipped by pitchBy(a), then moved to `from`. */
-export const along = (from: V3, a: number, [x, y, z]: V3): V3 => [
-  from[0] + x,
-  from[1] + y * Math.cos(a) - z * Math.sin(a),
-  from[2] + y * Math.sin(a) + z * Math.cos(a),
-];
-/** A point through a matrix. */
-export const apply = (m: M4, [x, y, z]: V3): V3 => [
-  m[0] * x + m[4] * y + m[8] * z + m[12],
-  m[1] * x + m[5] * y + m[9] * z + m[13],
-  m[2] * x + m[6] * y + m[10] * z + m[14],
-];
-
-export const add = (a: V3, b: V3): V3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
-export const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-export const times = (a: V3, k: number): V3 => [a[0] * k, a[1] * k, a[2] * k];
-export const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-export const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-export const unit = (a: V3): V3 => times(a, 1 / (Math.hypot(...a) || 1));
-
-/** A bone at `from` whose +y points at `to`, with its +z (the part's front) as near `front` as it can be. */
-export function aim(from: V3, to: V3, front: V3): M4 {
-  const y = unit(sub(to, from));
-  let x = cross(y, front);
-  if (Math.hypot(...x) < 1e-6) x = cross(y, [0, 0, 1]);
-  x = unit(x);
-  const z = cross(x, y);
-  return [...x, 0, ...y, 0, ...z, 0, ...from, 1];
-}
-
-/** Where the knee (or elbow) goes between `hip` and `foot`, bending toward `bend`. */
-export function joint(hip: V3, foot: V3, upper: number, lower: number, bend: V3): V3 {
-  const span = sub(foot, hip);
-  const dist = Math.min(Math.hypot(...span), upper + lower - 0.001);
-  const dir = unit(span);
-  const a = (upper * upper - lower * lower + dist * dist) / (2 * dist);
-  const h = Math.sqrt(Math.max(0, upper * upper - a * a));
-  const side = unit(sub(bend, times(dir, dot(bend, dir))));
-  return add(add(hip, times(dir, a)), times(side, h));
-}
-
-/** A figure's height at `pose`, from the top of its head bone (`top` model units above the neck). */
-export function heightOf(figure: Pick<Figure, 'bones' | 'pose'>, headBone: number, top = 7.9) {
-  const bones = new Float32Array(figure.bones * 16);
-  figure.pose({ crouch: 0.5, lean: 0, turn: 0, slope: 0, phase: 0 }, bones, 0);
-  const h = bones.subarray(headBone * 16, headBone * 16 + 16);
-  return (h[13]! + h[5]! * top) * SCALE;
-}
 
 const FLOATS = 12; // per instance: position + yaw, nothing yet, jacket
 const INK = hexToVec3(LOOK.toon.ink);
@@ -137,7 +64,7 @@ function createFigureLayer(root: TgpuRoot, figure: Figure, capacity: number, uni
   const data = new Float32Array(cap * FLOATS);
   const boneData = new Float32Array(cap * BONES * 16);
   const vertices = root.createBuffer(d.arrayOf(d.vec4f, mesh.data.length / 4)).$usage('storage');
-  vertices.write(mesh.data.buffer as ArrayBuffer);
+  vertices.write(painted(mesh).buffer as ArrayBuffer);
   const instances = root.createBuffer(d.arrayOf(d.vec4f, data.length / 4)).$usage('storage');
   const boneBuffer = root.createBuffer(d.arrayOf(d.mat4x4f, cap * BONES)).$usage('storage');
   const vertexData = vertices.as('readonly');

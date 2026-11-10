@@ -17,6 +17,8 @@ pub struct Look {
     pub wide_view_px: f64,
     /// The lift, in those pixels.
     pub lift3d: Lift3d,
+    /// The figures' sizes, at the chair's scale.
+    pub skier_mesh: SkierMesh,
     /// A ski day's pines.
     pub pines: PineLook,
     pub rides: Rides,
@@ -32,6 +34,14 @@ pub struct Lift3d {
     pub pylon_spacing: f64,
     pub chair_spacing: f64,
     pub middle_gap: f64,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SkierMesh {
+    /// Figures are built at the chair's scale, and brought down by this to the skier on the slope.
+    pub scale: f64,
+    pub pole_length: f64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -70,12 +80,43 @@ fn colors<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<[f64; 3]>, D::Er
         .collect()
 }
 
-static LOOK: LazyLock<Look> =
-    LazyLock::new(|| serde_json::from_str(include_str!("../../../shared/look.json")).expect("shared/look.json is the look"));
+const LOOK_JSON: &str = include_str!("../../../shared/look.json");
+
+static LOOK: LazyLock<Look> = LazyLock::new(|| serde_json::from_str(LOOK_JSON).expect("shared/look.json is the look"));
 
 /// shared/look.json, as the core was built with it.
 pub fn look() -> &'static Look {
     &LOOK
+}
+
+/// The groups of look.json the solid models' colors come from, in the palette's order.
+const PALETTE_GROUPS: [&str; 6] = ["colors", "skierLook", "sports", "fantasy", "lifts", "models"];
+/// Then these, each from its own group.
+const PALETTE_SINGLES: [(&str, &str); 4] = [("chair", "seat"), ("toon", "pine"), ("toon", "pineShade"), ("toon", "trunk")];
+
+static PALETTE: LazyLock<Vec<(String, String)>> = LazyLock::new(|| {
+    let json: serde_json::Value = serde_json::from_str(LOOK_JSON).expect("shared/look.json is the look");
+    let mut palette: Vec<(String, String)> = Vec::new();
+    let mut put = |name: &str, hex: &serde_json::Value| {
+        let hex = hex.as_str().filter(|hex| rgb(hex).is_some()).unwrap_or_else(|| panic!("look.json: {name} is not a #rrggbb color"));
+        assert!(palette.iter().all(|(n, _)| n != name), "look.json: two model colors are called {name}");
+        palette.push((name.to_owned(), hex.to_owned()));
+    };
+    for group in PALETTE_GROUPS {
+        for (name, hex) in json[group].as_object().unwrap_or_else(|| panic!("look.json has no {group}")) {
+            put(name, hex);
+        }
+    }
+    for (group, name) in PALETTE_SINGLES {
+        put(name, &json[group][name]);
+    }
+    palette
+});
+
+/// The solid models' colors, `(name, "#rrggbb")` in order: a model's vertex holds its color's index
+/// here, so the look can change without building the models again.
+pub fn model_palette() -> &'static [(String, String)] {
+    &PALETTE
 }
 
 /// A cartoon size unit in metres, for a day whose land is `half_m` either side of its centre:

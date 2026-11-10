@@ -1,0 +1,98 @@
+{
+  "poses": [
+    {
+      "crouch": 0,
+      "lean": 0,
+      "turn": 0,
+      "slope": 0,
+      "phase": 0
+    },
+    {
+      "crouch": 0.5,
+      "lean": 0,
+      "turn": 0,
+      "slope": 0,
+      "phase": 0
+    },
+    {
+      "crouch": 1,
+      "lean": 0.8,
+      "turn": 0.4,
+      "slope": -0.45,
+      "phase": 1.3
+    },
+    {
+      "crouch": 0.3,
+      "lean": -1.2,
+      "turn": -1.5,
+      "slope": 0.15,
+      "phase": 2.9
+    },
+    {
+      "crouch": 0.8,
+      "lean": 0.3,
+      "turn": 2,
+      "slope": -0.8,
+      "phase": 4.4
+    },
+    {
+      "crouch": 0.6,
+      "lean": -0.4,
+      "turn": -0.3,
+      "slope": -0.2,
+      "phase": 5.9
+    }
+  ],
+  "figures": {
+    "skier": {
+      "bones": 14,
+      "height": 15.242012605071068,
+      "count": 12708
+    },
+    "fantasySkier": {
+      "bones": 14,
+      "height": 15.242012605071068,
+      "count": 14292
+    },
+    "snowboarder": {
+      "bones": 11,
+      "height": 15.23185916006565,
+      "count": 12168
+    },
+    "fantasySnowboarder": {
+      "bones": 11,
+      "height": 15.23185916006565,
+      "count": 13752
+    },
+    "cyclist": {
+      "bones": 12,
+      "height": 15.297986760139466,
+      "count": 22128
+    },
+    "mountainBiker": {
+      "bones": 12,
+      "height": 15.982923665046693,
+      "count": 22872
+    },
+    "runner": {
+      "bones": 10,
+      "height": 16.619713302850723,
+      "count": 12996
+    },
+    "fantasyRunner": {
+      "bones": 10,
+      "height": 16.619713302850723,
+      "count": 14292
+    },
+    "horseRider": {
+      "bones": 21,
+      "height": 22.234029638171197,
+      "count": 22980
+    },
+    "ponyRider": {
+      "bones": 21,
+      "height": 21.200859319567684,
+      "count": 22980
+    }
+  }
+}

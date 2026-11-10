@@ -1,0 +1,166 @@
+# Plan: wspólny rdzeń, modele 3D i natywne silniki
+
+**Cel:** trzy aplikacje (web, iOS, Android), każda z własnym silnikiem animacji (WebGPU, Metal,
+Vulkan/Filament), które pokazują ten sam dzień tak samo. Logika jest jedna, w Ruście (`core/`), a
+wygląd ma jedno źródło prawdy. Na telefonach nie ma JavaScriptu.
+
+## Stan na 9 listopada 2026
+
+Rdzeń (`core/trailrider-core`) liczy wszystko, co nie jest rysowaniem. Web uruchamia go jako
+WebAssembly (`core/trailrider-wasm`), a telefony jeszcze z niego nie korzystają.
+
+| Moduł | Co liczy | PR |
+|---|---|---|
+| `gpx`, `prepare` | czytanie GPX, próbki dnia | #12 |
+| `ski` | wyciągi, ośrodek, trasy i zjazdy z kafli liftradar | #13 |
+| `plan` | zjazdy, przerwy, teren wokół trasy, ślad, słońce | #13 |
+| `heights` | siatka wysokości z kafli Terrarium | #13 |
+| `lifts` | wyciągi, stacje, podpory, liny, krzesełka w ruchu | #13 |
+| `motion` | gdzie jest jeździec, pozy figur, części dnia, tempo, zaplanowana kamera | #14 |
+| `camera` | dopasowanie widoku do okna, kamera klatka po klatce | #14 |
+| `props` | sosny, drzewa i domy | #14 |
+| `look` | wygląd z `shared/look.json` w czasie kompilacji, paleta modeli | `look-json` |
+| `models` | modele 3D: wyciągi, drzewa, domy, świat fantasy, figury ze szkieletem i pozami | `look-json` |
+
+Każdy krok szedł tak samo: najpierw refaktor w TS do czystego modułu, potem fixtury w
+`shared/fixtures/` (kontrakt), port do Rusta z testem natywnym, a na końcu przełączenie webu na
+WASM. Każdy test fixtur sprawdzono celową zmianą stałych w kodzie, która ma go wywrócić.
+
+W silniku (`web/src/animation`) zostało rysowanie:
+
+- **Modele:** tylko ich rysowanie. Siatki i pozy liczy rdzeń (`models.ts` je opakowuje), a
+  płaskie drzewa, domy i znacznik nad tobą to shadery w `toonFigures.ts`.
+- **Wygląd:** kolory i proporcje (`look.ts`), shadery TypeGPU (`meshes.ts`, `sprites.ts`,
+  `terrainLayer.ts`, `scene.ts`).
+- **Obrazy:** obrazek tras na śniegu (`pistes.ts`) oraz składanie i kolorowanie mapy ulic
+  (`terrain.ts`: `loadMapImage`, `paintLand`, `markWater`).
+- **Obsługa:** gesty orbity i macierze GPU (`orbit.ts`), odtwarzacz i nagrywanie MP4 (`player.ts`).
+
+## Krok 1: wygląd jako dane (`shared/look.json`)
+
+Dziś liczby wyglądu siedzą w `look.ts` (około 100 kolorów, rozmiary, liczba sosen, granica
+lasu), a rdzeń dostaje część z nich jako parametry: kolory śladu, `PineLook`, `PropLook`,
+szerokość tras, wysokość liny modelu.
+
+1. Przenieść `LOOK` do `shared/look.json`, obok `shared/i18n/`. Web importuje JSON, a `look.ts`
+   zostaje cienką, typowaną nakładką.
+2. Rdzeń czyta `look.json` w czasie kompilacji (`include_str!` i `serde`). Parametry wyglądu
+   znikają z API, chyba że mają być ustawiane z zewnątrz, jak `?scale=`.
+3. Liczby strojenia, które zostały w `web/src/animation/tuning.ts` (ślady, `PITCH`,
+   `FOLLOW_PITCH`, `WIDE_VIEW_PX`, `CYCLE_RATE` i podobne), też do `look.json` albo do
+   stałych rdzenia, zależnie od tego, czy to wygląd, czy logika.
+4. Generator stałych dla Swifta i Kotlina (`tools/`) z tego samego pliku, na potrzeby tego, co
+   rysuje sam silnik (kolory UI, mgła, tło).
+
+**Gotowe, gdy:** żadna liczba wyglądu nie jest zapisana w dwóch miejscach, a zmiana koloru w
+`look.json` zmienia web po `npm run dev` i rdzeń po przebudowie.
+
+## Krok 2: modele 3D w rdzeniu i ich konwersja
+
+**Stan:** 2a i 2b zrobione, 2c czeka. Fixtury są w `shared/fixtures/models` (44 siatki, 10 figur,
+6 póz). WASM buduje je bajt w bajt tak jak TS, a natywnie różni się mniej niż 1% floatów, i to
+tylko w ostatnim bicie (`sin` i `cos` z libm), podczas gdy pozy wychodzą bit w bit. Web bierze
+siatki i pozy z rdzenia, a `liftModel.ts`, `fantasyModel.ts`, `parts.ts` i pliki `*Mesh.ts`
+zniknęły. Kolor wierzchołka to indeks w palecie z `look.json` (`look::model_palette`), a web
+zamienia go na RGB przy wysyłaniu do GPU (`painted()`). WASM urósł o 43 KB po gzipie (365 → 408
+KB). Modele fantasy, których scena dziś nie używa (wieża, zamek, wiatrak, studnia, kapliczka, dąb,
+brzoza, martwe drzewo, menhiry), też są w rdzeniu i w fixturach.
+
+Modele są proceduralne. `shapes()` w `liftModel.ts` składa je z prymitywów (`rod`, `ball`,
+`box`…) w trójkąty po 16 floatów na wierzchołek: pozycja z rozciągnięciem, normalna, kolor i
+kierunek obrysu. Figury to sztywne części na szkielecie (`rig.ts`, `parts.ts`), a w świecie
+fantasy podmienia się materiały (`DRESS`) i całe modele (`fantasyModel.ts`, `horseMesh.ts`).
+
+### 2a. Fixtury geometrii z TS
+
+- Dla każdego modelu (krzesło, gondola, orczyk, stacje, podpory, sosna, dom, każda figura w
+  modern i fantasy) zapisać bufor wierzchołków (`.f32`) i liczbę trójkątów w
+  `shared/fixtures/models/`.
+- Dla figur dodatkowo kości i macierze części w kilku pozach (`FigurePose`: `crouch`, `lean`,
+  `turn`, `slope`, `phase`), bo poza to logika, a nie tylko geometria.
+
+### 2b. Port budowniczych do Rusta (`trailrider-core::models`)
+
+- `shapes()` i prymitywy, potem `liftModel`, `parts`, `rig` (szkielet i pozy) i figury, na
+  końcu `fantasyModel`.
+- Kolor zapisywać jako indeks palety, nie gotowe RGB. Wtedy `DRESS`, kurtki dni (`dayColors`)
+  i ciemny motyw działają bez przebudowy siatek.
+- Test zgodności jak dotąd: te same bufory w granicach tolerancji, a pozy figur w kilku
+  ustawieniach.
+
+### 2c. Eksport do glTF dla natywnych silników
+
+- Narzędzie `cargo run -p trailrider-export` (albo `npm run export-models`) zapisuje
+  `shared/models/*.glb`.
+- Każda część figury to osobny węzeł na kości, bez skinningu, bo części są sztywne. Dzięki temu
+  wprost czytają to SceneKit/RealityKit i Filament.
+- Atrybuty własne: `_PALETTE` (indeks koloru) i `_OUTLINE` (kierunek obrysu). Materiał toon
+  czyta paletę z `look.json`.
+- Alternatywa bez glTF: rdzeń oddaje bufory wierzchołków w czasie działania (tak jak web dziś
+  sam je liczy). Wtedy glTF służy tylko do podglądu w narzędziach. Decyzja przy pierwszym
+  natywnym silniku. Bufory z rdzenia są prostsze, a glTF daje gotowe narzędzia i podgląd.
+
+**Gotowe, gdy:** web buduje siatki z rdzenia (WASM) zamiast z TS, a `.glb` z eksportu wygląda
+w podglądzie glTF tak jak modele w `/figures-cartoon.html` i `/figures-fantasy.html`.
+
+## Krok 3: wygląd renderu jako specyfikacja i złote klatki
+
+Shaderów nie da się przenieść 1:1 między WGSL, Metalem i GLSL/Filamentem, więc:
+
+1. **Spec toon-shadingu** (`docs/look-spec.md`): progi pasm światła, obrys (tylne ściany
+   wypchnięte wzdłuż normalnych) i biała obwódka, grubości w pikselach i ich minima
+   (`inkMinPx`, `haloMinPx`, `minHeightPx`), mgła, słońce (`sunLight`), rowki śladów na
+   śniegu, mapa fantasy.
+2. **Obrazek tras i kolory mapy ulic.** Klasyfikację kolorów OSM (`paintLand`, `markWater`)
+   przenieść do rdzenia. To czysta logika na pikselach: platforma składa kafle w jeden obraz,
+   rdzeń mówi, co jest wodą, lasem, miastem i jakim kolorem to pomalować. Obrazek tras opisać w
+   specyfikacji (kolejność kolorów, szerokości, krawędzie), bo maluje go każdy silnik sam.
+3. **Złote klatki:** kilka zamrożonych ujęć z `shared/samples/` (szeroki widok i podążanie,
+   narty i rower, modern i fantasy). Web robi zrzuty referencyjne (`npm run shot`), a iOS i
+   Android robią te same ujęcia w testach snapshotowych i porównują je z progiem. Ujęcia
+   wybiera rdzeń (czas, kamera), więc są te same na każdej platformie.
+
+**Gotowe, gdy:** jest spec i zestaw złotych klatek z webu, uruchamiany w CI.
+
+## Krok 4: rdzeń na telefonach (UniFFI)
+
+1. Crate `core/trailrider-ffi` z UniFFI: te same funkcje co `trailrider-wasm` (GPX, prepare,
+   ski, plan, heights, lifts, motion, camera, props), z typami zamiast JSON-a tam, gdzie to
+   wygodne.
+2. **iOS:** build XCFramework (`aarch64-apple-ios`, `aarch64-apple-ios-sim`) i pakiet Swift
+   z wygenerowanymi bindingami. Pierwsze użycie: zamienić `ios/TrailRider/Gpx.swift` na rdzeń.
+3. **Android:** doinstalować NDK, zbudować `.so` przez `cargo-ndk` (`aarch64-linux-android`,
+   `x86_64-linux-android`) i dołączyć wygenerowane bindingi Kotlina. Pierwsze użycie: zamienić
+   `Gpx.kt` na rdzeń.
+4. **Platforma robi I/O:** pobiera kafle (liftradar, Terrarium, OSM) i dekoduje PNG, a rdzeń
+   mówi, co pobrać. Strefę czasową bierze z systemu i podaje rdzeniowi.
+5. **CI:** budowa XCFramework i `.so` w workflow Core oraz test, że bindingi się kompilują.
+
+**Gotowe, gdy:** obie aplikacje czytają GPX rdzeniem, a testy jednostkowe na telefonach
+przechodzą fixtury z `shared/fixtures/core`.
+
+## Krok 5: natywne silniki
+
+Silnik dostaje od rdzenia wszystko poza samym rysowaniem: plan dnia, teren, wyciągi z
+krzesełkami na klatkę, figury z pozami, drzewa i domy oraz widok kamery. Sam robi tylko:
+
+- siatkę terenu z wysokości i jej shader (śnieg i trasy albo mapa ulic, mgła, słońce),
+- modele z kroku 2 z materiałem toon z kroku 3,
+- ślady i rowki z próbek (`motion.points`),
+- gesty orbity i macierze, nagrywanie wideo (AVFoundation, MediaCodec).
+
+Proponowana kolejność: iOS (Metal albo RealityKit), potem Android (Filament). Pierwszy
+kamień milowy to szeroki widok Hintertux ze stojącymi wyciągami i sosnami, porównany ze złotą
+klatką. Drugi to pełny przejazd z figurą i kamerą.
+
+## Porządki po drodze
+
+- **Rozmiar WASM** (408 KB po gzipie, z modelami): `wasm-opt` w buildzie oraz decyzja, czy baza stref
+  czasowych (około 90 KB) zostaje w module, czy przesunięcia czasu podaje platforma.
+- **Regeneracja fixtur:** gdy zmiana jest celowa, `npm run fixtures` pisze je z WASM, a test
+  natywny pilnuje tolerancji. Zasada: fixtury zawsze pisze najnowsza implementacja rdzenia.
+- **Stabilność API rdzenia:** po podpięciu telefonów zmiany w API wymagają zmian w trzech
+  miejscach, więc warto wersjonować `trailrider-ffi` i trzymać changelog.
+- **Progi niepokryte fixturami:** łączenie postojów (`STOP_JOIN_S`), tolerancja łączenia
+  zjazdów (`JOIN_TOLERANCE_M`) i odległość łączenia przejazdów (`JOIN_M`) nie zmieniają niczego
+  na obecnych danych. Dołożyć przypadki, które je przechodzą.

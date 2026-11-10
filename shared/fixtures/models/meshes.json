@@ -1,0 +1,80 @@
+{
+  "loop": [
+    [
+      -8,
+      0,
+      0
+    ],
+    [
+      -8,
+      30,
+      200
+    ],
+    [
+      -8,
+      55,
+      420
+    ],
+    [
+      8,
+      55,
+      420
+    ],
+    [
+      8,
+      26,
+      210
+    ],
+    [
+      8,
+      0,
+      0
+    ]
+  ],
+  "counts": {
+    "chair": 8712,
+    "riddenChair": 18468,
+    "gondola": 10080,
+    "riddenGondola": 19836,
+    "tBar": 6708,
+    "riddenTBar": 17112,
+    "pylon": 10764,
+    "gondolaPylon": 15216,
+    "tBarPylon": 7284,
+    "station": 8688,
+    "middleStation": 11172,
+    "pine": 396,
+    "snowyPine": 588,
+    "house": 996,
+    "houseOrange": 996,
+    "houseBrown": 996,
+    "ropeChair": 5268,
+    "riddenRopeChair": 16608,
+    "ropeCabin": 9900,
+    "riddenRopeCabin": 21240,
+    "ropeTBar": 6708,
+    "riddenRopeTBar": 18696,
+    "ropeTower": 6216,
+    "stonePier": 7620,
+    "ropePost": 5100,
+    "ropeStation": 10944,
+    "ropeMiddleStation": 11352,
+    "fir": 444,
+    "snowyFir": 612,
+    "cottage": 7932,
+    "cottageMoss": 7932,
+    "cottageDark": 7932,
+    "watchtower": 4314,
+    "keep": 8574,
+    "windmill": 1452,
+    "windmillSails": 6192,
+    "well": 864,
+    "shrine": 1392,
+    "oak": 4896,
+    "birch": 3150,
+    "deadTree": 3870,
+    "standingStones": 1944,
+    "cable": 648,
+    "rope": 648
+  }
+}

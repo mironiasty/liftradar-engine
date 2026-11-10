@@ -5,12 +5,9 @@
 
 import tgpu from 'typegpu';
 import * as d from 'typegpu/data';
-import { cyclist, mountainBiker } from './cyclistMesh.ts';
+import { cyclist, mountainBiker, runner, skier, snowboarder } from './models.ts';
 import { cameraMatrices, FOVY } from './orbit.ts';
 import { type Figure, withFigures } from './rig.ts';
-import { runner } from './runnerMesh.ts';
-import { skier } from './skierMesh.ts';
-import { snowboarder } from './snowboarderMesh.ts';
 import { createToonStage } from './sprites.ts';
 import { createTargets, SAMPLES } from './terrainLayer.ts';
 

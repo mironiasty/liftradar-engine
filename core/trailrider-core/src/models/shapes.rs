@@ -1,0 +1,429 @@
+//! The solid shapes every model is built from (boxes with rounded edges, shapes turned on a lathe,
+//! rods, balls, pipes, wheels, prisms), and how they are written into a mesh: each vertex its
+//! position, normal, palette index and the way its outline is pushed out. A port of `shapes()` and
+//! its emitter in the engine's old liftModel.ts, operation for operation; the meshes come out the
+//! same to the last bit wherever the platform's `sin` and `cos` agree with JavaScript's.
+
+use crate::look::model_palette;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::f64::consts::PI;
+use std::sync::LazyLock;
+
+pub type V3 = [f64; 3];
+/// A position and its normal.
+pub type Corner = (V3, V3);
+/// A color, by its name in the palette (look::model_palette).
+pub type Color = &'static str;
+
+/// Floats per vertex: position + stretch, normal + bone, palette index + 0 + 0 + tint, outline direction + 0.
+pub const MESH_FLOATS: usize = 16;
+
+/// Triangles, three vertices each, MESH_FLOATS floats a vertex.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Mesh {
+    pub data: Vec<f32>,
+}
+
+impl Mesh {
+    /// How many vertices.
+    pub fn count(&self) -> usize {
+        self.data.len() / MESH_FLOATS
+    }
+}
+
+pub fn add(a: V3, b: V3) -> V3 {
+    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+}
+pub fn sub(a: V3, b: V3) -> V3 {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+pub fn times(a: V3, k: f64) -> V3 {
+    [a[0] * k, a[1] * k, a[2] * k]
+}
+pub fn dot(a: V3, b: V3) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+pub fn cross(a: V3, b: V3) -> V3 {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+/// JavaScript's Math.hypot as V8 computes it: scaled by the largest, summed with Kahan's
+/// compensation, so it is the same to the bit.
+pub fn hypot(values: &[f64]) -> f64 {
+    if values.iter().any(|v| v.is_infinite()) {
+        return f64::INFINITY;
+    }
+    if values.iter().any(|v| v.is_nan()) {
+        return f64::NAN;
+    }
+    let max = values.iter().fold(0.0_f64, |max, v| if v.abs() > max { v.abs() } else { max });
+    if max == 0.0 {
+        return 0.0;
+    }
+    let (mut sum, mut compensation) = (0.0, 0.0);
+    for v in values {
+        let n = v.abs() / max;
+        let summand = n * n - compensation;
+        let preliminary = sum + summand;
+        compensation = (preliminary - sum) - summand;
+        sum = preliminary;
+    }
+    sum.sqrt() * max
+}
+
+pub fn length(a: V3) -> f64 {
+    hypot(&a)
+}
+
+/// `a` made one long; nothing (or NaN) stays as it is.
+pub fn unit(a: V3) -> V3 {
+    let l = length(a);
+    times(a, 1.0 / if l == 0.0 || l.is_nan() { 1.0 } else { l })
+}
+
+/// JavaScript's Math.round: the nearest whole number, halves up.
+fn js_round(x: f64) -> f64 {
+    let floor = x.floor();
+    if x - floor >= 0.5 { floor + 1.0 } else { floor }
+}
+
+static PALETTE_INDEX: LazyLock<HashMap<&'static str, usize>> =
+    LazyLock::new(|| model_palette().iter().enumerate().map(|(i, (name, _))| (name.as_str(), i)).collect());
+
+fn palette_index(color: Color) -> usize {
+    *PALETTE_INDEX.get(color).unwrap_or_else(|| panic!("no model color is called {color}"))
+}
+
+/// Where shapes go: the mesh's floats, and what each vertex is told besides its shape.
+struct Sink {
+    floats: Vec<f32>,
+    /// Vertices below this move down with an instance's stretch.
+    stretch_below: f64,
+    /// The outline's width, times the usual.
+    ink: f64,
+    /// The rigid part a vertex moves with.
+    bone: f64,
+    /// 1 where a figure's own color replaces the palette's.
+    tint: f64,
+}
+
+impl Sink {
+    /// The outline pushes a shape out along the normals, averaged where corners meet, so it stays
+    /// closed; it is thinner on thin parts, so it doesn't drown them.
+    fn emit(&mut self, corners: &[Corner], color: Color, thickness: f64) {
+        let width = self.ink * (thickness / 1.3).clamp(0.4, 1.0);
+        // Corners within a thousandth of a unit are one.
+        let key = |p: V3| p.map(|v| js_round(v * 1000.0) as i64);
+        let mut summed: HashMap<[i64; 3], V3> = HashMap::new();
+        for &(p, n) in corners {
+            let sum = summed.entry(key(p)).or_insert([0.0; 3]);
+            *sum = add(*sum, n);
+        }
+        let index = palette_index(color) as f32;
+        for &(p, n) in corners {
+            let out = times(unit(summed[&key(p)]), width);
+            let stretch = if p[1] < self.stretch_below { 1.0 } else { 0.0 };
+            #[rustfmt::skip]
+            self.floats.extend_from_slice(&[
+                p[0] as f32, p[1] as f32, p[2] as f32, stretch,
+                n[0] as f32, n[1] as f32, n[2] as f32, self.bone as f32,
+                index, 0.0, 0.0, self.tint as f32,
+                out[0] as f32, out[1] as f32, out[2] as f32, 0.0,
+            ]);
+        }
+    }
+}
+
+/// How shapes are moved before they are written.
+#[derive(Clone, Copy, Debug)]
+enum Place {
+    AsDrawn,
+    /// Turned `yaw` about the vertical (as cos, sin), moved by `offset`, then tipped `roll` about x.
+    Turned {
+        c: f64,
+        s: f64,
+        cr: f64,
+        sr: f64,
+        offset: V3,
+    },
+    /// Moved by `offset`, then brought down `scale` times about `pivot`: a rider, drawn at the chair's scale.
+    Scaled {
+        offset: V3,
+        pivot: V3,
+        scale: f64,
+    },
+}
+
+/// The shapes, drawn into one mesh.
+#[derive(Clone, Copy)]
+pub struct Shapes<'a> {
+    sink: &'a RefCell<Sink>,
+    place: Place,
+}
+
+/// `[radius, along]` pairs, up the outside of a shape turned on a lathe.
+pub type Profile<'p> = &'p [[f64; 2]];
+
+impl<'a> Shapes<'a> {
+    /// Shapes turned `yaw` radians about the vertical, then moved by `offset`, then tipped `roll`
+    /// radians about the x axis (for the windmill's sails).
+    pub fn turned(self, yaw: f64, offset: V3, roll: f64) -> Shapes<'a> {
+        assert!(matches!(self.place, Place::AsDrawn), "shapes are placed once");
+        let place = Place::Turned { c: yaw.cos(), s: yaw.sin(), cr: roll.cos(), sr: roll.sin(), offset };
+        Shapes { sink: self.sink, place }
+    }
+
+    /// Shapes moved by `offset`, then brought down `scale` times about `pivot`.
+    pub(crate) fn scaled(self, offset: V3, pivot: V3, scale: f64) -> Shapes<'a> {
+        assert!(matches!(self.place, Place::AsDrawn), "shapes are placed once");
+        Shapes { sink: self.sink, place: Place::Scaled { offset, pivot, scale } }
+    }
+
+    fn emit(&self, mut corners: Vec<Corner>, color: Color, thickness: f64) {
+        let thickness = match self.place {
+            Place::AsDrawn => thickness,
+            Place::Turned { c, s, cr, sr, offset } => {
+                let turn = |[x, y, z]: V3| -> V3 {
+                    let (tx, tz) = (x * c + z * s, z * c - x * s);
+                    [tx, y * cr - tz * sr, y * sr + tz * cr]
+                };
+                for (p, n) in &mut corners {
+                    *p = add(turn(*p), offset);
+                    *n = turn(*n);
+                }
+                thickness
+            }
+            Place::Scaled { offset, pivot, scale } => {
+                for (p, _) in &mut corners {
+                    *p = add(pivot, times(sub(add(*p, offset), pivot), scale));
+                }
+                thickness * scale
+            }
+        };
+        self.sink.borrow_mut().emit(&corners, color, thickness);
+    }
+
+    /// A box between two opposite corners, its edges rounded by `corner`.
+    pub fn bx(&self, a: V3, b: V3, color: Color, corner: f64) {
+        self.bx_tilt(a, b, color, corner, 0.0);
+    }
+
+    /// A box between two opposite corners, its edges rounded by `corner`, leaning back by `tilt` radians.
+    pub fn bx_tilt(&self, a: V3, b: V3, color: Color, corner: f64, tilt: f64) {
+        let lo: V3 = std::array::from_fn(|i| a[i].min(b[i]));
+        let hi: V3 = std::array::from_fn(|i| a[i].max(b[i]));
+        let half = |i: usize| (hi[i] - lo[i]) / 2.0;
+        let r = corner.min(half(0)).min(half(1)).min(half(2)).max(0.01);
+        let stops = |i: usize| [lo[i], lo[i] + r, hi[i] - r, hi[i]];
+        let (c, s) = (tilt.cos(), tilt.sin());
+        let mid: V3 = std::array::from_fn(|i| (lo[i] + hi[i]) / 2.0);
+        let lean = |[x, y, z]: V3| -> V3 { [x, y * c + z * s, z * c - y * s] };
+        let point = |q: V3| -> Corner {
+            let inner: V3 = std::array::from_fn(|i| (hi[i] - r).min((lo[i] + r).max(q[i])));
+            let n = unit(sub(q, inner));
+            (add(mid, lean(sub(add(inner, times(n, r)), mid))), lean(n))
+        };
+        let mut out = Vec::with_capacity(324);
+        for axis in 0..3 {
+            let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
+            for face in [lo[axis], hi[axis]] {
+                let at = |i: usize, j: usize| {
+                    let mut q = [0.0; 3];
+                    q[axis] = face;
+                    q[u] = stops(u)[i];
+                    q[v] = stops(v)[j];
+                    point(q)
+                };
+                for i in 0..3 {
+                    for j in 0..3 {
+                        if face == hi[axis] {
+                            quad(&mut out, at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1));
+                        } else {
+                            quad(&mut out, at(i, j), at(i, j + 1), at(i + 1, j + 1), at(i + 1, j));
+                        }
+                    }
+                }
+            }
+        }
+        self.emit(out, color, half(0).min(half(1)).min(half(2)));
+    }
+
+    /// A shape turned round the line from `from` along `axis`, with flat pieces.
+    pub fn lathe(&self, from: V3, axis: V3, profile: Profile, color: Color, sides: usize) {
+        self.turn(from, axis, profile, color, sides, false);
+    }
+
+    /// A shape turned round the line from `from` along `axis`, the normals blended between its pieces.
+    pub fn lathe_smooth(&self, from: V3, axis: V3, profile: Profile, color: Color, sides: usize) {
+        self.turn(from, axis, profile, color, sides, true);
+    }
+
+    /// `profile` goes up the outside, so it starts at the bottom.
+    fn turn(&self, from: V3, axis: V3, profile: Profile, color: Color, sides: usize, smooth: bool) {
+        let w = unit(axis);
+        let u = unit(cross(if w[1].abs() < 0.9 { [0.0, 1.0, 0.0] } else { [1.0, 0.0, 0.0] }, w));
+        let v = cross(w, u);
+        let pieces: Vec<[f64; 2]> = profile
+            .windows(2)
+            .map(|pair| {
+                let (dr, da) = (pair[1][0] - pair[0][0], pair[1][1] - pair[0][1]);
+                let l = hypot(&[dr, da]);
+                let l = if l == 0.0 { 1.0 } else { l };
+                [da / l, -dr / l]
+            })
+            .collect();
+        let mut out = Vec::with_capacity(pieces.len() * sides * 6);
+        for i in 0..pieces.len() {
+            let blended = |k: usize| -> [f64; 2] {
+                let near: &[[f64; 2]] = if smooth { &[pieces[k.saturating_sub(1)], pieces[k.min(pieces.len() - 1)]] } else { &[pieces[i]] };
+                [near.iter().fold(0.0, |sum, n| sum + n[0]), near.iter().fold(0.0, |sum, n| sum + n[1])]
+            };
+            let at = |k: usize, side: usize| -> Corner {
+                let angle = (2.0 * PI * side as f64) / sides as f64;
+                let round = add(times(u, angle.cos()), times(v, angle.sin()));
+                let [nr, na] = blended(k);
+                (add(add(from, times(round, profile[k][0])), times(w, profile[k][1])), unit(add(times(round, nr), times(w, na))))
+            };
+            for j in 0..sides {
+                quad(&mut out, at(i, j), at(i, j + 1), at(i + 1, j + 1), at(i + 1, j));
+            }
+        }
+        self.emit(out, color, profile.iter().fold(f64::NEG_INFINITY, |max, p| max.max(p[0])));
+    }
+
+    /// A round bar from a to b, ten-sided.
+    pub fn rod(&self, a: V3, b: V3, r: f64, color: Color) {
+        self.rod_n(a, b, r, color, r, 10);
+    }
+
+    /// A round bar from a to b, thinning from radius ra to rb, ten-sided.
+    pub fn rod_to(&self, a: V3, b: V3, ra: f64, color: Color, rb: f64) {
+        self.rod_n(a, b, ra, color, rb, 10);
+    }
+
+    /// A round bar from a to b, thinning from radius ra to rb, with `sides` sides.
+    pub fn rod_n(&self, a: V3, b: V3, ra: f64, color: Color, rb: f64, sides: usize) {
+        let l = length(sub(b, a));
+        self.lathe(a, sub(b, a), &[[0.0, 0.0], [ra, 0.0], [rb, l], [0.0, l]], color, sides);
+    }
+
+    /// A ball, twelve-sided.
+    pub fn ball(&self, at: V3, r: f64, color: Color) {
+        self.ball_n(at, r, color, PI, 12);
+    }
+
+    /// A ball, or its top down to `top` radians from the pole, with `sides` sides.
+    pub fn ball_n(&self, at: V3, r: f64, color: Color, top: f64, sides: usize) {
+        const STEPS: usize = 8;
+        let profile: Vec<[f64; 2]> = (0..=STEPS)
+            .map(|i| {
+                let a = (top * (STEPS - i) as f64) / STEPS as f64;
+                [r * a.sin(), r * a.cos()]
+            })
+            .collect();
+        self.lathe_smooth(at, [0.0, 1.0, 0.0], &profile, color, sides);
+    }
+
+    /// Round bars through the points, with a joint at each bend.
+    pub fn pipe(&self, points: &[V3], r: f64, color: Color) {
+        for pair in points.windows(2) {
+            self.rod(pair[0], pair[1], r, color);
+        }
+        for &p in &points[1..points.len() - 1] {
+            self.ball(p, r, color);
+        }
+    }
+
+    /// A wheel on the axle `axis` through `at`, with a groove in its rim for the cable.
+    pub fn wheel(&self, at: V3, axis: V3, r: f64, half: f64, color: Color) {
+        self.lathe(at, axis, &[[0.0, -half], [r, -half], [r * 0.82, 0.0], [r, half], [0.0, half]], color, 14);
+    }
+
+    /// A convex outline of [x, y] pairs, counter-clockwise, stretched from z0 to z1.
+    pub fn prism(&self, outline: &[[f64; 2]], z0: f64, z1: f64, color: Color) {
+        let ring = |z: f64| -> Vec<V3> { outline.iter().map(|&[x, y]| [x, y, z]).collect() };
+        let (back, front) = (ring(z0), ring(z1));
+        let mut out = Vec::new();
+        for i in 0..outline.len() {
+            let j = (i + 1) % outline.len();
+            let n = unit(cross(sub(back[j], back[i]), [0.0, 0.0, 1.0]));
+            quad(&mut out, (back[i], n), (back[j], n), (front[j], n), (front[i], n));
+        }
+        for i in 1..outline.len() - 1 {
+            let (f, b) = ([0.0, 0.0, 1.0], [0.0, 0.0, -1.0]);
+            out.extend([(front[0], f), (front[i], f), (front[i + 1], f)]);
+            out.extend([(back[0], b), (back[i + 1], b), (back[i], b)]);
+        }
+        self.emit(out, color, 2.0);
+    }
+}
+
+fn quad(out: &mut Vec<Corner>, a: Corner, b: Corner, c: Corner, d: Corner) {
+    out.extend([a, b, c, a, c, d]);
+}
+
+/// A model's shapes in a mesh. Vertices below `stretch_below` move down with an instance's stretch;
+/// the outline is `ink` times as wide as usual.
+pub fn build_with(stretch_below: f64, ink: f64, draw: impl FnOnce(Shapes)) -> Mesh {
+    let sink = RefCell::new(Sink { floats: Vec::new(), stretch_below, ink, bone: 0.0, tint: 0.0 });
+    draw(Shapes { sink: &sink, place: Place::AsDrawn });
+    Mesh { data: sink.into_inner().floats }
+}
+
+/// A model's shapes in a mesh.
+pub fn build(draw: impl FnOnce(Shapes)) -> Mesh {
+    build_with(f64::NEG_INFINITY, 1.0, draw)
+}
+
+/// One rigid part of a posable model, drawn in its bone's own frame with the joint at the origin.
+pub struct Part<'d> {
+    pub bone: usize,
+    /// Where the figure's own color (its jacket) replaces the palette's.
+    pub tint: bool,
+    pub draw: Box<dyn Fn(Shapes) + 'd>,
+}
+
+impl<'d> Part<'d> {
+    pub fn new(bone: usize, draw: impl Fn(Shapes) + 'd) -> Self {
+        Part { bone, tint: false, draw: Box::new(draw) }
+    }
+    pub fn tinted(bone: usize, draw: impl Fn(Shapes) + 'd) -> Self {
+        Part { bone, tint: true, draw: Box::new(draw) }
+    }
+}
+
+/// A posable model: each part with its bone.
+pub fn build_parts(parts: &[Part]) -> Mesh {
+    let sink = RefCell::new(Sink { floats: Vec::new(), stretch_below: f64::NEG_INFINITY, ink: 1.0, bone: 0.0, tint: 0.0 });
+    for part in parts {
+        {
+            let mut sink = sink.borrow_mut();
+            sink.bone = part.bone as f64;
+            sink.tint = if part.tint { 1.0 } else { 0.0 };
+        }
+        (part.draw)(Shapes { sink: &sink, place: Place::AsDrawn });
+    }
+    Mesh { data: sink.into_inner().floats }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hypot_is_javascripts() {
+        assert_eq!(hypot(&[3.0, 4.0]), 5.0);
+        assert_eq!(hypot(&[0.0, -0.0, 0.0]), 0.0);
+        assert!(hypot(&[1.0, f64::NAN]).is_nan());
+        assert_eq!(js_round(2.5), 3.0);
+        assert_eq!(js_round(-2.5), -2.0);
+        assert_eq!(js_round(-0.4) as i64, 0);
+    }
+
+    #[test]
+    fn a_box_is_closed() {
+        let mesh = build(|s| s.bx([0.0, 0.0, 0.0], [2.0, 3.0, 4.0], "wall", 0.5));
+        assert_eq!(mesh.count(), 6 * 9 * 6);
+    }
+}

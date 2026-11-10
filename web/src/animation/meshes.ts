@@ -1,4 +1,4 @@
-// Draws solid models (liftModel.ts) as cartoons: flat bands of light and shade, with an ink outline
+// Draws solid models (models.ts) as cartoons: flat bands of light and shade, with an ink outline
 // and a thin white halo, like the sprites in toonFigures.ts. Both outlines are the model's back
 // faces, pushed out along the normals; the halo goes first and leaves no depth, so the model covers
 // all of it but its outer edge. Each mesh has its own list of instances, each 2 vec4: position +
@@ -8,44 +8,8 @@ import tgpu, { type TgpuRoot } from 'typegpu';
 import * as d from 'typegpu/data';
 import * as std from 'typegpu/std';
 import { hexToVec3 } from './common.ts';
-import {
-  cottages,
-  fir,
-  riddenRopeCabin,
-  riddenRopeChair,
-  riddenRopeTBar,
-  ropeCabin,
-  ropeChair,
-  ropeLoop,
-  ropeMiddleStation,
-  ropePost,
-  ropeStation,
-  ropeTBar,
-  ropeTower,
-  snowyFir,
-  stonePier,
-} from './fantasyModel.ts';
-import {
-  cableLoop,
-  chair,
-  gondola,
-  gondolaPylon,
-  houses,
-  MESH_FLOATS,
-  type Mesh,
-  middleStation,
-  PROP_SIZE,
-  pine,
-  pylon,
-  riddenChair,
-  riddenGondola,
-  riddenTBar,
-  snowyPine,
-  station,
-  tBar,
-  tBarPylon,
-} from './liftModel.ts';
 import { LOOK } from './look.ts';
+import { cableLoop, MESH_FLOATS, type Mesh, type ModelName, model, PROP_SIZE, painted } from './models.ts';
 import type { FigureFrame, LiftType, Pine, Pylon, Stage, Station, Vec3 } from './stage.ts';
 import { SAMPLES } from './terrainLayer.ts';
 
@@ -76,7 +40,7 @@ export function createMeshLayer(
 ) {
   const data = new Float32Array(Math.max(1, capacity) * FLOATS);
   const vertices = root.createBuffer(d.arrayOf(d.vec4f, mesh.data.length / 4)).$usage('storage');
-  vertices.write(mesh.data.buffer as ArrayBuffer);
+  vertices.write(painted(mesh).buffer as ArrayBuffer);
   const instances = root.createBuffer(d.arrayOf(d.vec4f, data.length / 4)).$usage('storage');
   const vertexData = vertices.as('readonly');
   const instanceData = instances.as('readonly');
@@ -209,43 +173,41 @@ export function createMeshLayer(
   };
 }
 
-/** The parts a lift is built from, all to the same measurements (LOOK.lift3d). */
+/** The models a lift is built from, all to the same measurements (LOOK.lift3d), and whether its cable is rope. */
 export type LiftKit = {
-  pylon: Mesh;
-  station: Mesh;
-  middleStation: Mesh;
-  chair: Mesh;
-  riddenChair: Mesh;
-  cable(points: Vec3[]): Mesh;
+  pylon: ModelName;
+  station: ModelName;
+  middleStation: ModelName;
+  chair: ModelName;
+  riddenChair: ModelName;
+  rope: boolean;
 };
 /** The steel chairlift of the ski days. */
-export const STEEL_LIFT: LiftKit = { pylon, station, middleStation, chair, riddenChair, cable: (points) => cableLoop(points) };
-
-const steelCable = (points: Vec3[]) => cableLoop(points);
-/** The gondola: cabins, on heavier pylons. */
-export const GONDOLA_LIFT: LiftKit = {
-  pylon: gondolaPylon,
-  station,
-  middleStation,
-  chair: gondola,
-  riddenChair: riddenGondola,
-  cable: steelCable,
+export const STEEL_LIFT: LiftKit = {
+  pylon: 'pylon',
+  station: 'station',
+  middleStation: 'middleStation',
+  chair: 'chair',
+  riddenChair: 'riddenChair',
+  rope: false,
 };
+/** The gondola: cabins, on heavier pylons. */
+export const GONDOLA_LIFT: LiftKit = { ...STEEL_LIFT, pylon: 'gondolaPylon', chair: 'gondola', riddenChair: 'riddenGondola' };
 /** The T-bar: bars wound in going back, pulled out to the snow with you on them, on slim pylons. */
-export const T_BAR_LIFT: LiftKit = { pylon: tBarPylon, station, middleStation, chair: tBar, riddenChair: riddenTBar, cable: steelCable };
+export const T_BAR_LIFT: LiftKit = { ...STEEL_LIFT, pylon: 'tBarPylon', chair: 'tBar', riddenChair: 'riddenTBar' };
 /** The rope lift with swing benches, the chairlift's counterpart. */
 export const ROPE_CHAIR_LIFT: LiftKit = {
-  pylon: ropeTower,
-  station: ropeStation,
-  middleStation: ropeMiddleStation,
-  chair: ropeChair,
-  riddenChair: riddenRopeChair,
-  cable: ropeLoop,
+  pylon: 'ropeTower',
+  station: 'ropeStation',
+  middleStation: 'ropeMiddleStation',
+  chair: 'ropeChair',
+  riddenChair: 'riddenRopeChair',
+  rope: true,
 };
 /** The rope lift with cabins on stone piers, the gondola's counterpart. */
-export const ROPE_GONDOLA_LIFT: LiftKit = { ...ROPE_CHAIR_LIFT, pylon: stonePier, chair: ropeCabin, riddenChair: riddenRopeCabin };
+export const ROPE_GONDOLA_LIFT: LiftKit = { ...ROPE_CHAIR_LIFT, pylon: 'stonePier', chair: 'ropeCabin', riddenChair: 'riddenRopeCabin' };
 /** The rope lift with wooden T-bars on single posts, the T-bar's counterpart. */
-export const ROPE_T_BAR_LIFT: LiftKit = { ...ROPE_CHAIR_LIFT, pylon: ropePost, chair: ropeTBar, riddenChair: riddenRopeTBar };
+export const ROPE_T_BAR_LIFT: LiftKit = { ...ROPE_CHAIR_LIFT, pylon: 'ropePost', chair: 'ropeTBar', riddenChair: 'riddenRopeTBar' };
 
 export type { LiftType };
 /** Each kind of lift in each world, the one a counterpart of the other. */
@@ -277,9 +239,9 @@ export function createLiftStage(
     },
     skier() {},
     layers(root, depthFormat) {
-      const pylonLayer = createMeshLayer(root, kit.pylon, pylons.length, unit, depthFormat);
-      const stationLayer = createMeshLayer(root, kit.station, stations.length, unit, depthFormat);
-      const middleLayer = createMeshLayer(root, kit.middleStation, stations.length, unit, depthFormat);
+      const pylonLayer = createMeshLayer(root, model(kit.pylon), pylons.length, unit, depthFormat);
+      const stationLayer = createMeshLayer(root, model(kit.station), stations.length, unit, depthFormat);
+      const middleLayer = createMeshLayer(root, model(kit.middleStation), stations.length, unit, depthFormat);
       const fixed = [pylonLayer, stationLayer, middleLayer];
       pylons.forEach(({ foot, top, yaw }) => {
         pylonLayer.add({ at: top, yaw, stretch: (top[1] - foot[1]) / unit - LOOK.lift3d.cableHeight });
@@ -288,15 +250,15 @@ export function createLiftStage(
         (middle ? middleLayer : stationLayer).add({ at, yaw, pitch });
       });
       if (cable.length) {
-        const cableLayer = createMeshLayer(root, kit.cable(cable), 1, unit, depthFormat);
+        const cableLayer = createMeshLayer(root, cableLoop(cable, kit.rope), 1, unit, depthFormat);
         cableLayer.add({ at: [0, 0, 0], yaw: 0 });
         fixed.push(cableLayer);
       }
       fixed.forEach((layer) => {
         layer.upload();
       });
-      const chairLayer = createMeshLayer(root, kit.chair, chairCount, unit, depthFormat);
-      const riddenLayer = createMeshLayer(root, kit.riddenChair, riders, unit, depthFormat);
+      const chairLayer = createMeshLayer(root, model(kit.chair), chairCount, unit, depthFormat);
+      const riddenLayer = createMeshLayer(root, model(kit.riddenChair), riders, unit, depthFormat);
       return {
         drawFixed: (frame, color, depth) =>
           fixed.forEach((layer) => {
@@ -397,10 +359,10 @@ export function withLift(toon: Stage, lift: Stage): Stage {
 }
 
 /** The solid trees and houses of a world, each PROP_SIZE tall: a tree with snow and one without, and a house for each roof. */
-export type PropKit = { snowyTree: Mesh; tree: Mesh; houses: Mesh[] };
-export const CARTOON_PROPS: PropKit = { snowyTree: snowyPine, tree: pine, houses };
-/** The fantasy world's: firs for pines, a cottage for each house, its thatch for the roof's color. */
-export const FANTASY_PROPS: PropKit = { snowyTree: snowyFir, tree: fir, houses: cottages };
+export type PropKit = { snowyTree: ModelName; tree: ModelName; houses: ModelName[] };
+export const CARTOON_PROPS: PropKit = { snowyTree: 'snowyPine', tree: 'pine', houses: ['house', 'houseOrange', 'houseBrown'] };
+/** The fantasy world's: firs for pines, a cottage for each house, its thatch for the roof's color: fresh, mossy, weathered. */
+export const FANTASY_PROPS: PropKit = { snowyTree: 'snowyFir', tree: 'fir', houses: ['cottage', 'cottageMoss', 'cottageDark'] };
 
 /**
  * Trees and houses as solid models, in place of the flat ones (createToonStage in sprites.ts): the
@@ -418,13 +380,13 @@ export function createSolidPropStage(pines: Pine[], unit: () => number, ride = f
     chair() {},
     skier() {},
     layers(root, depthFormat) {
-      const treeLayer = createMeshLayer(root, ride ? kit.tree : kit.snowyTree, trees.length, unit, depthFormat);
+      const treeLayer = createMeshLayer(root, model(ride ? kit.tree : kit.snowyTree), trees.length, unit, depthFormat);
       trees.forEach(({ foot, size }) => {
         treeLayer.add({ at: foot, yaw: turn(foot), size: size / PROP_SIZE });
       });
-      const houseLayers = kit.houses.map((mesh, roof) => {
+      const houseLayers = kit.houses.map((name, roof) => {
         const mine = built.filter((p) => roofOf(p.shade) === roof);
-        const layer = createMeshLayer(root, mesh, mine.length, unit, depthFormat);
+        const layer = createMeshLayer(root, model(name), mine.length, unit, depthFormat);
         mine.forEach(({ foot, size }) => {
           layer.add({ at: foot, yaw: turn(foot), size: size / PROP_SIZE });
         });

@@ -19,7 +19,9 @@ const WOOD = hexToVec3(LOOK.colors.deck);
 const PINE = hexToVec3(LOOK.toon.pine);
 const PINE_DARK = hexToVec3(LOOK.toon.pineShade);
 const TRUNK = hexToVec3(LOOK.toon.trunk);
-const SNOW_CAP = d.vec3f(0.98, 0.99, 1);
+const SNOW_CAP = hexToVec3(LOOK.models.snow);
+const ROOF_ORANGE = hexToVec3(LOOK.models.roofOrange);
+const ROOF_BROWN = hexToVec3(LOOK.models.roofBrown);
 
 /** Distance from p to the segment a-b. */
 const segmentDistance = (p: d.v2f, a: d.v2f, b: d.v2f) => {
@@ -121,7 +123,7 @@ export const houseFigure = (p: d.v2f, g: d.v2f, size: number, shade: number, aa:
   s = paint(s, WALL, boxDistance(q, d.vec2f(0, size * 0.24), d.vec2f(w, size * 0.24), size * 0.03), size * 0.1, aa);
   s = paint(s, WINDOW, boxDistance(q, d.vec2f(-w * 0.35, size * 0.26), d.vec2f(size * 0.08, size * 0.09), 0.1), size * 0.05, aa);
   s = paint(s, WOOD, boxDistance(q, d.vec2f(w * 0.42, size * 0.15), d.vec2f(size * 0.08, size * 0.15), 0.1), size * 0.05, aa);
-  const roof = std.mix(std.mix(ROOF, d.vec3f(0.88, 0.5, 0.25), std.step(0.4, shade)), d.vec3f(0.6, 0.36, 0.28), std.step(0.75, shade));
+  const roof = std.mix(std.mix(ROOF, ROOF_ORANGE, std.step(0.4, shade)), ROOF_BROWN, std.step(0.75, shade));
   s = paint(s, roof, triangleDistance(q, d.vec2f(0, size * 0.92), w * 1.4, size * 0.44), size * 0.12, aa);
   return finish(s, aa, std.max(size * 0.025, 0.35));
 };

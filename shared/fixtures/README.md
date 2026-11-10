@@ -12,9 +12,9 @@ cd core && cargo test        # ...or the native core
 cd web && npm run fixtures   # writes them again from the WebAssembly, after a deliberate change
 ```
 
-The engine's fixtures (lifts, motion, props, camera) also hold to `shared/look.json`: the core
-spreads and colors by its `lift3d`, `pines`, `rides.props`, `pistes.widthM` and `trail`, so a change
-there is a deliberate change too.
+The engine's fixtures (lifts, motion, props, camera, models) also hold to `shared/look.json`: the
+core spreads, builds and colors by its `lift3d`, `skierMesh`, `pines`, `rides.props`, `pistes.widthM`
+and `trail`, so a change there is a deliberate change too.
 
 `inputs/` holds GPX files made only for the fixtures. `hintertux-przerwy.gpx` is points 500–1299
 of `samples/hintertux.gpx` with two holes cut out: points 520–759, a lift ridden with the watch
@@ -193,3 +193,30 @@ the shot again, with the user's orbit turning and zooming and a jump every 25 fr
 wrote them first; the Rust core (`core/trailrider-core/src/camera.rs`) frames them within a
 relative 1e-12, and its WebAssembly wrote them again
 (`core/trailrider-core/tests/camera_fixtures.rs` holds the native build to them).
+
+## Models
+
+`web/src/animation/models.test.ts` writes, in `models/`, the solid models the core builds
+(`core/trailrider-core/src/models`): every lift, tree, house and building of both worlds, and every
+figure with its bones in a few poses. The engine's TypeScript (`liftModel.ts`, `fantasyModel.ts`,
+`parts.ts`, `rig.ts` and the figures' `*Mesh.ts`) wrote them first; the Rust core builds the same,
+its WebAssembly to the bit, natively with a few floats in a hundred off in their last bit (the
+platform's `sin` and `cos`), the poses to the bit. `core/trailrider-core/tests/models_fixtures.rs`
+holds the native build to them, the floats within 2e-5 of the larger of 1 and their size, the bone,
+palette index, tint and stretch exactly.
+
+A model is triangles, three vertices each, 16 float32 a vertex: position `x, y, z` and 1 if it moves
+down with an instance's stretch (a pylon's foot, a T-bar's strap); normal `x, y, z` and the bone it
+moves with (0 for a model that moves whole); its color's index in `palette.json`, 0, 0, and 1 where a
+figure's own color (its jacket) replaces the palette's; and the way its outline is pushed out (the
+normals averaged where corners meet, times the outline's width), then 0. Units are pixels of the
+wide view: x to the model's right, y up, z forward.
+
+| File | What |
+|---|---|
+| `palette.json` | The models' colors in order, `[name, "#rrggbb"]` each, from `shared/look.json` (`colors`, `skierLook`, `sports`, `fantasy`, `lifts`, `models`, then `chair.seat`, `toon.pine`, `toon.pineShade`, `toon.trunk`). A color change there leaves the meshes as they are |
+| `meshes.json` | How many vertices each model has, and the `loop` of points the two cables go round |
+| `meshes/<name>.f32` | Each model; `cable` and `rope` are the steel and the fantasy cable round `loop` |
+| `figures.json` | The `poses` (`crouch`, `lean`, `turn`, `slope`, `phase`), and each figure's `bones`, `height` at a middling pose (scaled model units) and vertex `count` |
+| `figures/<name>.f32` | Each figure's mesh, every part in its bone's frame |
+| `figures/<name>.poses.f32` | Its bones in each pose, one after another: 16 float32 a bone, column-major |

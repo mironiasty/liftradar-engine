@@ -1,8 +1,8 @@
 // How the day looks: colors (hex) and proportions. The numbers live in shared/look.json, which the
 // Rust core reads too (core/trailrider-core/src/look.rs) and tools/look.mjs turns into Swift and
-// Kotlin; this file only types them and says what each one is. The solid shapes are in
-// liftModel.ts (the lift) and the figure files (skierMesh.ts, cyclistMesh.ts and the rest, on
-// rig.ts and parts.ts); the flat ones in toonFigures.ts (trees, houses, the marker). `npm run dev`
+// Kotlin; this file only types them and says what each one is. The solid shapes are the core's
+// (core/trailrider-core/src/models, through models.ts); the flat ones in toonFigures.ts (trees,
+// houses, the marker). `npm run dev`
 // shows changes to look.json at once on /figures-cartoon.html, /figures-fantasy.html, /sheet.html
 // and the real scene; what the core spreads by them (lifts, pines, the trail's colors) after it
 // is built again, which `npm run dev` does as it starts.
@@ -33,7 +33,7 @@ export type Look = {
     followZoom: number;
   };
 
-  /** The lift (liftModel.ts). Sizes are the same pixels as above. */
+  /** The lift (the core's models/lift.rs). Sizes are the same pixels as above. */
   lift3d: {
     /** The chair and its rider's skis have to clear the ground under it. */
     cableHeight: number;
@@ -49,7 +49,7 @@ export type Look = {
     haloWidth: number;
   };
 
-  /** The skier (skierMesh.ts). Built at the chair's scale, like the rider on it, and brought down by `scale`, so both are the same person. */
+  /** The skier (the core's models/skier.rs). Built at the chair's scale, like the rider on it, and brought down by `scale`, so both are the same person. */
   skierMesh: {
     scale: number;
     /** Never shorter than this on screen, or you'd lose them in the wide view. */
@@ -63,7 +63,7 @@ export type Look = {
 
   /** Bike rides, regular and mountain biking: the rider's jacket for each, and the street map under them, repainted flat. */
   rides: {
-    /** The cyclists themselves are cyclistMesh.ts, colored in `sports`. */
+    /** The cyclists themselves are the core's models/cyclist.rs, colored in `sports`. */
     road: { jacket: Color };
     mountain: { jacket: Color };
     /** A figure unit in metres, at most: on a long ride the map's scale would make a giant. */
@@ -157,9 +157,9 @@ export type Look = {
   };
 
   /**
-   * The fantasy world's models (fantasyModel.ts): an old, lived-in countryside of thatch, timber and
-   * stone, with the canvas's muted purple on the castle's roofs. The figures are the same people,
-   * dressed for it (DRESS in parts.ts): `tunic` where a figure's own color isn't given, `horse` a bay
+   * The fantasy world's models (the core's models/fantasy.rs): an old, lived-in countryside of
+   * thatch, timber and stone, with the canvas's muted purple on the castle's roofs. The figures are
+   * the same people, dressed for it (FANTASY in models/parts.rs): `tunic` where a figure's own color isn't given, `horse` a bay
    * under the road riders, `pony` a dun, sturdier, under the mountain riders.
    */
   fantasy: Record<
@@ -206,17 +206,20 @@ export type Look = {
 
   chair: { seat: Color };
 
-  /** The other kinds of lift (liftModel.ts): the gondola's cabin and the T-bar. */
+  /** The other kinds of lift (models/lift.rs): the gondola's cabin and the T-bar. */
   lifts: Record<'cabin' | 'glass' | 'tbar', Color>;
 
   /**
-   * The other sports' figures (snowboarderMesh.ts, cyclistMesh.ts, runnerMesh.ts), after the
+   * The other sports' figures (the core's models/snowboarder.rs, cyclist.rs, runner.rs), after the
    * trailrider app's icons. They share the skier's face, outfit and gloves. `mtbFrame` is the
    * mountain bike, `mtbHelmet` its rider's full-face helmet.
    */
   sports: Record<'board' | 'frame' | 'mtbFrame' | 'mtbHelmet' | 'tyre' | 'crank' | 'shoe', Color>;
 
   lift: { cable: Color };
+
+  /** The solid models' colors that are nobody else's: snow on roofs and trees, and the houses' other two roofs (the first is `colors.roof`). */
+  models: Record<'snow' | 'roofOrange' | 'roofBrown', Color>;
 
   /** A ride draws itself, and stays (a ski day leaves grooves instead). */
   trail: {

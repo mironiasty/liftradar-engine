@@ -10,16 +10,12 @@
 import tgpu from 'typegpu';
 import * as d from 'typegpu/data';
 import { autoResize, rgb } from './common.ts';
-import { cyclist, mountainBiker } from './cyclistMesh.ts';
 import { requireWebGPU, segmented, setStatus } from './dev.ts';
-import { FANTASY_FIGURE } from './horseMesh.ts';
 import { LOOK } from './look.ts';
 import { CARTOON_PROPS, createLiftStage, createSolidPropStage, FANTASY_PROPS, LIFT_KITS, type LiftType, withLift } from './meshes.ts';
+import { cyclist, FANTASY_FIGURE, mountainBiker, runner, skier, snowboarder } from './models.ts';
 import { cameraMatrices, createOrbit } from './orbit.ts';
 import { type Figure, withFigures } from './rig.ts';
-import { runner } from './runnerMesh.ts';
-import { skier } from './skierMesh.ts';
-import { snowboarder } from './snowboarderMesh.ts';
 import { createToonStage } from './sprites.ts';
 import type { Pine, Pylon, Station, Vec3 } from './stage.ts';
 import { createTargets, SAMPLES } from './terrainLayer.ts';

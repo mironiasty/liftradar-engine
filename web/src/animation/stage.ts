@@ -1,5 +1,5 @@
 // What draws the figures of the day. main.ts works out where everything is; a stage draws it:
-// sprites.ts the flat ones (trees, houses, cyclists), meshes.ts the lift and skierMesh.ts the skiers.
+// sprites.ts the flat ones (trees, houses, cyclists), meshes.ts the solid lift, trees and houses, and rig.ts the figures.
 
 import type { TgpuRoot } from 'typegpu';
 import type * as d from 'typegpu/data';

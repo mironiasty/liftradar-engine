@@ -180,6 +180,11 @@ enum Look {
     enum Lift {
         static let cable: Color = Color(hex: 0x3F4046)
     }
+    enum Models {
+        static let snow: Color = Color(hex: 0xFAFCFF)
+        static let roofOrange: Color = Color(hex: 0xE0803F)
+        static let roofBrown: Color = Color(hex: 0x995C47)
+    }
     enum Trail {
         static let speedStops: [Double] = [5.0, 15.0, 25.0, 35.0, 45.0, 60.0]
         static let speedColors: [Color] = [Color(hex: 0xEC8583), Color(hex: 0xE34948), Color(hex: 0xC8302F), Color(hex: 0xA3211F), Color(hex: 0x7D1715), Color(hex: 0x5C0F0D)]
