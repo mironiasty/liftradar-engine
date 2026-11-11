@@ -24,7 +24,7 @@ const DEPTH_FORMAT = 'depth24plus';
 const SUN = { sunDir: d.vec3f(-0.5, 0.75, 0.45).mul(1 / Math.hypot(0.5, 0.75, 0.45)), sunColor: d.vec3f(1, 1, 1) };
 const BACKGROUNDS: Record<string, [number, number, number, number]> = {
   snow: [0.96, 0.97, 0.98, 1],
-  sky: [0.84, 0.88, 0.93, 1],
+  sky: [...(LOOK.shading.sky as [number, number, number]), 1],
   rock: [0.36, 0.36, 0.35, 1],
 };
 

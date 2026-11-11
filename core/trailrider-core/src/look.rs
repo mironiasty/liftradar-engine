@@ -24,6 +24,29 @@ pub struct Look {
     pub rides: Rides,
     pub pistes: Pistes,
     pub trail: Trail,
+    /// Light and shade; the core uses only the sun's and the fog's numbers.
+    pub shading: Shading,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Shading {
+    /// The land fades into the sky from `fog_near` to `fog_far` times the wide view's distance.
+    pub fog_near: f64,
+    pub fog_far: f64,
+    pub sun: SunLook,
+}
+
+/// The sun's light: never lower than `min_elevation_deg`; warmer below `warm_below_deg`, fully so
+/// `warm_over_deg` lower, its green and blue down by `warm_green` and `warm_blue`.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SunLook {
+    pub min_elevation_deg: f64,
+    pub warm_below_deg: f64,
+    pub warm_over_deg: f64,
+    pub warm_green: f64,
+    pub warm_blue: f64,
 }
 
 #[derive(Debug, Deserialize)]

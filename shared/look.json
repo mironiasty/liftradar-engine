@@ -9,6 +9,69 @@
     "trackHalfPx": 3.4,
     "followZoom": 4
   },
+  "shading": {
+    "sky": [0.84, 0.88, 0.93],
+    "bandsFrom": [0.17, 0.42, 0.68],
+    "bandsTo": [0.2, 0.45, 0.71],
+    "bandsWeight": [0.34, 0.33, 0.33],
+    "ridgeInk": {
+      "color": [0.2, 0.27, 0.45],
+      "strength": 0.8,
+      "facingFrom": 0.1,
+      "facingTo": 0.17
+    },
+    "snowShade": [0.56, 0.68, 0.9],
+    "rock": {
+      "shade": [0.34, 0.33, 0.4],
+      "lit": [0.62, 0.57, 0.53],
+      "steepFrom": 0.69,
+      "steepTo": 0.68
+    },
+    "groove": {
+      "steep": 2,
+      "wallInShadow": 0.4,
+      "packed": [0.93, 0.95, 0.99],
+      "packedFast": [0.82, 0.85, 0.92],
+      "floorFrom": 0.4,
+      "floorTo": 0.7,
+      "wallShade": [0.7, 0.76, 0.88],
+      "wallStrength": 1.6,
+      "outline": 1.5,
+      "fastKmh": 60
+    },
+    "street": {
+      "shade": 0.72,
+      "lit": 1.06
+    },
+    "water": {
+      "shallows": [0.56, 0.86, 0.87],
+      "water": [0.32, 0.72, 0.86],
+      "deep": [0.27, 0.64, 0.83],
+      "shallowsPx": 9,
+      "deepPx": 30,
+      "glint": [0.93, 0.98, 1],
+      "glintStrength": 0.4
+    },
+    "edgeHaze": 0.09,
+    "fogNear": 1.2,
+    "fogFar": 3,
+    "models": {
+      "shade": [0.74, 0.77, 0.87],
+      "sunTint": 0.3,
+      "bandFrom": 0.02,
+      "bandTo": 0.1,
+      "highlight": 0.07,
+      "highlightFrom": 0.62,
+      "highlightTo": 0.7
+    },
+    "sun": {
+      "minElevationDeg": 3,
+      "warmBelowDeg": 25,
+      "warmOverDeg": 22,
+      "warmGreen": 0.16,
+      "warmBlue": 0.34
+    }
+  },
   "lift3d": {
     "cableHeight": 27,
     "cableGap": 8,

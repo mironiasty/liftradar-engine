@@ -273,7 +273,7 @@ final class DayRenderer: NSObject, MTKViewDelegate {
 
         // The picture, resolved onto the screen or, on the fantasy map, for its finish.
         let picture = MTLRenderPassDescriptor()
-        let sky = fantasy ? Look.FantasyMap.sky.simd : SIMD4<Float>(0.84, 0.88, 0.93, 1)
+        let sky = fantasy ? Look.FantasyMap.sky.simd : SIMD4<Float>(Look.Shading.sky.map { Float($0) } + [1])
         picture.colorAttachments[0].texture = msaa
         picture.colorAttachments[0].resolveTexture = fantasy ? resolved : drawable.texture
         picture.colorAttachments[0].loadAction = .clear

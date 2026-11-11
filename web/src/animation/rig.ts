@@ -6,7 +6,7 @@
 import tgpu, { type TgpuRoot } from 'typegpu';
 import * as d from 'typegpu/data';
 import * as std from 'typegpu/std';
-import { hexToVec3, rgb } from './common.ts';
+import { hexToVec3, rgb, vec3Of } from './common.ts';
 import { LOOK } from './look.ts';
 import { MESH_FLOATS, type Mesh, painted } from './models.ts';
 import { FOVY } from './orbit.ts';
@@ -38,7 +38,9 @@ export type Figure = {
 const FLOATS = 12; // per instance: position + yaw, nothing yet, jacket
 const INK = hexToVec3(LOOK.toon.ink);
 const HALO = d.vec3f(1, 1, 1);
-const SHADE = d.vec3f(0.74, 0.77, 0.87);
+// Two bands of light and a slight highlight, as on the solid models (LOOK.shading.models).
+const M = LOOK.shading.models;
+const SHADE = vec3Of(M.shade);
 const INK_WIDTH = d.f32(LOOK.lift3d.inkWidth);
 const INK_HALO = d.f32(LOOK.lift3d.inkWidth + LOOK.lift3d.haloWidth);
 const INK_PX = d.f32(LOOK.skierMesh.inkMinPx);
@@ -127,9 +129,9 @@ function createFigureLayer(root: TgpuRoot, figure: Figure, capacity: number, uni
   })(({ normal, color }) => {
     'use gpu';
     const sun = std.dot(std.normalize(normal), params.$.sunDir);
-    const lit = SHADE.add(params.$.sunColor.mul(0.3));
-    const band = std.smoothstep(0.02, 0.1, sun);
-    const bright = 1 + 0.07 * std.smoothstep(0.62, 0.7, sun);
+    const lit = SHADE.add(params.$.sunColor.mul(M.sunTint));
+    const band = std.smoothstep(M.bandFrom, M.bandTo, sun);
+    const bright = 1 + M.highlight * std.smoothstep(M.highlightFrom, M.highlightTo, sun);
     return d.vec4f(color.mul(std.mix(SHADE, lit, band)).mul(bright), 1);
   });
 

@@ -16,7 +16,7 @@ use trailrider_core::motion::{CYCLE_RATE, HOLD_S, Motion, Pace, Shot, ShotTuning
 use trailrider_core::plan::DayPlan;
 use trailrider_core::props::{PisteTest, Prop, scatter_pines, scatter_props};
 use trailrider_core::ski::PisteColour;
-use trailrider_core::sun::sun_position;
+use trailrider_core::sun::{sun_light, sun_position};
 use trailrider_core::{Activity, Day, DayKind, DayMeta};
 
 /// Which world the day is drawn in.
@@ -402,14 +402,6 @@ impl Scene {
 }
 
 /// Light direction and color for the land: low sun is warmer and casts long shadows (sun.ts).
-fn sun_light(elevation_deg: f64, azimuth_deg: f64) -> ([f64; 3], [f64; 3]) {
-    let rad = PI / 180.0;
-    let el = elevation_deg.max(3.0) * rad;
-    let az = azimuth_deg * rad;
-    let warm = ((25.0 - elevation_deg) / 22.0).clamp(0.0, 1.0);
-    ([az.sin() * el.cos(), el.sin(), -az.cos() * el.cos()], [1.0, 1.0 - 0.16 * warm, 1.0 - 0.34 * warm])
-}
-
 /// A WebGPU-style matrix (depth 0 to 1) for OpenGL's clip space (depth -1 to 1).
 fn for_gl(m: [f64; 16]) -> Vec<f32> {
     let mut out = m;
@@ -652,7 +644,10 @@ impl Scene {
 
         let [lng, lat] = self.lng_lat;
         let sun = sun_position(&self.meta.date, lat, lng, self.day_start + t, f64::from(self.meta.utc_offset_s) / 3600.0);
-        let (sun_dir, sun_color) = sun.map_or(([0.0, 1.0, 0.0], [1.0, 1.0, 1.0]), |s| sun_light(s.elevation, s.azimuth));
+        let (sun_dir, sun_color) = sun.map_or(([0.0, 1.0, 0.0], [1.0, 1.0, 1.0]), |s| {
+            let light = sun_light(s.elevation, s.azimuth);
+            (light.dir, light.color)
+        });
         let ride = self.ground == Ground::Street;
         let groove =
             if ride { 0.0 } else { look::number(&["toon", "trackHalfPx"]) * self.px_m * (view.distance / live.wide_distance).sqrt() };
@@ -662,8 +657,8 @@ impl Scene {
             eye: f32s(eye_of(&view)),
             sun_dir: f32s(sun_dir),
             sun_color: f32s(sun_color),
-            fog_near: (live.wide.distance * 1.2) as f32,
-            fog_far: (live.wide.distance * 3.0) as f32,
+            fog_near: (live.wide.distance * trailrider_core::look::look().shading.fog_near) as f32,
+            fog_far: (live.wide.distance * trailrider_core::look::look().shading.fog_far) as f32,
             time: t as f32,
             prop_unit: live.prop_unit as f32,
             groove_half_m: groove as f32,

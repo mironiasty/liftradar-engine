@@ -7,7 +7,7 @@
 import tgpu, { type TgpuRoot } from 'typegpu';
 import * as d from 'typegpu/data';
 import * as std from 'typegpu/std';
-import { hexToVec3 } from './common.ts';
+import { hexToVec3, vec3Of } from './common.ts';
 import { LOOK } from './look.ts';
 import { cableLoop, MESH_FLOATS, type Mesh, type ModelName, model, PROP_SIZE, painted } from './models.ts';
 import type { FigureFrame, LiftType, Pine, Pylon, Stage, Station, Vec3 } from './stage.ts';
@@ -16,7 +16,15 @@ import { SAMPLES } from './terrainLayer.ts';
 const FLOATS = 8;
 const INK = hexToVec3(LOOK.toon.ink);
 const HALO = d.vec3f(1, 1, 1);
-const SHADE = d.vec3f(0.74, 0.77, 0.87);
+// Two bands of light and a slight highlight (LOOK.shading.models).
+const M = LOOK.shading.models;
+const SHADE = vec3Of(M.shade);
+const SUN_TINT = M.sunTint;
+const BAND_FROM = M.bandFrom;
+const BAND_TO = M.bandTo;
+const HIGHLIGHT = M.highlight;
+const HIGHLIGHT_FROM = M.highlightFrom;
+const HIGHLIGHT_TO = M.highlightTo;
 const INK_WIDTH = d.f32(LOOK.lift3d.inkWidth);
 const HALO_WIDTH = d.f32(LOOK.lift3d.inkWidth + LOOK.lift3d.haloWidth);
 
@@ -92,9 +100,9 @@ export function createMeshLayer(
   })(({ normal, color }) => {
     'use gpu';
     const sun = std.dot(std.normalize(normal), params.$.sunDir);
-    const lit = SHADE.add(params.$.sunColor.mul(0.3));
-    const band = std.smoothstep(0.02, 0.1, sun);
-    const bright = 1 + 0.07 * std.smoothstep(0.62, 0.7, sun);
+    const lit = SHADE.add(params.$.sunColor.mul(SUN_TINT));
+    const band = std.smoothstep(BAND_FROM, BAND_TO, sun);
+    const bright = 1 + HIGHLIGHT * std.smoothstep(HIGHLIGHT_FROM, HIGHLIGHT_TO, sun);
     return d.vec4f(color.mul(std.mix(SHADE, lit, band)).mul(bright), 1);
   });
 

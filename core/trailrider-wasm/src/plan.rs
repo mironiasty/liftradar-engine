@@ -38,3 +38,10 @@ pub fn sun_position(date: &str, lat: f64, lng: f64, local_seconds: f64, utc_offs
         .ok_or_else(|| JsError::new(&format!("not a date: {date}")))?;
     Ok(vec![sun.elevation, sun.azimuth])
 }
+
+/// The sun's light for an elevation and azimuth in degrees: its direction x, y, z, then its color r, g, b.
+#[wasm_bindgen(js_name = sunLight)]
+pub fn sun_light(elevation_deg: f64, azimuth_deg: f64) -> Vec<f64> {
+    let light = trailrider_core::sun::sun_light(elevation_deg, azimuth_deg);
+    [light.dir, light.color].concat()
+}

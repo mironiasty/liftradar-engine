@@ -41,8 +41,8 @@ export const Params = d.struct({
 const DEPTH_FORMAT = 'depth24plus';
 export const LIFT_PIECES = 24; // straight pieces per cable, so it can clear the ground in between
 const TRACKS_SIZE = 2048;
-const GROOVE_OUTLINE = 1.5; // the dark edge around a groove reaches this many times its half width
-const GROOVE_FAST_KMH = 60; // the groove is at its deepest at this speed
+const GROOVE_OUTLINE = LOOK.shading.groove.outline; // the dark edge around a groove reaches this many times its half width
+const GROOVE_FAST_KMH = LOOK.shading.groove.fastKmh; // the groove is at its deepest at this speed
 
 export const TrackParams = d.struct({
   time: d.f32,

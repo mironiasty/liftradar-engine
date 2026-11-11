@@ -9,7 +9,7 @@ import tgpu, { type TgpuRoot } from 'typegpu';
 import * as d from 'typegpu/data';
 import * as std from 'typegpu/std';
 import type { MapStyle } from '../animation-api';
-import { hexToVec3, rgb } from './common.ts';
+import { hexToVec3, rgb, vec3Of } from './common.ts';
 import { LOOK } from './look.ts';
 
 export const TerrainParams = d.struct({
@@ -24,16 +24,43 @@ export const TerrainParams = d.struct({
   time: d.f32, // real seconds, for moving water
 });
 
-const SKY = d.vec3f(0.84, 0.88, 0.93); // pale winter sky
-const SKY_RGBA = [0.84, 0.88, 0.93, 1] as const;
+// Light, shade and ink, the same in every engine (LOOK.shading, docs/look-spec.md).
+const S = LOOK.shading;
+const SKY = vec3Of(S.sky); // pale winter sky
+const SKY_RGBA = [...S.sky, 1] as const;
 
 // How water is repainted, from the shore out, with the distances in pixels of the map.
-const SHALLOWS = d.vec3f(0.56, 0.86, 0.87);
-const WATER = d.vec3f(0.32, 0.72, 0.86);
-const DEEP = d.vec3f(0.27, 0.64, 0.83);
-const SHALLOWS_PX = d.f32(9);
-const DEEP_PX = d.f32(30);
-const EDGE_HAZE = d.f32(0.09); // of the map's width: the land melts into the sky over this much
+const SHALLOWS = vec3Of(S.water.shallows);
+const WATER = vec3Of(S.water.water);
+const DEEP = vec3Of(S.water.deep);
+const SHALLOWS_PX = d.f32(S.water.shallowsPx);
+const DEEP_PX = d.f32(S.water.deepPx);
+const GLINT = vec3Of(S.water.glint);
+const GLINT_STRENGTH = S.water.glintStrength;
+const EDGE_HAZE = d.f32(S.edgeHaze); // of the map's width: the land melts into the sky over this much
+
+const [BAND_FROM_1, BAND_FROM_2, BAND_FROM_3] = S.bandsFrom as [number, number, number];
+const [BAND_TO_1, BAND_TO_2, BAND_TO_3] = S.bandsTo as [number, number, number];
+const [BAND_WEIGHT_1, BAND_WEIGHT_2, BAND_WEIGHT_3] = S.bandsWeight as [number, number, number];
+const SNOW_SHADE = vec3Of(S.snowShade);
+const ROCK_SHADE = vec3Of(S.rock.shade);
+const ROCK_LIT = vec3Of(S.rock.lit);
+const BARE_FROM = S.rock.steepFrom;
+const BARE_TO = S.rock.steepTo;
+const RIDGE_INK = vec3Of(S.ridgeInk.color);
+const RIDGE_STRENGTH = S.ridgeInk.strength;
+const FACING_FROM = S.ridgeInk.facingFrom;
+const FACING_TO = S.ridgeInk.facingTo;
+const G = S.groove;
+const WALL_IN_SHADOW = G.wallInShadow;
+const PACKED = vec3Of(G.packed);
+const PACKED_FAST = vec3Of(G.packedFast);
+const FLOOR_FROM = G.floorFrom;
+const FLOOR_TO = G.floorTo;
+const WALL_SHADE = vec3Of(G.wallShade);
+const WALL_STRENGTH = G.wallStrength;
+const STREET_SHADE = S.street.shade;
+const STREET_LIT = S.street.lit;
 
 export type Ground = 'snow' | 'street';
 
@@ -44,7 +71,7 @@ const PAPER = hexToVec3(F.paper),
   LOWLAND = hexToVec3(F.lowland),
   ROCK = hexToVec3(F.rock);
 const TRACK_INK = hexToVec3(F.trail[2]!);
-const GROOVE_STEEP = 2; // how steeply a groove's walls tilt the ground's light
+const GROOVE_STEEP = G.steep; // how steeply a groove's walls tilt the ground's light
 const INK = hexToVec3(F.ink),
   FOREST = hexToVec3(F.forest),
   OLD_WATER = hexToVec3(F.water),
@@ -230,7 +257,9 @@ export function createTerrainLayer(
       const bands = (light: number) => {
         'use gpu';
         return (
-          0.34 * std.smoothstep(0.17, 0.2, light) + 0.33 * std.smoothstep(0.42, 0.45, light) + 0.33 * std.smoothstep(0.68, 0.71, light)
+          BAND_WEIGHT_1 * std.smoothstep(BAND_FROM_1, BAND_TO_1, light) +
+          BAND_WEIGHT_2 * std.smoothstep(BAND_FROM_2, BAND_TO_2, light) +
+          BAND_WEIGHT_3 * std.smoothstep(BAND_FROM_3, BAND_TO_3, light)
         );
       };
 
@@ -252,26 +281,21 @@ export function createTerrainLayer(
             std.textureSample(trackMap.view.$, linear.$, uv.sub(d.vec2f(0, trackStep))).x,
         );
         const pressed = std.normalize(n.add(d.vec3f(across.x, 0, across.y).mul(GROOVE_STEEP)));
-        const wall = (std.dot(pressed, params.$.sunDir) - std.dot(n, params.$.sunDir)) * std.mix(0.4, 1, sunlight);
+        const wall = (std.dot(pressed, params.$.sunDir) - std.dot(n, params.$.sunDir)) * std.mix(WALL_IN_SHADOW, 1, sunlight);
         const light = bands(std.max(std.dot(n, params.$.sunDir), 0) * sunlight);
         // The pistes tint the snow, light and shade and all (pistes.ts; white where there are none).
         const piste = std.textureSample(mapView.$, linear.$, uv).xyz;
-        const shade = d.vec3f(0.56, 0.68, 0.9);
-        const snow = std.mix(shade, d.vec3f(1, 1, 1).mul(params.$.sunColor), light).mul(piste);
-        const rock = std.mix(d.vec3f(0.34, 0.33, 0.4), d.vec3f(0.62, 0.57, 0.53).mul(params.$.sunColor), light);
-        const bare = std.smoothstep(0.69, 0.68, n.y);
+        const snow = std.mix(SNOW_SHADE, d.vec3f(1, 1, 1).mul(params.$.sunColor), light).mul(piste);
+        const rock = std.mix(ROCK_SHADE, ROCK_LIT.mul(params.$.sunColor), light);
+        const bare = std.smoothstep(BARE_FROM, BARE_TO, n.y);
         // Its floor packed snow, a little greyer the faster you went, and the wall in shade a soft
         // grey-blue, smoothly rather than in the land's bands.
-        const floor = std.mix(
-          snow,
-          snow.mul(std.mix(d.vec3f(0.93, 0.95, 0.99), d.vec3f(0.82, 0.85, 0.92), track.w)),
-          std.smoothstep(0.4, 0.7, track.x),
-        );
-        const shaded = std.mix(floor, floor.mul(d.vec3f(0.7, 0.76, 0.88)), std.clamp(-wall * 1.6, 0, 1));
+        const floor = std.mix(snow, snow.mul(std.mix(PACKED, PACKED_FAST, track.w)), std.smoothstep(FLOOR_FROM, FLOOR_TO, track.x));
+        const shaded = std.mix(floor, floor.mul(WALL_SHADE), std.clamp(-wall * WALL_STRENGTH, 0, 1));
         // An ink line where the land turns away from you: ridges and the edges of the mountain.
         const facing = std.dot(n, std.normalize(params.$.eye.sub(world)));
-        const ink = 1 - std.smoothstep(0.1, 0.17, facing);
-        const rgb = std.mix(std.mix(shaded, rock, bare), d.vec3f(0.2, 0.27, 0.45), ink * 0.8);
+        const ink = 1 - std.smoothstep(FACING_FROM, FACING_TO, facing);
+        const rgb = std.mix(std.mix(shaded, rock, bare), RIDGE_INK, ink * RIDGE_STRENGTH);
         return fogged(rgb, world);
       });
 
@@ -315,7 +339,7 @@ export function createTerrainLayer(
         const paper = parchment(world);
         const below = 1 - std.smoothstep(TREELINE_M - 700, TREELINE_M - 100, world.y);
         const land = std.mix(paper, std.mix(paper, LOWLAND, 0.6), below);
-        const bare = std.smoothstep(0.69, 0.68, n.y);
+        const bare = std.smoothstep(BARE_FROM, BARE_TO, n.y);
         // The pistes as a wash of colour on the page, paler than on the cartoon map.
         const piste = std.textureSample(mapView.$, linear.$, uv).xyz;
         const washed = land.mul(std.mix(d.vec3f(1, 1, 1), piste, 0.6));
@@ -325,7 +349,7 @@ export function createTerrainLayer(
         const outlined = std.mix(drawn, INK, std.smoothstep(0.35, 0.55, track.y) * 0.9);
         const grooved = std.mix(outlined, std.mix(drawn, TRACK_INK, std.mix(0.55, 0.95, track.w)), std.smoothstep(0.4, 0.6, track.x));
         const facing = std.dot(n, std.normalize(params.$.eye.sub(world)));
-        const ink = 1 - std.smoothstep(0.1, 0.17, facing);
+        const ink = 1 - std.smoothstep(FACING_FROM, FACING_TO, facing);
         return hazed(fogged(std.mix(grooved, INK, ink * 0.85), world), uv);
       });
 
@@ -364,7 +388,7 @@ export function createTerrainLayer(
         const street = map.xyz;
         const sunlight = std.textureSample(lightView.$, linear.$, uv).x;
         const light = std.max(std.dot(std.normalize(normal), params.$.sunDir), 0) * sunlight;
-        const land = street.mul(std.mix(0.72, 1.06, bands(light)));
+        const land = street.mul(std.mix(STREET_SHADE, STREET_LIT, bands(light)));
         const shore = map.w * 255; // how far out on the water, in pixels of the map
         const isLake = std.smoothstep(0.3, 1.3, shore);
         const blue = std.mix(
@@ -377,7 +401,7 @@ export function createTerrainLayer(
         const t = params.$.time;
         const glint =
           std.sin(ripple.x + t * 0.8 + std.sin(ripple.y * 0.7) * 2) * std.sin(ripple.y * 1.7 - t * 0.5 + std.sin(ripple.x * 0.5));
-        const lake = std.mix(blue, d.vec3f(0.93, 0.98, 1), std.smoothstep(0.93, 0.98, glint) * 0.4);
+        const lake = std.mix(blue, GLINT, std.smoothstep(0.93, 0.98, glint) * GLINT_STRENGTH);
         return hazed(fogged(std.mix(land, lake, isLake), world), uv);
       });
 

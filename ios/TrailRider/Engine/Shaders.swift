@@ -13,6 +13,14 @@ enum Shaders {
         return "float3(\(r), \(g), \(b))"
     }
 
+    private typealias Shading = Look.Shading
+    private static func v3(_ c: [Double]) -> String { "float3(\(c.map { "\($0)" }.joined(separator: ", ")))" }
+    /// The land's light in flat bands (look.json `shading.bandsFrom`, `bandsTo`, `bandsWeight`), of `light`.
+    private static var bands: String {
+        (0..<3).map { "\(Shading.bandsWeight[$0]) * smoothstep(\(Shading.bandsFrom[$0]), \(Shading.bandsTo[$0]), light)" }
+            .joined(separator: " + ")
+    }
+
     static var source: String {
         let f = Look.FantasyMap.self
         return """
@@ -138,7 +146,7 @@ enum Shaders {
         constant bool SNOW [[function_constant(0)]];
         constant bool FANTASY [[function_constant(1)]];
 
-        constant float3 CARTOON_SKY = float3(0.84, 0.88, 0.93);
+        constant float3 CARTOON_SKY = \(v3(Shading.sky));
         constant float3 FANTASY_SKY = \(v(f.sky));
         constant float3 PAPER = \(v(f.paper));
         constant float3 STAIN = \(v(f.paperStain));
@@ -152,13 +160,13 @@ enum Shaders {
         constant float3 PAPER_SHADE = \(v(f.shade)) / \(v(f.paper));
         constant float CONTOUR_M = \(f.contourM);
         constant float TREELINE_M = \(Look.Pines.treelineM);
-        constant float3 SHALLOWS = float3(0.56, 0.86, 0.87);
-        constant float3 WATER = float3(0.32, 0.72, 0.86);
-        constant float3 DEEP = float3(0.27, 0.64, 0.83);
-        constant float SHALLOWS_PX = 9.0;
-        constant float DEEP_PX = 30.0;
-        constant float EDGE_HAZE = 0.09;
-        constant float GROOVE_STEEP = 2.0;
+        constant float3 SHALLOWS = \(v3(Shading.Water.shallows));
+        constant float3 WATER = \(v3(Shading.Water.water));
+        constant float3 DEEP = \(v3(Shading.Water.deep));
+        constant float SHALLOWS_PX = \(Shading.Water.shallowsPx);
+        constant float DEEP_PX = \(Shading.Water.deepPx);
+        constant float EDGE_HAZE = \(Shading.edgeHaze);
+        constant float GROOVE_STEEP = \(Shading.Groove.steep);
 
         float hash2(float2 p) { return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
         float valueNoise(float2 p) {
@@ -174,7 +182,7 @@ enum Shaders {
           return (1.0 - smoothstep(w * width * 0.5, w * (width * 0.5 + 1.0), dist)) * (1.0 - smoothstep(0.12, 0.3, w));
         }
         float bands(float light) {
-          return 0.34 * smoothstep(0.17, 0.2, light) + 0.33 * smoothstep(0.42, 0.45, light) + 0.33 * smoothstep(0.68, 0.71, light);
+          return \(bands);
         }
 
         float3 parchment(float3 w, float spacing) {
@@ -203,7 +211,7 @@ enum Shaders {
           float edge = max(abs(uv.x - 0.5), abs(uv.y - 0.5));
           float haze = smoothstep(0.5 - EDGE_HAZE, 0.5 - 0.01, edge);
           float facing = dot(n, normalize(u.eye.xyz - world));
-          float ridge = 1.0 - smoothstep(0.1, 0.17, facing);
+          float ridge = 1.0 - smoothstep(\(Shading.RidgeInk.facingFrom), \(Shading.RidgeInk.facingTo), facing);
           if (SNOW && !FANTASY) {
             float step = u.fog.w;
             float4 track = tracks.sample(linear, uv);
@@ -211,15 +219,15 @@ enum Shaders {
               tracks.sample(linear, uv + float2(step, 0.0)).x - tracks.sample(linear, uv - float2(step, 0.0)).x,
               tracks.sample(linear, uv + float2(0.0, step)).x - tracks.sample(linear, uv - float2(0.0, step)).x);
             float3 pressed = normalize(n + float3(across.x, 0.0, across.y) * GROOVE_STEEP);
-            float wall = (dot(pressed, sunDir) - dot(n, sunDir)) * mix(0.4, 1.0, sunlight);
+            float wall = (dot(pressed, sunDir) - dot(n, sunDir)) * mix(\(Shading.Groove.wallInShadow), 1.0, sunlight);
             float l = bands(max(dot(n, sunDir), 0.0) * sunlight);
             float3 piste = map.sample(linear, uv).xyz;
-            float3 snow = mix(float3(0.56, 0.68, 0.9), float3(1.0) * u.sunColor.xyz, l) * piste;
-            float3 rock = mix(float3(0.34, 0.33, 0.4), float3(0.62, 0.57, 0.53) * u.sunColor.xyz, l);
-            float bare = smoothstep(0.69, 0.68, n.y);
-            float3 floorColor = mix(snow, snow * mix(float3(0.93, 0.95, 0.99), float3(0.82, 0.85, 0.92), track.w), smoothstep(0.4, 0.7, track.x));
-            float3 shaded = mix(floorColor, floorColor * float3(0.7, 0.76, 0.88), clamp(-wall * 1.6, 0.0, 1.0));
-            float3 rgb = mix(mix(shaded, rock, bare), float3(0.2, 0.27, 0.45), ridge * 0.8);
+            float3 snow = mix(\(v3(Shading.snowShade)), float3(1.0) * u.sunColor.xyz, l) * piste;
+            float3 rock = mix(\(v3(Shading.Rock.shade)), \(v3(Shading.Rock.lit)) * u.sunColor.xyz, l);
+            float bare = smoothstep(\(Shading.Rock.steepFrom), \(Shading.Rock.steepTo), n.y);
+            float3 floorColor = mix(snow, snow * mix(\(v3(Shading.Groove.packed)), \(v3(Shading.Groove.packedFast)), track.w), smoothstep(\(Shading.Groove.floorFrom), \(Shading.Groove.floorTo), track.x));
+            float3 shaded = mix(floorColor, floorColor * \(v3(Shading.Groove.wallShade)), clamp(-wall * \(Shading.Groove.wallStrength), 0.0, 1.0));
+            float3 rgb = mix(mix(shaded, rock, bare), \(v3(Shading.RidgeInk.color)), ridge * \(Shading.RidgeInk.strength));
             return float4(mix(rgb, sky, fog), 1.0);
           }
           if (SNOW) {
@@ -228,7 +236,7 @@ enum Shaders {
             float3 paper = parchment(world, spacing);
             float below = 1.0 - smoothstep(TREELINE_M - 700.0, TREELINE_M - 100.0, world.y);
             float3 land = mix(paper, mix(paper, LOWLAND, 0.6), below);
-            float bare = smoothstep(0.69, 0.68, n.y);
+            float bare = smoothstep(\(Shading.Rock.steepFrom), \(Shading.Rock.steepTo), n.y);
             float3 piste = map.sample(linear, uv).xyz;
             float3 drawn = inked(mix(land * mix(float3(1.0), piste, 0.6), ROCK, bare * 0.85), world, l, 1.0, spacing);
             float3 outlined = mix(drawn, INK, smoothstep(0.35, 0.55, track.y) * 0.9);
@@ -251,20 +259,20 @@ enum Shaders {
             return float4(mix(mix(mix(land, lake, isLake), sky, fog), sky, haze), 1.0);
           }
           float l = max(dot(n, sunDir), 0.0) * sunlight;
-          float3 land = mapColor.xyz * mix(0.72, 1.06, bands(l));
+          float3 land = mapColor.xyz * mix(\(Shading.Street.shade), \(Shading.Street.lit), bands(l));
           float3 blue = mix(mix(SHALLOWS, WATER, smoothstep(SHALLOWS_PX - 1.0, SHALLOWS_PX + 1.0, shore)), DEEP,
             smoothstep(DEEP_PX - 1.0, DEEP_PX + 1.0, shore));
           float2 ripple = world.xz / (spacing * 4.0);
           float t = u.fog.z;
           float glint = sin(ripple.x + t * 0.8 + sin(ripple.y * 0.7) * 2.0) * sin(ripple.y * 1.7 - t * 0.5 + sin(ripple.x * 0.5));
-          float3 lake = mix(blue, float3(0.93, 0.98, 1.0), smoothstep(0.93, 0.98, glint) * 0.4);
+          float3 lake = mix(blue, \(v3(Shading.Water.glint)), smoothstep(0.93, 0.98, glint) * \(Shading.Water.glintStrength));
           return float4(mix(mix(mix(land, lake, isLake), sky, fog), sky, haze), 1.0);
         }
 
         // ---------- Grooves: every piece of every run skied so far, as a capsule over the land ----------
 
         struct GrooveOut { float4 pos [[position]]; float2 local; float length; float speed; };
-        constant float GROOVE_OUTLINE = 1.5;
+        constant float GROOVE_OUTLINE = \(Shading.Groove.outline);
 
         vertex GrooveOut grooveVertex(uint v [[vertex_id]], uint inst [[instance_id]], constant Grooves &u [[buffer(0)]],
             device const float4 *points [[buffer(1)]], device const float4 *runs [[buffer(2)]]) {
@@ -291,7 +299,7 @@ enum Shaders {
             out.pos = float4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0);
             out.local = float2(alongM, acrossM);
             out.length = len;
-            out.speed = clamp(b.w / 60.0, 0.0, 1.0);
+            out.speed = clamp(b.w / \(Shading.Groove.fastKmh), 0.0, 1.0);
           }
           return out;
         }
@@ -392,7 +400,7 @@ enum Shaders {
         // ---------- Solid models: toon bands, an ink outline and a white halo (meshes.ts) ----------
 
         struct ModelOut { float4 pos [[position]]; float3 normal; float3 color; };
-        constant float3 SHADE = float3(0.74, 0.77, 0.87);
+        constant float3 SHADE = \(v3(Shading.Models.shade));
 
         float3 turnModel(float3 v, float yaw, float pitch) {
           float y = v.y * cos(pitch) + v.z * sin(pitch);
@@ -415,9 +423,9 @@ enum Shaders {
         fragment float4 modelFragment(ModelOut in [[stage_in]], constant Model &u [[buffer(0)]]) {
           if (u.p.z > 0.5) return float4(u.flatColor.xyz, 1.0);
           float sun = dot(normalize(in.normal), u.sunDir.xyz);
-          float3 lit = SHADE + u.sunColor.xyz * 0.3;
-          float band = smoothstep(0.02, 0.1, sun);
-          float bright = 1.0 + 0.07 * smoothstep(0.62, 0.7, sun);
+          float3 lit = SHADE + u.sunColor.xyz * \(Shading.Models.sunTint);
+          float band = smoothstep(\(Shading.Models.bandFrom), \(Shading.Models.bandTo), sun);
+          float bright = 1.0 + \(Shading.Models.highlight) * smoothstep(\(Shading.Models.highlightFrom), \(Shading.Models.highlightTo), sun);
           return float4(in.color * mix(SHADE, lit, band) * bright, 1.0);
         }
 

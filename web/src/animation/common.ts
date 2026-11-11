@@ -37,6 +37,9 @@ export const rgb = (hex: string): [number, number, number] => {
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
 };
 
+/** An `[r, g, b]` from look.json (`shading`), 0 to 1, as a shader color: the same space as a `#rrggbb` over 255. */
+export const vec3Of = (c: number[]) => d.vec3f(c[0]!, c[1]!, c[2]!);
+
 export function hexToVec3(hex: string) {
   const n = parseInt(hex.slice(1), 16);
   return d.vec3f(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255);

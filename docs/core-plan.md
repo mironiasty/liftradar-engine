@@ -4,13 +4,13 @@
 OpenGL ES), które pokazują ten sam dzień tak samo. Logika jest jedna, w Ruście (`core/`), a
 wygląd ma jedno źródło prawdy. Na telefonach nie ma JavaScriptu.
 
-## Stan na 10 listopada 2026
+## Stan na 11 listopada 2026
 
 Rdzeń (`core/trailrider-core`) liczy wszystko, co nie jest rysowaniem. Web uruchamia go jako
 WebAssembly (`core/trailrider-wasm`), a telefony przez UniFFI (`core/trailrider-ffi`, #19): składają
 z niego scenę i odtwarzają dzień na żywo, a ekran wyboru czyta GPX rdzeniem. Krok 4 jest zamknięty.
-Zostało: krok 3 (spec i złote klatki; kolory mapy ulic są w rdzeniu i na telefonach) i reszta kroku 5
-(gesty, MP4). Szczegóły w sekcji niżej i przy krokach.
+Z kroku 3 zrobione są 3.1 (spec, liczby cieniowania w `look.json`) i 3.2 (mapa ulic, też na
+telefonach). Zostało: 3.3 (złote klatki) i reszta kroku 5 (gesty, MP4). Szczegóły w sekcji niżej i przy krokach.
 
 | Moduł | Co liczy | PR |
 |---|---|---|
@@ -159,6 +159,15 @@ Shaderów nie da się przenieść 1:1 między WGSL, Metalem i GLSL/Filamentem, w
 
 **Gotowe, gdy:** jest spec i zestaw złotych klatek z webu, uruchamiany w CI.
 
+**Stan 3.1 (11 listopada):** spec jest w `docs/look-spec.md`: każdy wzór z kluczem `look.json`, bez
+kodu konkretnej platformy. Liczby cieniowania (pasma, śnieg, skały, woda, niebo, tusz, rowki, modele,
+mgła, słońce) są w `look.json` → `shading`, a shadery webu, iOS i Androidu je czytają (`LOOK.shading`,
+`Look.Shading`). Słońce (`sun_light`) i mnożniki mgły liczy rdzeń raz dla wszystkich. Wygląd się nie
+zmienił: cztery zamrożone klatki z `web/dev/frame.html` przed zmianą i po niej mają 0 różnych pikseli,
+a tekst MSL i GLSL na telefonach jest taki sam jak przedtem. Przy okazji wyszło, że kolory nie są
+liniowe: shadery mieszają wartości sRGB tak, jak są zapisane, do bufora `unorm`, i tak to opisuje spec.
+Zostały liczby kreskowania mapy fantasy (opcjonalnie).
+
 **Stan 3.2 (10 listopada):** kolory mapy ulic są w rdzeniu (`street_map`): `paint_street_map`
 (dawne `markWater` i `paintLand`: woda w alfie, kolory z `rides.land` w `look.json`, co może stać na
 pikselu) oraz `map_tiles`, czyli które kafle OSM składają obraz i gdzie każdy narysować. Web składa
@@ -235,7 +244,7 @@ powstały naraz: iOS w Metalu, Android w OpenGL ES 3.0 (dlaczego nie Filament, o
 klatki, a zgodność z webem sprawdzono tylko na oko, porównując zrzuty Hintertux i Kasprowego.
 
 Brakuje: gestów orbity, nagrywania wideo (AVFoundation, MediaCodec)
-i porównania ze złotymi klatkami (krok 3). Siatki idą z rdzenia jako bufory, więc modele „z kroku 2”
+i porównania ze złotymi klatkami (krok 3.3). Siatki idą z rdzenia jako bufory, więc modele „z kroku 2”
 to `Scene::mesh`, nie pliki glTF.
 
 ## Porządki po drodze

@@ -14,6 +14,69 @@ enum Look {
         static let trackHalfPx: Double = 3.4
         static let followZoom: Double = 4.0
     }
+    enum Shading {
+        static let sky: [Double] = [0.84, 0.88, 0.93]
+        static let bandsFrom: [Double] = [0.17, 0.42, 0.68]
+        static let bandsTo: [Double] = [0.2, 0.45, 0.71]
+        static let bandsWeight: [Double] = [0.34, 0.33, 0.33]
+        enum RidgeInk {
+            static let color: [Double] = [0.2, 0.27, 0.45]
+            static let strength: Double = 0.8
+            static let facingFrom: Double = 0.1
+            static let facingTo: Double = 0.17
+        }
+        static let snowShade: [Double] = [0.56, 0.68, 0.9]
+        enum Rock {
+            static let shade: [Double] = [0.34, 0.33, 0.4]
+            static let lit: [Double] = [0.62, 0.57, 0.53]
+            static let steepFrom: Double = 0.69
+            static let steepTo: Double = 0.68
+        }
+        enum Groove {
+            static let steep: Double = 2.0
+            static let wallInShadow: Double = 0.4
+            static let packed: [Double] = [0.93, 0.95, 0.99]
+            static let packedFast: [Double] = [0.82, 0.85, 0.92]
+            static let floorFrom: Double = 0.4
+            static let floorTo: Double = 0.7
+            static let wallShade: [Double] = [0.7, 0.76, 0.88]
+            static let wallStrength: Double = 1.6
+            static let outline: Double = 1.5
+            static let fastKmh: Double = 60.0
+        }
+        enum Street {
+            static let shade: Double = 0.72
+            static let lit: Double = 1.06
+        }
+        enum Water {
+            static let shallows: [Double] = [0.56, 0.86, 0.87]
+            static let water: [Double] = [0.32, 0.72, 0.86]
+            static let deep: [Double] = [0.27, 0.64, 0.83]
+            static let shallowsPx: Double = 9.0
+            static let deepPx: Double = 30.0
+            static let glint: [Double] = [0.93, 0.98, 1.0]
+            static let glintStrength: Double = 0.4
+        }
+        static let edgeHaze: Double = 0.09
+        static let fogNear: Double = 1.2
+        static let fogFar: Double = 3.0
+        enum Models {
+            static let shade: [Double] = [0.74, 0.77, 0.87]
+            static let sunTint: Double = 0.3
+            static let bandFrom: Double = 0.02
+            static let bandTo: Double = 0.1
+            static let highlight: Double = 0.07
+            static let highlightFrom: Double = 0.62
+            static let highlightTo: Double = 0.7
+        }
+        enum Sun {
+            static let minElevationDeg: Double = 3.0
+            static let warmBelowDeg: Double = 25.0
+            static let warmOverDeg: Double = 22.0
+            static let warmGreen: Double = 0.16
+            static let warmBlue: Double = 0.34
+        }
+    }
     enum Lift3d {
         static let cableHeight: Double = 27.0
         static let cableGap: Double = 8.0

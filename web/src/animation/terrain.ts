@@ -22,12 +22,12 @@ export async function loadMapImage(
   const ctx = new OffscreenCanvas(size, size).getContext('2d')!;
   ctx.fillStyle = MAP_BACKGROUND;
   ctx.fillRect(0, 0, size, size);
-  await Promise.all(
-    tiles.map(async ({ x, y, left, top, size: side }) => {
-      const bitmap = await createImageBitmap(await (await fetch(mapTileUrl(zoom, x, y))).blob());
-      ctx.drawImage(bitmap, left, top, side, side);
-    }),
-  );
+  const bitmaps = await Promise.all(tiles.map(async ({ x, y }) => createImageBitmap(await (await fetch(mapTileUrl(zoom, x, y))).blob())));
+  // In the core's order, whichever came first: the tiles overlap by a pixel, and the map is the
+  // same every time only if the same one ends on top.
+  tiles.forEach(({ left, top, size: side }, k) => {
+    ctx.drawImage(bitmaps[k]!, left, top, side, side);
+  });
   onPainting();
   await new Promise((done) => setTimeout(done, 60)); // time for the page to show that: painting holds it up
   const image = ctx.getImageData(0, 0, size, size);

@@ -10,6 +10,8 @@
 import look from '../../../shared/look.json';
 
 type Color = string;
+/** `[r, g, b]`, 0 to 1, the same space as `#rrggbb` over 255 (not linear: the shaders mix the stored values). */
+type Rgb = number[];
 
 export type Look = {
   /** Lifts, skiers and trees against the mountain: 1 is toy-sized. ?scale= in the address overrides it for a page. */
@@ -31,6 +33,67 @@ export type Look = {
     trackHalfPx: number;
     /** How much closer the follow camera is than the wide view. */
     followZoom: number;
+  };
+
+  /**
+   * How light, shade and ink fall on the land and the solid models, the same in every engine
+   * (docs/look-spec.md). Colors here are `[r, g, b]` lists, 0 to 1, exactly as the shaders mix them.
+   */
+  shading: {
+    /** The cartoon sky, where the land fades to. */
+    sky: Rgb;
+    /** The land's light in flat bands: each step rises from `bandsFrom` to `bandsTo` by `bandsWeight`. */
+    bandsFrom: number[];
+    bandsTo: number[];
+    bandsWeight: number[];
+    /** An ink line where the land turns away from you: facing (normal · to the eye) from `facingTo` down to `facingFrom`. */
+    ridgeInk: { color: Rgb; strength: number; facingFrom: number; facingTo: number };
+    /** The snow in shade; in light it is white times the sun's color. */
+    snowShade: Rgb;
+    /** Bare rock where the land is too steep for snow: normal.y from `steepFrom` down to `steepTo`. */
+    rock: { shade: Rgb; lit: Rgb; steepFrom: number; steepTo: number };
+    /**
+     * Your tracks pressed into the snow: the groove's walls tilt the light by `steep` (less so in a
+     * mountain's shadow, `wallInShadow`); its floor packed snow, `packed` to `packedFast` with speed
+     * (fastest at `fastKmh`); the wall turned from the sun shaded by `wallShade`. Its outline reaches
+     * `outline` times its half width.
+     */
+    groove: {
+      steep: number;
+      wallInShadow: number;
+      packed: Rgb;
+      packedFast: Rgb;
+      floorFrom: number;
+      floorTo: number;
+      wallShade: Rgb;
+      wallStrength: number;
+      outline: number;
+      fastKmh: number;
+    };
+    /** A ride's street map, from `shade` to `lit` times its color across the light's bands. */
+    street: { shade: number; lit: number };
+    /** Water on the street map, from the shore out (pixels of the map), and the glints drifting on it. */
+    water: { shallows: Rgb; water: Rgb; deep: Rgb; shallowsPx: number; deepPx: number; glint: Rgb; glintStrength: number };
+    /** The land melts into the sky over this much of the map's width at its edge. */
+    edgeHaze: number;
+    /** The land fades into the sky from `fogNear` to `fogFar` times the wide view's distance. */
+    fogNear: number;
+    fogFar: number;
+    /** The solid models: two bands, `shade` and `shade` plus the sun's color times `sunTint`, and a slight highlight. */
+    models: {
+      shade: Rgb;
+      sunTint: number;
+      bandFrom: number;
+      bandTo: number;
+      highlight: number;
+      highlightFrom: number;
+      highlightTo: number;
+    };
+    /**
+     * The sun's light: never lower than `minElevationDeg`; warmer below `warmBelowDeg`, fully so
+     * `warmOverDeg` lower, its green and blue down by `warmGreen` and `warmBlue`.
+     */
+    sun: { minElevationDeg: number; warmBelowDeg: number; warmOverDeg: number; warmGreen: number; warmBlue: number };
   };
 
   /** The lift (the core's models/lift.rs). Sizes are the same pixels as above. */
