@@ -10,8 +10,10 @@ Rdzeń (`core/trailrider-core`) liczy wszystko, co nie jest rysowaniem. Web uruc
 WebAssembly (`core/trailrider-wasm`), a telefony przez UniFFI (`core/trailrider-ffi`, #19): składają
 z niego scenę i odtwarzają dzień na żywo, a ekran wyboru czyta GPX rdzeniem. Krok 4 jest zamknięty.
 Krok 3 jest zamknięty: spec (`docs/look-spec.md`), liczby cieniowania w `look.json`, mapa ulic w
-rdzeniu i na telefonach, złote klatki webu w CI. Zostało: reszta kroku 5 (gesty, MP4, złote klatki
-na telefonach). Szczegóły w sekcji niżej i przy krokach.
+rdzeniu i na telefonach, złote klatki webu w CI (#24). Zostało: reszta kroku 5 (gesty, MP4, złote
+klatki na telefonach). Najpierw jednak **wydajność na prawdziwym telefonie**: pierwsze uruchomienie
+na Galaxy A16 działa, ale za wolno (sekcja „Pierwszy prawdziwy telefon” i `docs/handoff-wydajnosc.md`).
+Szczegóły w sekcji niżej i przy krokach.
 
 | Moduł | Co liczy | PR |
 |---|---|---|
@@ -64,6 +66,21 @@ Decyzje, które ta próba podjęła:
 Czego jeszcze nie ma: gestów orbity, zapisu MP4 i złotych klatek. Mapa ulic doszła z krokiem 3.2. Budowa w CI doszła przy domknięciu
 kroku 4. Na emulatorze Pixela
 klatka trwa około 21 ms (mediana).
+
+### Pierwszy prawdziwy telefon (11 listopada 2026)
+
+Android po raz pierwszy na prawdziwym telefonie (Samsung Galaxy A16, SM-A165F) oraz na emulatorze
+Medium Phone API 37, iOS na symulatorze iPhone 18 Pro. Na obu platformach dzień się wczytuje i gra,
+w obu światach, także na własnych GPX-ach (Serfaus-Fiss-Ladis, 78 km).
+
+- **Czarny podgląd na Androidzie (naprawione):** świat kreskówkowy kopiował obraz z bufora MSAA
+  (RGBA8) prosto na ekran przez `glBlitFramebuffer`. GLES 3 pozwala na to tylko przy tym samym
+  formacie, a domyślna konfiguracja `GLSurfaceView` nie ma kanału alfa (RGB888), więc kopia
+  zawodziła bez błędu w logu. Teraz obraz zawsze idzie najpierw do tekstury RGBA8, jak w świecie
+  fantasy, i dopiero z niej na ekran (`DayRenderer.kt`).
+- **Wydajność (otwarte):** na telefonie działa, ale za wolno. Na emulatorze wątek główny gubi po
+  30–65 klatek naraz (`Choreographer`), a klatki interfejsu trwają 0,9–1,9 s (`HWUI Davey`).
+  Pomiaru na telefonie jeszcze nie ma. Plan w `docs/handoff-wydajnosc.md`.
 
 ## Krok 1: wygląd jako dane (`shared/look.json`)
 
@@ -261,6 +278,10 @@ powstały naraz: iOS w Metalu, Android w OpenGL ES 3.0 (dlaczego nie Filament, o
 „Próba na telefonach”). Kamień milowy „pełny przejazd z figurą i kamerą” jest osiągnięty bez złotej
 klatki, a zgodność z webem sprawdzono tylko na oko, porównując zrzuty Hintertux i Kasprowego.
 
+Wideo na telefonach ma format 9:16 (1080×1920, jak Instagram Reels i YouTube Shorts): podgląd na
+Gotowe już ma ten kształt (`Finished.videoAspect` na iOS, `Finished.VIDEO_ASPECT` na Androidzie), a
+nagrywanie ma go użyć. Web zostawia wybór formatu.
+
 Brakuje: gestów orbity, nagrywania wideo (AVFoundation, MediaCodec)
 i porównania ze złotymi klatkami z `shared/golden/` (krok 3.3). Te same ujęcia na telefonach: rdzeń
 musi dać to samo krokowanie co `Recorder.advance` (klatki po 1/30 s od zera, kamera z ustawieniem
@@ -279,5 +300,7 @@ to `Scene::mesh`, nie pliki glTF.
 - **Progi niepokryte fixturami:** łączenie postojów (`STOP_JOIN_S`), tolerancja łączenia
   zjazdów (`JOIN_TOLERANCE_M`) i odległość łączenia przejazdów (`JOIN_M`) nie zmieniają niczego
   na obecnych danych. Dołożyć przypadki, które je przechodzą.
+- **Nazwa ośrodka pod podpisem map:** na Gotowe na obu telefonach podpis „Wyciągi: OpenSkiData ·
+  © OpenStreetMap” zasłania koniec nazwy ośrodka („Hintertuxer Gletscher”, „Serfaus-Fiss-Ladis”).
 - **Nieaktualne UI-testy iOS:** 2 z 7 testów `FlowUITests` od #5 oczekują tempa 120×, a domyślne to
   45 s.
