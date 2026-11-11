@@ -1,0 +1,35 @@
+{
+  "size": [
+    1000,
+    700
+  ],
+  "tolerance": 2,
+  "maxDiffer": 0.001,
+  "timeoutMs": 300000,
+  "frames": [
+    {
+      "name": "ski-wide",
+      "query": "a=ski&f=hintertux&t=0"
+    },
+    {
+      "name": "ski-follow",
+      "query": "a=ski&f=hintertux&cam=closest&t=4"
+    },
+    {
+      "name": "ski-fantasy",
+      "query": "a=ski&f=hintertux&map=fantasy&cam=mid&t=4"
+    },
+    {
+      "name": "bike-wide",
+      "query": "a=bike&t=0"
+    },
+    {
+      "name": "bike-follow",
+      "query": "a=bike&cam=closest&t=4"
+    },
+    {
+      "name": "bike-fantasy",
+      "query": "a=bike&map=fantasy&cam=mid&t=4"
+    }
+  ]
+}

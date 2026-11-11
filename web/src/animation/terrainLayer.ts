@@ -488,6 +488,8 @@ fn noise(p: vec2f) -> f32 {
 /**
  * What a frame is drawn into: color and depth that follow the canvas size, with SAMPLES samples per
  * pixel. `present` resolves the finished color onto the canvas, on the fantasy map through its finish.
+ * With `keepPixels` (the canvas configured with COPY_SRC), each frame is also copied out, for
+ * `pixels` to read: a headless browser with no GPU surface draws a canvas but can't show it.
  */
 export function createTargets(
   root: TgpuRoot,
@@ -495,6 +497,7 @@ export function createTargets(
   context: GPUCanvasContext,
   depthFormat: GPUTextureFormat,
   map: MapStyle = 'cartoon',
+  keepPixels = false,
 ) {
   const { device } = root;
   const colorFormat = navigator.gpu.getPreferredCanvasFormat();
@@ -518,6 +521,7 @@ export function createTargets(
       primitive: { topology: 'triangle-list' },
     });
   let resolved: { texture: GPUTexture; bind: GPUBindGroup } | null = null;
+  let kept: { buffer: GPUBuffer; width: number; height: number; bytesPerRow: number } | null = null;
   return {
     views() {
       if (!color || !depth || color.width !== canvas.width || color.height !== canvas.height) {
@@ -567,7 +571,41 @@ export function createTargets(
         pass.draw(3);
         pass.end();
       }
+      if (keepPixels) {
+        const { width, height } = canvas;
+        if (!kept || kept.width !== width || kept.height !== height) {
+          kept?.buffer.destroy();
+          const bytesPerRow = Math.ceil((width * 4) / 256) * 256;
+          const buffer = device.createBuffer({ size: bytesPerRow * height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+          kept = { buffer, width, height, bytesPerRow };
+        }
+        encoder.copyTextureToBuffer({ texture: context.getCurrentTexture() }, { buffer: kept.buffer, bytesPerRow: kept.bytesPerRow }, [
+          width,
+          height,
+        ]);
+      }
       device.queue.submit([encoder.finish()]);
+    },
+    /** The last frame presented, as RGBA (needs `keepPixels`). */
+    async pixels() {
+      if (!kept) throw new Error('no frame kept: createTargets(..., keepPixels)');
+      const { buffer, width, height, bytesPerRow } = kept;
+      await buffer.mapAsync(GPUMapMode.READ);
+      const rows = new Uint8Array(buffer.getMappedRange());
+      const image = new ImageData(width, height);
+      const bgra = colorFormat === 'bgra8unorm';
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const from = y * bytesPerRow + x * 4;
+          const to = (y * width + x) * 4;
+          image.data[to] = rows[from + (bgra ? 2 : 0)]!;
+          image.data[to + 1] = rows[from + 1]!;
+          image.data[to + 2] = rows[from + (bgra ? 0 : 2)]!;
+          image.data[to + 3] = 255;
+        }
+      }
+      buffer.unmap();
+      return image;
     },
   };
 }

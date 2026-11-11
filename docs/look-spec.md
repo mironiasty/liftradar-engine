@@ -200,7 +200,7 @@ Gdy telefony dostaną te elementy, ich opis trafi tutaj.
 - Web: `dev/frame.html` rysuje jedną zamrożoną klatkę (`?a=`, `?f=`, `?map=`, `?t=`), a ta sama
   klatka daje bajt w bajt ten sam PNG. Zmiana, która nie ma zmieniać wyglądu, ma dać 0 różnych
   pikseli. Uwaga: jazda pobiera kafle OSM z sieci, a te zmieniają się z czasem (domy i drzewa na
-  graniach przesuwają się między dniami), więc porównuj zrzuty zrobione blisko siebie. Złote klatki
-  (krok 3.3) potrzebują kafli zapisanych w fixturach.
+  graniach przesuwają się między dniami), więc porównuj zrzuty zrobione blisko siebie albo przez
+  `npm run golden`, które bierze kafle z fixtur (`shared/golden/README.md`).
 - Telefony: tekst shadera jest składany z `Look.Shading` (`tools/look.mjs`). Swift i Kotlin wypisują
   liczby najkrótszym zapisem, jak JS.

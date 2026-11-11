@@ -238,3 +238,15 @@ wrote them first; the Rust core paints the same bytes natively and as WebAssembl
 | `painted.rgba` | It repainted in `shared/look.json`'s `rides.land`, each pixel's distance from land in the alpha (0 is land, up to 255) |
 | `props.u8` | What may stand on each pixel: 0 nothing, 1 forest, 2 a house |
 | `tiles.json` | For each planned ride (`plan/<case>`): the square (`cx`, `cy`, `half`, the picture's `size`), the tiles' `zoom`, and each tile's `x`, `y` and where it is drawn: `left`, `top`, `size` in the picture's pixels |
+
+## Tiles for the golden frames
+
+`inputs/net/<host>/<path>` holds every other file the golden frames (`shared/golden/`,
+`web/tools/golden.mjs`) load from the network, at the path of its URL: OpenStreetMap's map tiles
+(`tile.openstreetmap.org`, © OpenStreetMap contributors, CC BY-SA 2.0) under the bike ride, and
+Mapzen's Terrarium height tiles (`s3.amazonaws.com/elevation-tiles-prod`, see
+<https://github.com/tilezen/joerd/blob/master/docs/attribution.md>) under both days. A `.404` file
+marks a URL that answered 404. They were fetched once, on 2026-11-11, with
+`npm run golden -- --record`, which fetches only what is missing. OSM's tiles change as the map is
+edited, and a ride's trees and houses stand where its map says, so a frame drawn from live tiles
+would drift from day to day.

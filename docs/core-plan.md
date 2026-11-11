@@ -9,8 +9,9 @@ wygląd ma jedno źródło prawdy. Na telefonach nie ma JavaScriptu.
 Rdzeń (`core/trailrider-core`) liczy wszystko, co nie jest rysowaniem. Web uruchamia go jako
 WebAssembly (`core/trailrider-wasm`), a telefony przez UniFFI (`core/trailrider-ffi`, #19): składają
 z niego scenę i odtwarzają dzień na żywo, a ekran wyboru czyta GPX rdzeniem. Krok 4 jest zamknięty.
-Z kroku 3 zrobione są 3.1 (spec, liczby cieniowania w `look.json`) i 3.2 (mapa ulic, też na
-telefonach). Zostało: 3.3 (złote klatki) i reszta kroku 5 (gesty, MP4). Szczegóły w sekcji niżej i przy krokach.
+Krok 3 jest zamknięty: spec (`docs/look-spec.md`), liczby cieniowania w `look.json`, mapa ulic w
+rdzeniu i na telefonach, złote klatki webu w CI. Zostało: reszta kroku 5 (gesty, MP4, złote klatki
+na telefonach). Szczegóły w sekcji niżej i przy krokach.
 
 | Moduł | Co liczy | PR |
 |---|---|---|
@@ -168,6 +169,23 @@ a tekst MSL i GLSL na telefonach jest taki sam jak przedtem. Przy okazji wyszło
 liniowe: shadery mieszają wartości sRGB tak, jak są zapisane, do bufora `unorm`, i tak to opisuje spec.
 Zostały liczby kreskowania mapy fantasy (opcjonalnie).
 
+**Stan 3.3 (11 listopada):** złote klatki są w `shared/golden/` (opis w jej README): narty i rower,
+szeroki widok (`t=0`) i zaplanowane ujęcie z bliska (`t=4`), mapa kreskówkowa i fantasy, sześć klatek
+z `web/dev/frame.html`. `npm run golden` rysuje je w Chrome na programowym GPU (SwiftShader), a
+każdy kafel bierze z fixtur (`shared/fixtures/inputs/net/`, OSM i wysokości), bo kafle OSM zmieniają
+się z czasem. Workflow Web porównuje je przy każdym PR na runnerze `macos-latest` (Apple Silicon):
+0 różnych pikseli wobec klatek z M-series Maca. Na x86 SwiftShader rysuje inaczej (`sin` w hashu
+szumu mapy fantasy, skalowanie kafli mapy w Chrome przesuwa drzewa i domy jazdy), stąd runner ARM.
+Celowa zmiana `snowShade` o 0.01 w jednym kanale wywraca klatki narciarskie.
+
+Przy okazji: `?t=` strony klatki pokazywało zawsze otwarcie (rekorder posuwa się o krok klatki, nie
+skacze do czasu), teraz to klatka wideo w chwili `t`. `Recorder.advance` przesuwa animację bez
+rysowania (ta sama klatka, 10–20 razy szybciej), a `Recorder.pixels` czyta klatkę z GPU, bo headless
+Chrome bez powierzchni GPU nie pokazuje płótna WebGPU.
+
+Na później: hash szumu na liczbach całkowitych i składanie mapy ulic w rdzeniu zamiast na płótnie
+dałyby te same piksele na każdym procesorze, a złotym klatkom telefonów (krok 5) mniej różnic.
+
 **Stan 3.2 (10 listopada):** kolory mapy ulic są w rdzeniu (`street_map`): `paint_street_map`
 (dawne `markWater` i `paintLand`: woda w alfie, kolory z `rides.land` w `look.json`, co może stać na
 pikselu) oraz `map_tiles`, czyli które kafle OSM składają obraz i gdzie każdy narysować. Web składa
@@ -244,7 +262,10 @@ powstały naraz: iOS w Metalu, Android w OpenGL ES 3.0 (dlaczego nie Filament, o
 klatki, a zgodność z webem sprawdzono tylko na oko, porównując zrzuty Hintertux i Kasprowego.
 
 Brakuje: gestów orbity, nagrywania wideo (AVFoundation, MediaCodec)
-i porównania ze złotymi klatkami (krok 3.3). Siatki idą z rdzenia jako bufory, więc modele „z kroku 2”
+i porównania ze złotymi klatkami z `shared/golden/` (krok 3.3). Te same ujęcia na telefonach: rdzeń
+musi dać to samo krokowanie co `Recorder.advance` (klatki po 1/30 s od zera, kamera z ustawieniem
+`camera`), a test snapshotowy (XCTest z Metalem offscreen, instrumentacja na emulatorze) porównuje
+z progiem, bo GPU telefonów rysują inaczej niż SwiftShader. Siatki idą z rdzenia jako bufory, więc modele „z kroku 2”
 to `Scene::mesh`, nie pliki glTF.
 
 ## Porządki po drodze
@@ -258,3 +279,5 @@ to `Scene::mesh`, nie pliki glTF.
 - **Progi niepokryte fixturami:** łączenie postojów (`STOP_JOIN_S`), tolerancja łączenia
   zjazdów (`JOIN_TOLERANCE_M`) i odległość łączenia przejazdów (`JOIN_M`) nie zmieniają niczego
   na obecnych danych. Dołożyć przypadki, które je przechodzą.
+- **Nieaktualne UI-testy iOS:** 2 z 7 testów `FlowUITests` od #5 oczekują tempa 120×, a domyślne to
+  45 s.

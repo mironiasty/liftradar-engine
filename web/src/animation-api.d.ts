@@ -144,6 +144,8 @@ export interface RecorderOptions {
   height: number;
   /** Loading and errors, as for the preview; 'ready' once `draw` can be called. */
   onStatus(status: PlayerStatus): void;
+  /** Keep each drawn frame's pixels for `pixels()` (golden frames; a headless browser can't show the canvas). */
+  keepPixels?: boolean;
 }
 
 export interface Recorder {
@@ -152,8 +154,15 @@ export interface Recorder {
    * times from 0 upwards, the canvas then holds the frame until the next call.
    */
   draw(seconds: number): PlayerFrame;
+  /**
+   * Moves on to `seconds` as `draw` does, without drawing: for a single frame late in the
+   * animation, reached as the video reaches it (the camera glides into its shots over many frames).
+   */
+  advance(seconds: number): PlayerFrame;
   /** Resolves once the GPU has finished drawing every frame asked for so far. */
   settled(): Promise<void>;
+  /** The last frame drawn, as RGBA, when made with `keepPixels`. */
+  pixels(): Promise<ImageData>;
   /** Frees the GPU. The canvas can't be used again. */
   destroy(): void;
 }

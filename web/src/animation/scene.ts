@@ -62,12 +62,18 @@ export async function createDayScene(
   people: number,
   ground: Ground,
   map: MapStyle = 'cartoon',
+  keepPixels = false,
 ) {
   const root = await tgpu.init();
-  const context = root.configureContext({ canvas, alphaMode: 'opaque' });
+  const context = root.configureContext({
+    canvas,
+    alphaMode: 'opaque',
+    // Kept pixels are copied out of the canvas's own texture.
+    usage: GPUTextureUsage.RENDER_ATTACHMENT | (keepPixels ? GPUTextureUsage.COPY_SRC : 0),
+  });
   const fantasy = map === 'fantasy';
   // The fantasy map tones the finished frame like an old page; the cartoon one shows it as drawn.
-  const targets = createTargets(root, canvas, context, DEPTH_FORMAT, map);
+  const targets = createTargets(root, canvas, context, DEPTH_FORMAT, map, keepPixels);
   const tracks = createTerrainTracks(root, TRACKS_SIZE);
   const terrain = createTerrainLayer(root, DEPTH_FORMAT, tracks, ground, map);
   // Trails in the map's ink: red-brown on parchment, outlined in paper rather than white.
@@ -361,6 +367,8 @@ export async function createDayScene(
     destroy: () => root.destroy(),
     /** Resolves once the GPU has finished everything asked of it so far. */
     settled: () => root.device.queue.onSubmittedWorkDone(),
+    /** The last frame drawn, as RGBA, when the scene was made to keep its pixels. */
+    pixels: targets.pixels,
     setTerrain: terrain.set,
     setCables,
     render(

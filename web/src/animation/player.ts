@@ -116,8 +116,9 @@ export const createRecorder: typeof CreateRecorder = (canvas, day, options) => {
   const size: [number, number] = [options.width / RECORD_SCALE, options.height / RECORD_SCALE];
   let next: ((now: number) => void) | null = null;
   let latest: PlayerFrame | null = null;
-  let gpu: { settled(): Promise<void> } | null = null;
+  let gpu: { settled(): Promise<void>; pixels(): Promise<ImageData> } | null = null;
   let destroyed = false;
+  let drawing = true;
   const cleanups: (() => void)[] = [];
 
   start(
@@ -141,6 +142,8 @@ export const createRecorder: typeof CreateRecorder = (canvas, day, options) => {
       onScene: (scene) => {
         gpu = scene;
       },
+      drawing: () => drawing,
+      keepPixels: options.keepPixels,
       startAt: 0,
       size: () => size,
       watchSize: (onResize: () => void) => {
@@ -166,7 +169,19 @@ export const createRecorder: typeof CreateRecorder = (canvas, day, options) => {
       frame(seconds * 1000);
       return latest!;
     },
+    advance(seconds) {
+      drawing = false;
+      try {
+        return this.draw(seconds);
+      } finally {
+        drawing = true;
+      }
+    },
     settled: () => gpu?.settled() ?? Promise.resolve(),
+    pixels: async () => {
+      if (!gpu) throw new Error('the recorder is not ready');
+      return gpu.pixels();
+    },
     destroy() {
       destroyed = true;
       cleanups.splice(0).forEach((cleanup) => {
@@ -193,7 +208,11 @@ type Control = {
   /** Keeps the canvas's pixels matched to the view's size, calling `onResize` on each change. */
   watchSize(onResize: () => void): () => void;
   /** Hears of the scene once it exists. */
-  onScene?(scene: { settled(): Promise<void> }): void;
+  onScene?(scene: { settled(): Promise<void>; pixels(): Promise<ImageData> }): void;
+  /** False for a frame that only moves the animation on (Recorder.advance): nothing is drawn. */
+  drawing?(): boolean;
+  /** Each frame drawn is also copied out, for Recorder.pixels. */
+  keepPixels?: boolean;
 };
 
 /** The figure for a sport, and for a bike ride the kind of bike. */
@@ -279,7 +298,16 @@ async function start(canvas: HTMLCanvasElement, day: Day, options: PlayerOptions
     riderUnit,
     jackets,
   );
-  const scene = await createDayScene(canvas, points, packed, stage, 1, ride ? 'street' : 'snow', fantasy ? 'fantasy' : 'cartoon');
+  const scene = await createDayScene(
+    canvas,
+    points,
+    packed,
+    stage,
+    1,
+    ride ? 'street' : 'snow',
+    fantasy ? 'fantasy' : 'cartoon',
+    control.keepPixels,
+  );
   if (control.destroyed()) {
     scene.destroy();
     return;
@@ -358,35 +386,37 @@ async function start(canvas: HTMLCanvasElement, day: Day, options: PlayerOptions
     lifts.placeChairs(stage, t, 0, swayTime, true, playing ? dt : 0);
     const cycle = (now / 1000) * TUNING.cycleRate; // pedals and strides keep a steady beat
     motion.placeFigures(stage, t, dt, rate, cycle);
-    scene.render(
-      {
-        viewProj,
-        viewPx: d.vec2f(w, h),
-        time: t,
-        stagger: 1,
-        sampleS: meta.sample_s,
-        trailCount: ride ? motion.longestRun : 0, // a ride draws all of itself; a ski day has only its grooves
-        fadePower: LOOK.trail.fadePower,
-        minAlpha: LOOK.trail.minAlpha,
-        trailWidthPx: LOOK.rides.trailWidthPx,
-        outlined: ride ? 1 : 0,
-      },
-      {
-        viewProj,
-        eye,
-        gridN,
-        gridSpacing: (2 * halfM) / (gridN - 1),
-        fogNear: wideView.distance * LOOK.shading.fogNear,
-        fogFar: wideView.distance * LOOK.shading.fogFar,
-        time: now / 1000,
-        ...sunLight(sun.elevation, sun.azimuth),
-      },
-      (wideDistance / view.distance) * figureScale,
-      true,
-      ride ? null : { halfM: LOOK.toon.trackHalfPx * pxM * Math.sqrt(view.distance / wideDistance) },
-      [],
-      now / 1000,
-    );
+    // Every pass clears what it draws into, so a frame left undrawn changes nothing after it.
+    if (control.drawing?.() ?? true)
+      scene.render(
+        {
+          viewProj,
+          viewPx: d.vec2f(w, h),
+          time: t,
+          stagger: 1,
+          sampleS: meta.sample_s,
+          trailCount: ride ? motion.longestRun : 0, // a ride draws all of itself; a ski day has only its grooves
+          fadePower: LOOK.trail.fadePower,
+          minAlpha: LOOK.trail.minAlpha,
+          trailWidthPx: LOOK.rides.trailWidthPx,
+          outlined: ride ? 1 : 0,
+        },
+        {
+          viewProj,
+          eye,
+          gridN,
+          gridSpacing: (2 * halfM) / (gridN - 1),
+          fogNear: wideView.distance * LOOK.shading.fogNear,
+          fogFar: wideView.distance * LOOK.shading.fogFar,
+          time: now / 1000,
+          ...sunLight(sun.elevation, sun.azimuth),
+        },
+        (wideDistance / view.distance) * figureScale,
+        true,
+        ride ? null : { halfM: LOOK.toon.trackHalfPx * pxM * Math.sqrt(view.distance / wideDistance) },
+        [],
+        now / 1000,
+      );
     options.onFrame({ clipS: Math.min(clipOf(time), totalS), totalS, doneFraction: motion.doneAt(t), sample: motion.sampleAt(t), playing });
     control.schedule(frame);
   };
