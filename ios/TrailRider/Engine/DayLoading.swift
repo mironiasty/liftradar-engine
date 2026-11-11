@@ -34,10 +34,12 @@ enum LoadError: Error {
     case tiles
 }
 
-/// A day ready to play, and the resort it was at, if any.
+/// A day ready to play, the resort it was at, if any, and the credit its maps need, if any.
 struct LoadedDay {
     let scene: Scene
     let resort: String?
+    /// The lifts' and pistes' OpenSkiData, or the ride's OpenStreetMap tiles: shown over the day.
+    var credit: String? = nil
 }
 
 /// The platform's half of loading a day: the core says what to fetch, this fetches it (and
@@ -55,21 +57,24 @@ enum DayLoading {
             throw LoadError.unreadable
         }
         progress(0.05)
-        let resort = await recogniseSki(loader)
+        let (resort, skiData) = await recogniseSki(loader)
         progress(0.15)
-        try await fetchHeights(loader) { progress(0.15 + 0.8 * $0) }
+        try await fetchHeights(loader) { progress(0.15 + 0.6 * $0) }
+        let streetMap = await fetchStreetMap(loader) { progress(0.75 + 0.2 * $0) }
         guard let scene = try? loader.scene(world: world) else { throw LoadError.unreadable }
         progress(1)
-        return LoadedDay(scene: scene, resort: resort)
+        let credit = streetMap ? L10n.mapCredit : skiData ? L10n.skiCredit : nil
+        return LoadedDay(scene: scene, resort: resort, credit: credit)
     }
 
-    /// A ski day's lifts and pistes; offline or with liftradar.eu down, the day plays without them.
-    private static func recogniseSki(_ loader: DayLoader) async -> String? {
+    /// A ski day's lifts and pistes, and whether they came from liftradar.eu's tiles (OpenSkiData's,
+    /// to be credited); offline or with liftradar.eu down, the day plays without them.
+    private static func recogniseSki(_ loader: DayLoader) async -> (String?, Bool) {
         guard let metaUrl = loader.skiMetaUrl(),
             let metaText = try? await text(metaUrl, timeout: skiTimeout),
             let meta = try? JSONSerialization.jsonObject(with: Data(metaText.utf8)) as? [String: Any],
             let build = meta["build"] as? String
-        else { return nil }
+        else { return (nil, false) }
         let urls = loader.skiTileUrls(build: build)
         let tiles = await withTaskGroup(of: (Int, String).self) { group in
             for (k, url) in urls.enumerated() {
@@ -86,7 +91,81 @@ enum DayLoading {
         {
             name = (json["name"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         }
-        return loader.finishSki(resortName: name)
+        return (loader.finishSki(resortName: name), true)
+    }
+
+    /// OpenStreetMap asks apps to say who they are (https://operations.osmfoundation.org/policies/tiles/).
+    private static let userAgent: String = {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+        return "TrailRider/\(version) (iOS)"
+    }()
+    /// OpenStreetMap's tiles are fetched a few at a time, as its policy asks.
+    private static let mapParallel = 2
+
+    /**
+     A ride's street map: its OpenStreetMap tiles fetched, put together in one picture where the
+     core says and handed back to be repainted. Offline, the ride plays on plain ground.
+     */
+    private static func fetchStreetMap(_ loader: DayLoader, progress: @escaping (Double) -> Void) async -> Bool {
+        guard let wanted = loader.streetMap() else { return false }
+        // Kept in the core's order, not arrival order: the tiles overlap, so the order they're drawn in shows.
+        var images = [CGImage?](repeating: nil, count: wanted.tiles.count)
+        var got = 0
+        var next = 0
+        await withTaskGroup(of: (Int, CGImage?).self) { group in
+            func start() {
+                guard next < wanted.tiles.count else { return }
+                let k = next
+                let url = wanted.tiles[k].url
+                next += 1
+                group.addTask { (k, await mapTile(url)) }
+            }
+            for _ in 0..<mapParallel { start() }
+            for await (k, image) in group {
+                if let image {
+                    images[k] = image
+                    got += 1
+                }
+                progress(Double(got) / Double(wanted.tiles.count))
+                start()
+            }
+        }
+        guard got == wanted.tiles.count else { return false }
+        let size = Int(wanted.size)
+        var pixels = Data(count: size * size * 4)
+        let drawn: Bool = pixels.withUnsafeMutableBytes { raw in
+            guard let context = CGContext(
+                data: raw.baseAddress, width: size, height: size, bitsPerComponent: 8, bytesPerRow: size * 4,
+                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            else { return false }
+            let bg = wanted.background
+            let channel = { (shift: UInt32) in CGFloat((bg >> shift) & 255) / 255 }
+            context.setFillColor(CGColor(srgbRed: channel(16), green: channel(8), blue: channel(0), alpha: 1))
+            context.fill(CGRect(x: 0, y: 0, width: size, height: size))
+            context.interpolationQuality = .medium
+            // The picture's first row is its top, north: Core Graphics counts up from the bottom.
+            for (tile, image) in zip(wanted.tiles, images) {
+                guard let image else { return false }
+                let rect = CGRect(x: tile.left, y: Double(size) - tile.top - tile.size, width: tile.size, height: tile.size)
+                context.draw(image, in: rect)
+            }
+            return true
+        }
+        guard drawn else { return false }
+        return (try? loader.provideStreetMap(rgba: pixels)) != nil
+    }
+
+    /// An OpenStreetMap tile, decoded; nil when it couldn't be had.
+    private static func mapTile(_ url: String) async -> CGImage? {
+        guard let url = URL(string: url) else { return nil }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = tileTimeout
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+            ((response as? HTTPURLResponse)?.statusCode).map({ (200..<300).contains($0) }) == true,
+            let source = CGImageSourceCreateWithData(data as CFData, nil)
+        else { return nil }
+        return CGImageSourceCreateImageAtIndex(source, 0, nil)
     }
 
     /// The elevation tiles, round after round until the core wants no more.

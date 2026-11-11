@@ -13,6 +13,16 @@ fn flat_tile() -> Vec<u8> {
 }
 
 fn scene(file: &str, activity: &str, world: World) -> std::sync::Arc<trailrider_ffi::Scene> {
+    scene_with(file, activity, world, false)
+}
+
+/// A made-up street map in OpenStreetMap's colors: forest west of the middle, town east of it.
+fn street_map(size: u32) -> Vec<u8> {
+    let n = size as usize;
+    (0..n * n).flat_map(|k| if k % n < n / 2 { [173, 209, 158, 255] } else { [224, 223, 223, 255] }).collect()
+}
+
+fn scene_with(file: &str, activity: &str, world: World, with_map: bool) -> std::sync::Arc<trailrider_ffi::Scene> {
     let gpx = std::fs::read_to_string(format!("../../shared/samples/{file}")).expect("a sample");
     let loader = DayLoader::new(gpx, file.to_owned(), activity.to_owned(), "Europe/Vienna".to_owned()).expect("reads");
     for _ in 0..4 {
@@ -26,6 +36,14 @@ fn scene(file: &str, activity: &str, world: World) -> std::sync::Arc<trailrider_
         }
     }
     assert!(loader.height_tiles().expect("has runs").is_empty(), "wants no more tiles");
+    let wanted = loader.street_map();
+    assert_eq!(wanted.is_some(), activity == "bike" || activity == "run", "only a ride has a street map");
+    if let (Some(wanted), true) = (wanted, with_map) {
+        assert!(!wanted.tiles.is_empty());
+        assert!(wanted.tiles.iter().all(|t| t.url.starts_with("https://tile.openstreetmap.org/")), "OpenStreetMap's tiles");
+        assert!(loader.provide_street_map(vec![0; 4]).is_err(), "a map of the wrong size");
+        loader.provide_street_map(street_map(wanted.size)).expect("the map's size");
+    }
     loader.scene(world).expect("builds")
 }
 
@@ -75,4 +93,19 @@ fn a_fantasy_ride_has_its_own_figure() {
     assert!(scene.cables().is_empty());
     let frame = scene.frame(0.1, 300.0, 400.0);
     assert!(frame.trail_count > 0 && frame.groove_half_m == 0.0);
+}
+
+#[test]
+fn a_ride_stands_on_its_street_map() {
+    let bare = scene("kasprowy-zjazd.gpx", "bike", World::Cartoon);
+    assert!(bare.street_map().is_none());
+    assert!(bare.layers().is_empty(), "nothing stands without the map");
+
+    let scene = scene_with("kasprowy-zjazd.gpx", "bike", World::Cartoon, true);
+    let map = scene.street_map().expect("the map");
+    assert_eq!(map.rgba.len(), (map.size * map.size * 4) as usize);
+    assert!(map.rgba.chunks(4).all(|p| p[3] == 0), "no water on it");
+    let meshes: Vec<String> = scene.layers().iter().map(|l| l.mesh.clone()).collect();
+    assert!(meshes.iter().any(|m| m == "pine"), "trees in the forest: {meshes:?}");
+    assert!(meshes.iter().any(|m| m.starts_with("house")), "houses in town: {meshes:?}");
 }

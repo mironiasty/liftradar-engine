@@ -445,9 +445,19 @@ final class DayRenderer: NSObject, MTKViewDelegate {
 
     /**
      What tints the land: a ski day's pistes painted as the core lays them out (pistes.ts), white
-     where there are none; a ride's ground color, as land (its street map isn't drawn yet).
+     where there are none; a ride's street map as the core repainted it, its alpha the water, or
+     without one its ground color, as land.
      */
     private static func mapTexture(_ device: MTLDevice, _ scene: Scene) -> MTLTexture {
+        if let street = scene.streetMap() {
+            let size = Int(street.size)
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: size, height: size, mipmapped: false)
+            let texture = device.makeTexture(descriptor: d)!
+            street.rgba.withUnsafeBytes { raw in
+                texture.replace(region: MTLRegionMake2D(0, 0, size, size), mipmapLevel: 0, withBytes: raw.baseAddress!, bytesPerRow: size * 4)
+            }
+            return texture
+        }
         let snow = scene.ground() == .snow
         guard snow, let pistes = scene.pistes() else {
             let (r, g, b) = (snow ? Color.white : Look.Rides.Land.ground).components

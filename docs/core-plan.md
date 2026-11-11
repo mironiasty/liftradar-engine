@@ -9,7 +9,8 @@ wygląd ma jedno źródło prawdy. Na telefonach nie ma JavaScriptu.
 Rdzeń (`core/trailrider-core`) liczy wszystko, co nie jest rysowaniem. Web uruchamia go jako
 WebAssembly (`core/trailrider-wasm`), a telefony przez UniFFI (`core/trailrider-ffi`, #19): składają
 z niego scenę i odtwarzają dzień na żywo, a ekran wyboru czyta GPX rdzeniem. Krok 4 jest zamknięty.
-Zostało: krok 3 w całości i reszta kroku 5 (mapa ulic, gesty, MP4). Szczegóły w sekcji niżej i przy krokach.
+Zostało: krok 3 (spec i złote klatki; kolory mapy ulic są w rdzeniu i na telefonach) i reszta kroku 5
+(gesty, MP4). Szczegóły w sekcji niżej i przy krokach.
 
 | Moduł | Co liczy | PR |
 |---|---|---|
@@ -59,8 +60,7 @@ Decyzje, które ta próba podjęła:
 - **OpenGL ES 3.0 zamiast Filamentu.** Toon-shading wymaga własnych shaderów, a Filament potrzebowałby
   do nich kompilatora materiałów (`matc`). GLSL to prawie 1:1 z WGSL.
 
-Czego jeszcze nie ma: mapy ulic pod rowerem i biegiem (klasyfikacja kolorów OSM, krok 3.2, a do tego
-polityka kafli OSM), gestów orbity, zapisu MP4 i złotych klatek. Budowa w CI doszła przy domknięciu
+Czego jeszcze nie ma: gestów orbity, zapisu MP4 i złotych klatek. Mapa ulic doszła z krokiem 3.2. Budowa w CI doszła przy domknięciu
 kroku 4. Na emulatorze Pixela
 klatka trwa około 21 ms (mediana).
 
@@ -168,11 +168,14 @@ logika to liczby całkowite i float32 jak w `Float32Array`. Test sprawdzono celo
 `SPECK_RADIUS`, `LABEL_LAND_SHARE`, `WATER_GAP_PX`, `AREA_MATCH` i `WATER_MATCH`. Obrazek tras
 liczył rdzeń już wcześniej (`PisteShape` w `trailrider-ffi`).
 
-Zostało w 3.2: podać `map_tiles` i `paint_street_map` telefonom przez `trailrider-ffi` i narysować
-mapę w obu silnikach (krok 5). Wcześniej trzeba zdecydować o polityce kafli OSM
-(<https://operations.osmfoundation.org/policies/tiles/>: widoczne uznanie autorstwa, User-Agent
-aplikacji, żadnego pobierania na zapas). Uwaga: szare skały w górach klasyfikują się jako miasto
-(`town`), więc na graniach stoją domki. Tak było też przed portem.
+Telefony (10 listopada): mapa ulic jest też pod rowerem i biegiem na iOS i Androidzie.
+`DayLoader::street_map` mówi, które kafle OSM pobrać i gdzie je narysować, telefon składa je w jeden
+obraz (CoreGraphics, Canvas), a `provide_street_map` przemalowuje go w rdzeniu i stawia na nim
+drzewa i domy. Polityka kafli OSM: po dwa kafle naraz, User-Agent `TrailRider/<wersja>`, nic na
+zapas, a Gotowe pokazuje „© współtwórcy OpenStreetMap” (na dniu narciarskim kredyt OpenSkiData,
+którego wcześniej na telefonach brakowało). Bez sieci jazda leci na gładkim gruncie.
+
+Uwaga: szare skały w górach klasyfikują się jako miasto (`town`), więc na graniach stoją domki. Tak było też przed portem.
 
 ## Krok 4: rdzeń na telefonach (UniFFI)
 
@@ -197,7 +200,7 @@ przechodzą fixtury z `shared/fixtures/core`.
   (scena i `frame()`), a nie osobne funkcje modułów.
 - iOS: zamiast pakietu Swift bindingi kompilują się w moduł aplikacji, a rdzeń buduje `ios/core.sh`
   przed każdym buildem Xcode (XCFramework odpadł przy domknięciu, niżej). Android: Gradle sam woła `cargo ndk` i generator bindingów.
-- Kafle OSM jeszcze nie są pobierane, bo nie ma mapy ulic (krok 3.2).
+- Kafle OSM telefony pobierają od kroku 3.2, razem z mapą ulic.
 
 **Domknięcie (10 listopada):** krok 4 zrobiony.
 
@@ -231,7 +234,7 @@ powstały naraz: iOS w Metalu, Android w OpenGL ES 3.0 (dlaczego nie Filament, o
 „Próba na telefonach”). Kamień milowy „pełny przejazd z figurą i kamerą” jest osiągnięty bez złotej
 klatki, a zgodność z webem sprawdzono tylko na oko, porównując zrzuty Hintertux i Kasprowego.
 
-Brakuje: mapy ulic pod rowerem i biegiem, gestów orbity, nagrywania wideo (AVFoundation, MediaCodec)
+Brakuje: gestów orbity, nagrywania wideo (AVFoundation, MediaCodec)
 i porównania ze złotymi klatkami (krok 3). Siatki idą z rdzenia jako bufory, więc modele „z kroku 2”
 to `Scene::mesh`, nie pliki glTF.
 

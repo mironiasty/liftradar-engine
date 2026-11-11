@@ -14,7 +14,7 @@ use trailrider_core::look::{cartoon_unit, model_palette, rgb};
 use trailrider_core::models::{self, FigurePose, PROP_SIZE};
 use trailrider_core::motion::{CYCLE_RATE, HOLD_S, Motion, Pace, Shot, ShotTuning};
 use trailrider_core::plan::DayPlan;
-use trailrider_core::props::{PisteTest, Prop, scatter_pines};
+use trailrider_core::props::{PisteTest, Prop, scatter_pines, scatter_props};
 use trailrider_core::ski::PisteColour;
 use trailrider_core::sun::sun_position;
 use trailrider_core::{Activity, Day, DayKind, DayMeta};
@@ -61,6 +61,23 @@ pub struct PisteShape {
     pub edge: u32,
     pub edge_width: f32,
     pub fill_width: f32,
+}
+
+/// A ride's street map, repainted (trailrider-core's `street_map`), and what may stand on each pixel.
+#[derive(Debug, Clone)]
+pub(crate) struct StreetMap {
+    pub size: u32,
+    pub rgba: Vec<u8>,
+    pub props: Vec<u8>,
+}
+
+/// A ride's street map as one picture over the land: `size` by `size` RGBA pixels, row by row from
+/// the north-west, over the same square as the pistes' picture. Its alpha is each pixel's distance
+/// from land in pixels of the map, up to 255: 0 is land.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct StreetPicture {
+    pub size: u32,
+    pub rgba: Vec<u8>,
 }
 
 /// The pistes as one picture over the land: white where there are none, the snow tinted by it.
@@ -175,6 +192,7 @@ pub struct Scene {
     world: World,
     terrain: Terrain,
     pistes: Option<PisteMap>,
+    street: Option<StreetPicture>,
     layers: Vec<MeshLayer>,
     cables: Vec<f32>,
     points: Vec<f32>,
@@ -204,7 +222,14 @@ fn turn_of([x, _, z]: [f64; 3]) -> f64 {
 }
 
 impl Scene {
-    pub(crate) fn build(day: &Day, plan: &DayPlan, mut grid: HeightGrid, activity: Activity, world: World) -> Scene {
+    pub(crate) fn build(
+        day: &Day,
+        plan: &DayPlan,
+        mut grid: HeightGrid,
+        activity: Activity,
+        world: World,
+        street: Option<StreetMap>,
+    ) -> Scene {
         let meta = &day.meta;
         let ride = meta.kind;
         let fantasy = world == World::Fantasy;
@@ -217,12 +242,15 @@ impl Scene {
         let lifts = Lifts::build(meta, &plan.samples, &day.altitude, plan.centre, plan.ground_scale, grid.clone(), plan.day_start, px_m, 1);
         let motion = Motion::build(meta, plan, grid.clone(), &lifts, px_m);
 
-        // A ski day's pines, clear of the pistes; a ride's trees and houses come from its street
-        // map, which the phones don't draw yet.
+        // A ski day's pines, clear of the pistes; a ride's trees and houses where its street map has
+        // forest and towns (none without the map).
         let pistes_half = plan.half_m / plan.ground_scale;
         let piste_px = look::number(&["pistes", "mapPx"]);
+        let street = street.filter(|_| ride.is_some());
         let props: Vec<Prop> = if ride.is_some() {
-            Vec::new()
+            street.as_ref().map_or_else(Vec::new, |map| {
+                scatter_props(&grid, motion.points(), &map.props, map.size as usize, plan.ground_scale, px_m, motion.view_yaw)
+            })
         } else {
             let test = meta
                 .pistes
@@ -332,6 +360,7 @@ impl Scene {
             world,
             terrain,
             pistes,
+            street: street.map(|map| StreetPicture { size: map.size, rgba: map.rgba }),
             layers,
             cables: if ride.is_some() { Vec::new() } else { lifts.cable_segments.clone() },
             points: motion.points().to_vec(),
@@ -418,6 +447,11 @@ impl Scene {
 
     pub fn pistes(&self) -> Option<PisteMap> {
         self.pistes.clone()
+    }
+
+    /// A ride's street map, if it was provided; none on a ski day.
+    pub fn street_map(&self) -> Option<StreetPicture> {
+        self.street.clone()
     }
 
     /// The meshes that stand still: pylons, stations, trees and houses.

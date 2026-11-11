@@ -4,12 +4,33 @@
 //! and the start of web/src/animation/player.ts.
 
 use crate::CoreError;
-use crate::scene::{Scene, World};
+use crate::look;
+use crate::scene::{Scene, StreetMap, World};
 use std::sync::{Arc, Mutex, MutexGuard};
 use trailrider_core::heights::{HeightGrid, HeightGridBuilder, height_tile_url, size_for};
 use trailrider_core::plan::{DayPlan, plan_day};
 use trailrider_core::ski::{self, Recognition, SkiData};
+use trailrider_core::street_map::{self, map_tiles, paint_street_map};
 use trailrider_core::{Activity, Day, TimeZone, parse_gpx, prepare};
+
+/// A ride's street map to put together: a picture `size` pixels a side, north up, filled with
+/// `background` (0xAARRGGBB), each tile drawn on it where it says.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct StreetMapRequest {
+    pub size: u32,
+    pub background: u32,
+    pub tiles: Vec<MapTileRequest>,
+}
+
+/// An OpenStreetMap tile, a PNG, and where it goes on the picture: from `left`, `top`, `size`
+/// pixels a side (scaled, a pixel more than it covers so neighbours meet without a seam).
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct MapTileRequest {
+    pub url: String,
+    pub left: f64,
+    pub top: f64,
+    pub size: f64,
+}
 
 /// An elevation tile to fetch: a Terrarium PNG, to be decoded to RGBA.
 #[derive(Debug, Clone, uniffi::Record)]
@@ -27,6 +48,8 @@ struct Loading {
     found: Option<Recognition>,
     /// Once the elevation tiles are asked for: the plan they are for, and the grid they fill.
     land: Option<(DayPlan, HeightGridBuilder, usize)>,
+    /// A ride's street map, repainted, once provided.
+    street: Option<StreetMap>,
 }
 
 /// A day on its way to being a scene. Call its steps in order: the ski tiles (a ski day only),
@@ -56,7 +79,7 @@ impl DayLoader {
         let activity = Activity::from_name(&activity).ok_or_else(|| CoreError::Usage { detail: format!("unknown activity {activity}") })?;
         let track = parse_gpx(&gpx, &file_name, &zone).map_err(|e| CoreError::Gpx { detail: e.0.to_owned() })?;
         let day = prepare(&track.points, activity, &zone).map_err(|e| CoreError::Prepare { detail: e.0.to_owned() })?;
-        Ok(Arc::new(DayLoader { state: Mutex::new(Loading { day, activity, found: None, land: None }) }))
+        Ok(Arc::new(DayLoader { state: Mutex::new(Loading { day, activity, found: None, land: None, street: None }) }))
     }
 
     /// Where liftradar's ski tiles say which build to fetch; none unless this is a ski day.
@@ -122,6 +145,39 @@ impl DayLoader {
         }
     }
 
+    /// A ride's street map, once the elevation tiles are asked for: the OpenStreetMap tiles to fetch
+    /// and where each goes. None on a ski day, which has pistes instead. Their credit
+    /// ("© OpenStreetMap contributors") is to be shown wherever the map is.
+    pub fn street_map(&self) -> Option<StreetMapRequest> {
+        let state = self.state();
+        state.day.meta.kind?;
+        let (plan, _, _) = state.land.as_ref()?;
+        let size = look::number(&["rides", "mapPx"]);
+        let meta = &state.day.meta;
+        let [cx, cy] = plan.centre;
+        let (zoom, tiles) = map_tiles(meta.origin, meta.unit_m, cx, cy, plan.half_m / plan.ground_scale, size);
+        let tiles = tiles
+            .into_iter()
+            .map(|t| MapTileRequest { url: street_map::tile_url(zoom, t.x, t.y), left: t.left, top: t.top, size: t.size })
+            .collect();
+        let [r, g, b] = street_map::BACKGROUND;
+        let background = 0xff00_0000 | (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b);
+        Some(StreetMapRequest { size: size as u32, background, tiles })
+    }
+
+    /// The street map as put together, `size` by `size` RGBA pixels, row by row from the north-west
+    /// (not premultiplied: the picture is opaque). Without it a ride's land is plain ground.
+    pub fn provide_street_map(&self, rgba: Vec<u8>) -> Result<(), CoreError> {
+        let n = look::number(&["rides", "mapPx"]) as usize;
+        if rgba.len() != n * n * 4 {
+            return Err(CoreError::Usage { detail: format!("a street map is {n} by {n} RGBA pixels, not {} bytes", rgba.len()) });
+        }
+        let mut rgba = rgba;
+        let props = paint_street_map(&mut rgba, n);
+        self.state().street = Some(StreetMap { size: n as u32, rgba, props });
+        Ok(())
+    }
+
     /// The scene, once no more tiles are wanted, in a world, with the trails' and grooves' look.
     pub fn scene(&self, world: World) -> Result<Arc<Scene>, CoreError> {
         let state = self.state();
@@ -130,6 +186,6 @@ impl DayLoader {
         };
         let grid: HeightGrid = builder.build();
         debug_assert_eq!(grid.n, *n);
-        Ok(Arc::new(Scene::build(&state.day, plan, grid, state.activity, world)))
+        Ok(Arc::new(Scene::build(&state.day, plan, grid, state.activity, world, state.street.clone())))
     }
 }

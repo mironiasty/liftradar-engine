@@ -6,6 +6,8 @@
 //! 0. `read_gpx` sums a GPX file up for the screen where its sport and pace are picked.
 //! 1. `DayLoader` reads the GPX file and prepares the day, says which ski tiles and elevation
 //!    tiles to fetch, and takes them as fetched.
+//!    A ride also asks for its street map's OpenStreetMap tiles (`street_map`), put together by the
+//!    phone in one picture and repainted here (`provide_street_map`).
 //! 2. `DayLoader::scene` builds the `Scene`: the land, the lifts, the trees and houses, the runs and
 //!    the figure, all ready to upload once.
 //! 3. `Scene::frame` moves it on each frame: the camera's matrix, the sun, the chairs and figures
@@ -18,8 +20,10 @@ mod look;
 mod scene;
 
 pub use gpx::{GpxSummary, read_gpx};
-pub use loader::{DayLoader, TileRequest};
-pub use scene::{FigureInfo, Frame, Ground, MeshLayer, MovingLayer, PaceSetting, PisteMap, PisteShape, Run, Scene, Sizing, Terrain, World};
+pub use loader::{DayLoader, MapTileRequest, StreetMapRequest, TileRequest};
+pub use scene::{
+    FigureInfo, Frame, Ground, MeshLayer, MovingLayer, PaceSetting, PisteMap, PisteShape, Run, Scene, Sizing, StreetPicture, Terrain, World,
+};
 
 uniffi::setup_scaffolding!();
 
