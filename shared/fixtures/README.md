@@ -35,6 +35,7 @@ For each input, in `core/<file name without .gpx>/`:
 | `prepare-<sport>.json` | `prepare(points, sport)`: the day's `meta` (`DayMeta`) |
 | `prepare-<sport>.samples.f32` | Its samples, every `sample_s` seconds: `x, y, km/h, state` as little-endian float32. State 0 is a run, 1 a lift, -1 hidden (a gap) |
 | `prepare-<sport>.altitude.f32` | Each sample's height in metres, float32 |
+| `stats-<sport>.json` | `rideStats(day, timed)`: `maxKmh`, the top speed on a run held for three samples (`null` without timestamps), and `profile`, the height averaged into at most 200 stretches of the day's time |
 
 ## The clock
 
@@ -49,7 +50,7 @@ can differ in the last bits, so the native test compares with a tolerance instea
 
 - states, `samples`, `sample_s`, `date`, `utc_offset_s`, `start_tod`, `kind`, `one_run`, `activity`,
   `pointCount`, `durationS`, `error`: exactly
-- `x`, `y`, altitude: within 1 mm; km/h within 0.01
+- `x`, `y`, altitude, the stats' profile: within 1 mm; km/h and `maxKmh` within 0.01
 - `distanceM`, `descentM`, `origin`, points: within a relative 1e-9
 
 ## Ski days

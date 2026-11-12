@@ -20,7 +20,7 @@ mod look;
 mod scene;
 
 pub use gpx::{GpxSummary, read_gpx};
-pub use loader::{DayLoader, MapTileRequest, StreetMapRequest, TileRequest};
+pub use loader::{DayLoader, DayStats, MapTileRequest, PisteMetres, StreetMapRequest, TileRequest};
 pub use scene::{
     FigureInfo, Frame, Ground, MeshLayer, MovingLayer, PaceSetting, PisteMap, PisteShape, Run, Scene, Sizing, StreetPicture, Terrain, World,
 };

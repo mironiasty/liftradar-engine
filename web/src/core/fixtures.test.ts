@@ -12,7 +12,7 @@ import { describe, expect, it } from 'vitest';
 import { bytes, json, keep, SHARED } from './fixtureFiles';
 import { GpxError, parseGpx } from './gpx';
 import type { Activity } from './model';
-import { prepare } from './prepare';
+import { prepare, rideStats } from './prepare';
 
 const OUT = join(SHARED, 'fixtures/core');
 
@@ -65,8 +65,10 @@ describe('core fixtures', () => {
 
     for (const activity of activities) {
       it(`prepares ${sample} as ${activity}`, () => {
-        const day = prepare(parseGpx(text, sample).points, activity);
+        const track = parseGpx(text, sample);
+        const day = prepare(track.points, activity);
         keep(dir, `prepare-${activity}.json`, json(day.meta));
+        keep(dir, `stats-${activity}.json`, json(rideStats(day, track.durationS !== null)));
         keep(dir, `prepare-${activity}.samples.f32`, bytes(day.samples));
         keep(dir, `prepare-${activity}.altitude.f32`, bytes(day.altitude));
       });

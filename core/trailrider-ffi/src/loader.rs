@@ -9,9 +9,9 @@ use crate::scene::{Scene, StreetMap, World};
 use std::sync::{Arc, Mutex, MutexGuard};
 use trailrider_core::heights::{HeightGrid, HeightGridBuilder, height_tile_url, size_for};
 use trailrider_core::plan::{DayPlan, plan_day};
-use trailrider_core::ski::{self, Recognition, SkiData};
+use trailrider_core::ski::{self, ColourMetres, Recognition, SkiData};
 use trailrider_core::street_map::{self, map_tiles, paint_street_map};
-use trailrider_core::{Activity, Day, TimeZone, parse_gpx, prepare};
+use trailrider_core::{Activity, Day, TimeZone, parse_gpx, prepare, ride_stats};
 
 /// A ride's street map to put together: a picture `size` pixels a side, north up, filled with
 /// `background` (0xAARRGGBB), each tile drawn on it where it says.
@@ -41,6 +41,28 @@ pub struct TileRequest {
     pub url: String,
 }
 
+/// What the screens show of a day besides the file's numbers (`GpxSummary`).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct DayStats {
+    /// The top speed on a run, km/h, held for three samples; none without timestamps.
+    pub max_kmh: Option<f64>,
+    /// The day's height in metres, at most 200 points evenly over the day's time.
+    pub profile: Vec<f32>,
+    /// Metres on each piste colour and off them; none unless a ski day was recognised.
+    pub piste_metres: Option<PisteMetres>,
+}
+
+/// How far the day's descents went on each piste colour, and off the pistes.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct PisteMetres {
+    pub green: f64,
+    pub blue: f64,
+    pub red: f64,
+    pub black: f64,
+    pub orange: f64,
+    pub off: f64,
+}
+
 struct Loading {
     day: Day,
     activity: Activity,
@@ -50,6 +72,10 @@ struct Loading {
     land: Option<(DayPlan, HeightGridBuilder, usize)>,
     /// A ride's street map, repainted, once provided.
     street: Option<StreetMap>,
+    /// Whether the file had timestamps: without them its speeds are made up.
+    timed: bool,
+    /// How far the descents went on each colour, once the ski day is recognised.
+    metres: Option<ColourMetres>,
 }
 
 /// A day on its way to being a scene. Call its steps in order: the ski tiles (a ski day only),
@@ -79,7 +105,8 @@ impl DayLoader {
         let activity = Activity::from_name(&activity).ok_or_else(|| CoreError::Usage { detail: format!("unknown activity {activity}") })?;
         let track = parse_gpx(&gpx, &file_name, &zone).map_err(|e| CoreError::Gpx { detail: e.0.to_owned() })?;
         let day = prepare(&track.points, activity, &zone).map_err(|e| CoreError::Prepare { detail: e.0.to_owned() })?;
-        Ok(Arc::new(DayLoader { state: Mutex::new(Loading { day, activity, found: None, land: None, street: None }) }))
+        let timed = track.duration_s.is_some();
+        Ok(Arc::new(DayLoader { state: Mutex::new(Loading { day, activity, found: None, land: None, street: None, timed, metres: None }) }))
     }
 
     /// Where liftradar's ski tiles say which build to fetch; none unless this is a ski day.
@@ -113,6 +140,7 @@ impl DayLoader {
         let mut state = self.state();
         let found = state.found.take()?;
         let resort = found.resort.with_name(resort_name.as_deref());
+        state.metres = found.descents.as_ref().map(|d| d.metres.clone());
         if !found.lifts.is_empty() || !found.pistes.is_empty() {
             let day = &mut state.day;
             day.samples = found.samples;
@@ -120,6 +148,25 @@ impl DayLoader {
             day.meta.pistes = (!found.pistes.is_empty()).then_some(found.pistes);
         }
         resort.map(|r| r.name)
+    }
+
+    /// The route sheet's numbers and the playhead's profile (core stats.rs), with the metres on
+    /// each piste colour once `finish_ski` has run on a ski day.
+    pub fn stats(&self) -> DayStats {
+        let state = self.state();
+        let s = ride_stats(&state.day.samples, &state.day.altitude, state.timed);
+        DayStats {
+            max_kmh: s.max_kmh,
+            profile: s.profile,
+            piste_metres: state.metres.as_ref().map(|m| PisteMetres {
+                green: m.green,
+                blue: m.blue,
+                red: m.red,
+                black: m.black,
+                orange: m.orange,
+                off: m.off,
+            }),
+        }
     }
 
     /// The elevation tiles still wanted. Fetch each, decode it, `provide_height` it, and ask

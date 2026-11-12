@@ -4,7 +4,7 @@
 use jiff::tz::TimeZone;
 use std::fs;
 use std::path::{Path, PathBuf};
-use trailrider_core::{Activity, GpxTrack, parse_gpx, prepare};
+use trailrider_core::{Activity, GpxTrack, parse_gpx, prepare, ride_stats};
 
 mod common;
 use common::{close, f32s, f64s, json, matches, same_samples, shared, tz, within};
@@ -89,6 +89,17 @@ fn prepares_every_file_as_the_typescript_does() {
             // x, y within a millimetre, speed within 0.01 km/h, altitude within a millimetre.
             same_samples(&what, &day.samples, &f32s(&base.with_extension("samples.f32")), 1e-3, Some(1e-2));
             within(&format!("{what}: altitude"), &day.altitude, &f32s(&base.with_extension("altitude.f32")), 1e-3);
+
+            // The top speed within 0.01 km/h, the profile within a millimetre.
+            let track = track.as_ref().unwrap();
+            let stats = ride_stats(&day.samples, &day.altitude, track.duration_s.is_some());
+            let want = json(&dir.join(format!("stats-{}.json", activity.as_str())));
+            match (stats.max_kmh, want["maxKmh"].as_f64()) {
+                (Some(got), Some(w)) => assert!((got - w).abs() <= 1e-2, "{what}: maxKmh {got} against {w}"),
+                (got, w) => assert_eq!(got, w, "{what}: maxKmh"),
+            }
+            let profile: Vec<f32> = serde_json::from_value(want["profile"].clone()).unwrap();
+            within(&format!("{what}: profile"), &stats.profile, &profile, 1e-3);
             checked += 1;
         }
     }

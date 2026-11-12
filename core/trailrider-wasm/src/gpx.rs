@@ -52,3 +52,10 @@ pub fn prepare(points: &[f64], sport: &str, time_zone: &str) -> Result<PreparedD
     let day = trailrider_core::prepare(&points, activity, &zone(time_zone)).map_err(|e| JsError::new(e.0))?;
     Ok(PreparedDay { meta: to_json(&day.meta), samples: day.samples, altitude: day.altitude })
 }
+
+/// The route sheet's top speed and the playhead's elevation profile (core stats.rs), as JSON
+/// (`RideStats`), from what `prepare` made. `timed`: whether the file had timestamps.
+#[wasm_bindgen(js_name = rideStats)]
+pub fn ride_stats(samples: &[f32], altitude: &[f32], timed: bool) -> String {
+    to_json(&trailrider_core::ride_stats(samples, altitude, timed))
+}

@@ -35,3 +35,16 @@ export function prepare(points: TrackPoint[], activity: Activity): Day {
     day.free();
   }
 }
+
+/** What the screens show of a day besides the file's own numbers (core stats.rs). */
+export interface RideStats {
+  /** The top speed on a run, km/h, held for three samples; null without timestamps. */
+  maxKmh: number | null;
+  /** The day's height in metres, at most 200 points evenly over the day's time. */
+  profile: number[];
+}
+
+/** The day's top speed and elevation profile. `timed`: whether the file had timestamps (`GpxTrack.durationS`). */
+export function rideStats(day: Pick<Day, 'samples' | 'altitude'>, timed: boolean): RideStats {
+  return JSON.parse(core.rideStats(day.samples, day.altitude, timed));
+}
