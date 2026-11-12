@@ -42,11 +42,17 @@ class PlayerError extends Error {
   }
 }
 
+/** A jump asked for: to a fraction of the animation, or of the day's time (`day`). */
+interface Seek {
+  fraction: number;
+  day: boolean;
+}
+
 export const createPlayer: typeof CreatePlayer = (canvas, day, options) => {
   let pace: PlayerPace = options.pace;
   let shot: ShotTuning = options.shot ?? {};
   let playing = true;
-  let seekTo: number | null = null;
+  let seekTo: Seek | null = null;
   let destroyed = false;
   let frameId = 0;
   const cleanups: (() => void)[] = [];
@@ -93,7 +99,10 @@ export const createPlayer: typeof CreatePlayer = (canvas, day, options) => {
       return playing;
     },
     seek(fraction) {
-      seekTo = Math.min(1, Math.max(0, fraction));
+      seekTo = { fraction: Math.min(1, Math.max(0, fraction)), day: false };
+    },
+    seekDay(fraction) {
+      seekTo = { fraction: Math.min(1, Math.max(0, fraction)), day: true };
     },
     destroy() {
       destroyed = true;
@@ -197,7 +206,7 @@ type Control = {
   /** The 30 s / 45 s camera's tuning; the recorder's stays as given. */
   shot?(): ShotTuning;
   playing(): boolean;
-  takeSeek(): number | null;
+  takeSeek(): Seek | null;
   destroyed(): boolean;
   onCleanup(cleanup: () => void): void;
   schedule(frame: (now: number) => void): void;
@@ -361,7 +370,7 @@ async function start(canvas: HTMLCanvasElement, day: Day, options: PlayerOptions
     const clipOf = (t: number) => (quick ? quick.clipAt(t) : t / factor);
     const timeOf = (clip: number) => (quick ? quick.timeAt(clip) : clip * factor);
     const seek = control.takeSeek();
-    if (seek !== null) time = timeOf(seek * totalS);
+    if (seek !== null) time = seek.day ? seek.fraction * duration : timeOf(seek.fraction * totalS);
     if (playing) {
       swayTime += dt;
       time = timeOf(clipOf(time) + dt);
@@ -417,7 +426,14 @@ async function start(canvas: HTMLCanvasElement, day: Day, options: PlayerOptions
         [],
         now / 1000,
       );
-    options.onFrame({ clipS: Math.min(clipOf(time), totalS), totalS, doneFraction: motion.doneAt(t), sample: motion.sampleAt(t), playing });
+    options.onFrame({
+      clipS: Math.min(clipOf(time), totalS),
+      totalS,
+      doneFraction: motion.doneAt(t),
+      dayFraction: duration > 0 ? t / duration : 0,
+      sample: motion.sampleAt(t),
+      playing,
+    });
     control.schedule(frame);
   };
   control.schedule(frame);

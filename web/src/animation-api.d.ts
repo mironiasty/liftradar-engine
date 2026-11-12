@@ -85,6 +85,8 @@ export interface PlayerFrame {
   totalS: number;
   /** How much of the route is behind the rider, 0 to 1. */
   doneFraction: number;
+  /** How much of the day's time is behind the rider, 0 to 1: the x of the elevation profile (rideStats). */
+  dayFraction: number;
   /** The day's sample the rider is at. */
   sample: number;
   playing: boolean;
@@ -118,6 +120,8 @@ export interface Player {
   readonly playing: boolean;
   /** Jump to a point of the animation, 0 to 1. */
   seek(fraction: number): void;
+  /** Jump to a point of the day's time, 0 to 1: where the elevation profile was clicked. */
+  seekDay(fraction: number): void;
   /** Stops drawing and frees the GPU. The canvas can't be used again. */
   destroy(): void;
 }
