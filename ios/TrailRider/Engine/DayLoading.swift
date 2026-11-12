@@ -13,6 +13,12 @@ struct GpxTrack: Equatable {
     var descentMeters: Double?
     /// Nil when the file doesn't name a recognised activity.
     var activity: Activity?
+    /// The id the library keeps it under (the core's library.rs).
+    var id = ""
+    /// The route's shape for its card: `x, y` pairs in a unit square, y down.
+    var outline: [Double] = []
+    /// When the ride started, ms since 1970; nil for a file without times.
+    var startedAtMs: Double?
 
     /// Throws `CoreError` for a file that isn't a GPX track.
     static func read(_ data: Data, fileName: String, timeZone: String = TimeZone.current.identifier) throws -> GpxTrack {
@@ -23,7 +29,10 @@ struct GpxTrack: Equatable {
             distanceMeters: summary.distanceM,
             durationSeconds: summary.durationS,
             descentMeters: summary.descentM,
-            activity: summary.activity.flatMap(Activity.init(rawValue:)))
+            activity: summary.activity.flatMap(Activity.init(rawValue:)),
+            id: summary.id,
+            outline: summary.outline,
+            startedAtMs: summary.startedAtMs)
     }
 }
 

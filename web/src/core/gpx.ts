@@ -52,5 +52,14 @@ export function parseGpx(text: string, fileName: string): GpxTrack {
   }
 }
 
+/** Points as the core takes them: `lat, lon, ele, time` each, NaN where a point has none. */
+export function packPoints(points: TrackPoint[]): Float64Array {
+  const packed = new Float64Array(points.length * 4);
+  points.forEach((p, i) => {
+    packed.set([p.lat, p.lon, p.ele ?? Number.NaN, p.time ?? Number.NaN], i * 4);
+  });
+  return packed;
+}
+
 /** Maps a GPX `<type>` value, as written by Strava, Garmin and others. */
 export const detectActivity = (type: string): Activity | null => (core.detectActivity(type) as Activity | undefined) ?? null;

@@ -4,7 +4,7 @@
 use jiff::tz::TimeZone;
 use std::fs;
 use std::path::{Path, PathBuf};
-use trailrider_core::{Activity, GpxTrack, parse_gpx, prepare, ride_stats};
+use trailrider_core::{Activity, GpxTrack, library, parse_gpx, prepare, ride_stats};
 
 mod common;
 use common::{close, f32s, f64s, json, matches, same_samples, shared, tz, within};
@@ -104,4 +104,23 @@ fn prepares_every_file_as_the_typescript_does() {
         }
     }
     assert!(checked > 0);
+}
+
+#[test]
+fn keeps_every_file_as_the_typescript_library_does() {
+    let (cases, tz) = cases();
+    let mut checked = 0;
+    for case in &cases {
+        let (track, dir) = parsed(case, &tz);
+        let Ok(track) = track else { continue };
+        let text = fs::read_to_string(shared().join(&case.file)).unwrap();
+        let want = json(&dir.join("file.json"));
+        assert_eq!(library::file_id(&text), want["id"].as_str().unwrap(), "{}: id", case.file);
+        assert_eq!(library::started_at(&track.points), want["startedAt"].as_f64(), "{}: startedAt", case.file);
+        // Rounded to thousandths, so another math library's last bit doesn't show: exactly.
+        let outline: Vec<[f64; 2]> = serde_json::from_value(want["outline"].clone()).unwrap();
+        assert_eq!(library::outline(&track.points), outline, "{}: outline", case.file);
+        checked += 1;
+    }
+    assert_eq!(checked, 4);
 }

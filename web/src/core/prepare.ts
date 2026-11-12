@@ -1,5 +1,5 @@
 import type { Activity, Day, DayMeta } from '@animation';
-import type { TrackPoint } from './gpx';
+import { packPoints, type TrackPoint } from './gpx';
 import { rethrow, timeZone } from './rust';
 import * as core from './wasm/core.js';
 
@@ -18,10 +18,7 @@ export class PrepareError extends Error {}
  * rides a watch on Auto Run left unrecorded; cycling is mountain biking when it climbs enough.
  */
 export function prepare(points: TrackPoint[], activity: Activity): Day {
-  const packed = new Float64Array(points.length * 4);
-  points.forEach((p, i) => {
-    packed.set([p.lat, p.lon, p.ele ?? Number.NaN, p.time ?? Number.NaN], i * 4);
-  });
+  const packed = packPoints(points);
   let day: core.PreparedDay;
   try {
     day = core.prepare(packed, activity, timeZone());

@@ -10,6 +10,7 @@ jiff = { version = "=0.2.40", features = ["tzdb-bundle-platform"] }
 quick-xml = "=0.42.0"
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = { version = "=1.0.154", features = ["preserve_order"] }
+sha2 = "=0.11.1"
 
 
 [lints]

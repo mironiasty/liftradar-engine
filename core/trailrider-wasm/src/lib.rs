@@ -9,6 +9,7 @@ mod boundary;
 pub mod camera;
 pub mod gpx;
 pub mod heights;
+pub mod library;
 pub mod lifts;
 pub mod look;
 pub mod models;

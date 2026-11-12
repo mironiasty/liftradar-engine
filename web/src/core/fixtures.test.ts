@@ -1,4 +1,4 @@
-// What parseGpx and prepare (the Rust core, as WebAssembly) make of each sample, kept in
+// What parseGpx, prepare and the library (the Rust core, as WebAssembly) make of each sample, kept in
 // shared/fixtures/core: the TypeScript they replaced wrote them first, and the native core is held
 // to them too. This test checks the WebAssembly still makes exactly that; `npm run fixtures`
 // writes them again after a deliberate change. shared/fixtures/README.md describes the files.
@@ -9,10 +9,12 @@ process.env.TZ = 'Europe/Warsaw';
 import { readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { fileIdOf, outlineOf } from '../storage/library';
 import { bytes, json, keep, SHARED } from './fixtureFiles';
 import { GpxError, parseGpx } from './gpx';
 import type { Activity } from './model';
 import { prepare, rideStats } from './prepare';
+import { startOf } from './title';
 
 const OUT = join(SHARED, 'fixtures/core');
 
@@ -44,7 +46,7 @@ describe('core fixtures', () => {
     const dir = join(OUT, sample.replace(/\.gpx$/, ''));
     const text = readFileSync(join(SHARED, file), 'utf8');
 
-    it(`parses ${sample}`, () => {
+    it(`parses ${sample}`, async () => {
       let track: ReturnType<typeof parseGpx>;
       try {
         track = parseGpx(text, sample);
@@ -61,6 +63,8 @@ describe('core fixtures', () => {
         packed.set([p.lat, p.lon, p.ele ?? Number.NaN, p.time ?? Number.NaN], i * 4);
       });
       keep(dir, 'points.f64', bytes(packed));
+      // What the library keeps of it (storage/library.ts): its id, its outline, when it started.
+      keep(dir, 'file.json', json({ id: fileIdOf(text), outline: outlineOf(track), startedAt: startOf(track) }));
     });
 
     for (const activity of activities) {

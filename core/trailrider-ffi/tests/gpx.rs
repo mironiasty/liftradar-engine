@@ -35,6 +35,12 @@ fn reads_every_file_as_the_fixtures_have_it() {
                     (a, b) => assert_eq!(a, b, "{file}"),
                 }
                 assert_eq!(got.activity.as_deref(), want["activity"].as_str(), "{file}");
+                let kept = json(&format!("fixtures/core/{}/file.json", name.trim_end_matches(".gpx")));
+                assert_eq!(Some(got.id.as_str()), kept["id"].as_str(), "{file}: id");
+                assert_eq!(got.started_at_ms, kept["startedAt"].as_f64(), "{file}: startedAt");
+                let outline: Vec<f64> =
+                    kept["outline"].as_array().expect("outline").iter().flat_map(|p| [p[0].as_f64(), p[1].as_f64()]).flatten().collect();
+                assert_eq!(got.outline, outline, "{file}: outline");
             }
         }
     }

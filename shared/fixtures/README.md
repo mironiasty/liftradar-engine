@@ -31,6 +31,7 @@ For each input, in `core/<file name without .gpx>/`:
 | File | What |
 |---|---|
 | `gpx.json` | `parseGpx`: `fileName`, `pointCount`, `distanceM`, `durationS`, `descentM`, `activity`; or `{ "error": "GpxError", "message" }` for a file that is not GPX |
+| `file.json` | What the library keeps of it (`storage/library.ts`, the core's `library.rs`): `id`, the first 16 bytes of the text's SHA-256 as hex; `outline`, the route's shape for its card; `startedAt`, ms since 1970 or `null`. Compared exactly: the outline is rounded to thousandths |
 | `points.f64` | Every point, in the file's order: `lat, lon, ele, time` as little-endian float64, `NaN` where the file has none. `time` is Unix seconds |
 | `prepare-<sport>.json` | `prepare(points, sport)`: the day's `meta` (`DayMeta`) |
 | `prepare-<sport>.samples.f32` | Its samples, every `sample_s` seconds: `x, y, km/h, state` as little-endian float32. State 0 is a run, 1 a lift, -1 hidden (a gap) |

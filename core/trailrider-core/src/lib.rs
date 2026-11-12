@@ -9,6 +9,7 @@ mod day;
 mod earth;
 mod gpx;
 pub mod heights;
+pub mod library;
 pub mod lift_scene;
 pub mod look;
 pub mod math;
