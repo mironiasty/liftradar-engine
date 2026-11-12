@@ -110,6 +110,8 @@ export type Look = {
     inkWidth: number;
     /** The white line around it. */
     haloWidth: number;
+    /** The phones draw a model with less detail (the core's far meshes) where its bounding radius is smaller than this on screen. */
+    farBelowPx: number;
   };
 
   /** The skier (the core's models/skier.rs). Built at the chair's scale, like the rider on it, and brought down by `scale`, so both are the same person. */

@@ -79,7 +79,8 @@
     "chairSpacing": 52,
     "middleGap": 34,
     "inkWidth": 0.42,
-    "haloWidth": 0.28
+    "haloWidth": 0.28,
+    "farBelowPx": 24
   },
   "skierMesh": {
     "scale": 0.65,

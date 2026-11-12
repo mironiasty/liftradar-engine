@@ -126,13 +126,9 @@ enum Shaders {
 
         vertex LandOut terrainVertex(uint v [[vertex_id]], constant Land &u [[buffer(0)]], device const float *heights [[buffer(1)]]) {
           Heights hs = { heights, int(u.grid.x), u.grid.y };
-          int quad = int(v) / 6;
-          int corner = int(v) % 6;
-          int cells = hs.n - 1;
-          int col = quad % cells;
-          int row = quad / cells;
-          if (corner == 1 || corner == 4 || corner == 5) col += 1;
-          if (corner == 2 || corner == 3 || corner == 5) row += 1;
+          // Drawn indexed, a grid point an index, so each point's heights are read once, not six times.
+          int col = int(v) % hs.n;
+          int row = int(v) / hs.n;
           float3 world = float3(float(col) * hs.spacing - hs.halfSize(), hs.cell(col, row), float(row) * hs.spacing - hs.halfSize());
           float dx = hs.cell(col + 1, row) - hs.cell(col - 1, row);
           float dz = hs.cell(col, row + 1) - hs.cell(col, row - 1);

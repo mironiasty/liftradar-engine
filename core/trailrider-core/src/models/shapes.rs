@@ -6,7 +6,7 @@
 
 use crate::look::model_palette;
 use crate::math::{Vec3, js_round};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::f64::consts::PI;
 use std::sync::LazyLock;
@@ -108,6 +108,30 @@ static PALETTE_INDEX: LazyLock<HashMap<&'static str, usize>> =
 
 fn palette_index(color: Color) -> usize {
     *PALETTE_INDEX.get(color).unwrap_or_else(|| panic!("no model color is called {color}"))
+}
+
+thread_local! {
+    /// Whether models are being built for far away (see `far`).
+    static FAR: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Builds models with less detail, for when they're only a few pixels on screen: boxes without
+/// rounded edges, round things with about half the sides. Their size, colors and outline don't
+/// change, so the far model can stand in for the near one where it's small.
+pub fn far<T>(build: impl FnOnce() -> T) -> T {
+    let was = FAR.with(|far| far.replace(true));
+    let built = build();
+    FAR.with(|far| far.set(was));
+    built
+}
+
+fn is_far() -> bool {
+    FAR.with(Cell::get)
+}
+
+/// Sides of a round shape drawn with `sides` near: about half far away, and never fewer than five.
+fn sides_for(sides: usize) -> usize {
+    if is_far() { sides.div_ceil(2).max(5).min(sides) } else { sides }
 }
 
 /// Where shapes go: the mesh's floats, and what each vertex is told besides its shape.
@@ -231,7 +255,10 @@ impl<'a> Shapes<'a> {
         let hi: Vec3 = std::array::from_fn(|i| a[i].max(b[i]));
         let half = |i: usize| (hi[i] - lo[i]) / 2.0;
         let r = corner.min(half(0)).min(half(1)).min(half(2)).max(0.01);
-        let stops = |i: usize| [lo[i], lo[i] + r, hi[i] - r, hi[i]];
+        // Far away a face is one quad, its corners where the rounded box's are, lit flat.
+        let far = is_far();
+        let stops = |i: usize| if far { vec![lo[i], hi[i]] } else { vec![lo[i], lo[i] + r, hi[i] - r, hi[i]] };
+        let pieces = if far { 1 } else { 3 };
         let (c, s) = (tilt.cos(), tilt.sin());
         let mid: Vec3 = std::array::from_fn(|i| (lo[i] + hi[i]) / 2.0);
         let lean = |[x, y, z]: Vec3| -> Vec3 { [x, y * c + z * s, z * c - y * s] };
@@ -249,10 +276,17 @@ impl<'a> Shapes<'a> {
                     q[axis] = face;
                     q[u] = stops(u)[i];
                     q[v] = stops(v)[j];
-                    point(q)
+                    let (p, n) = point(q);
+                    if far {
+                        let mut flat = [0.0; 3];
+                        flat[axis] = if face == hi[axis] { 1.0 } else { -1.0 };
+                        (p, lean(flat))
+                    } else {
+                        (p, n)
+                    }
                 };
-                for i in 0..3 {
-                    for j in 0..3 {
+                for i in 0..pieces {
+                    for j in 0..pieces {
                         if face == hi[axis] {
                             quad(&mut out, at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1));
                         } else {
@@ -277,6 +311,7 @@ impl<'a> Shapes<'a> {
 
     /// `profile` goes up the outside, so it starts at the bottom.
     fn turn(&self, from: Vec3, axis: Vec3, profile: Profile, color: Color, sides: usize, smooth: bool) {
+        let sides = sides_for(sides);
         let w = unit(axis);
         let u = unit(cross(if w[1].abs() < 0.9 { [0.0, 1.0, 0.0] } else { [1.0, 0.0, 0.0] }, w));
         let v = cross(w, u);
@@ -331,10 +366,10 @@ impl<'a> Shapes<'a> {
 
     /// A ball, or its top down to `top` radians from the pole, with `sides` sides.
     pub fn ball_n(&self, at: Vec3, r: f64, color: Color, top: f64, sides: usize) {
-        const STEPS: usize = 8;
-        let profile: Vec<[f64; 2]> = (0..=STEPS)
+        let steps: usize = if is_far() { 4 } else { 8 };
+        let profile: Vec<[f64; 2]> = (0..=steps)
             .map(|i| {
-                let a = (top * (STEPS - i) as f64) / STEPS as f64;
+                let a = (top * (steps - i) as f64) / steps as f64;
                 [r * a.sin(), r * a.cos()]
             })
             .collect();
@@ -438,5 +473,24 @@ mod tests {
     fn a_box_is_closed() {
         let mesh = build(|s| s.bx([0.0, 0.0, 0.0], [2.0, 3.0, 4.0], "wall", 0.5));
         assert_eq!(mesh.count(), 6 * 9 * 6);
+    }
+
+    #[test]
+    fn far_away_a_box_is_a_quad_a_face() {
+        let mesh = far(|| build(|s| s.bx([0.0, 0.0, 0.0], [2.0, 3.0, 4.0], "wall", 0.5)));
+        assert_eq!(mesh.count(), 6 * 6);
+        // And the detail comes back after.
+        assert_eq!(build(|s| s.bx([0.0, 0.0, 0.0], [2.0, 3.0, 4.0], "wall", 0.5)).count(), 6 * 9 * 6);
+    }
+
+    #[test]
+    fn far_away_round_things_have_about_half_the_sides() {
+        assert_eq!(sides_for(10), 10);
+        far(|| {
+            assert_eq!(sides_for(12), 6);
+            assert_eq!(sides_for(10), 5);
+            assert_eq!(sides_for(8), 5);
+            assert_eq!(sides_for(4), 4);
+        });
     }
 }

@@ -469,6 +469,12 @@ impl Scene {
         models::mesh(&name).map(|m| bytes(&painted(m.data))).unwrap_or_default()
     }
 
+    /// `mesh` with less detail, in the same layout, for where it's only a few pixels on screen:
+    /// the same size, colors and outline, a fraction of the vertices.
+    pub fn far_mesh(&self, name: String) -> Vec<u8> {
+        models::far_mesh(&name).map(|m| bytes(&painted(m.data))).unwrap_or_default()
+    }
+
     /// The lifts' cables: two points a straight piece, `x, y, z, 0` each.
     pub fn cables(&self) -> Vec<u8> {
         bytes(&self.cables)

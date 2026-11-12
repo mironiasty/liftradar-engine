@@ -85,6 +85,7 @@ enum Look {
         static let middleGap: Double = 34.0
         static let inkWidth: Double = 0.42
         static let haloWidth: Double = 0.28
+        static let farBelowPx: Double = 24.0
     }
     enum SkierMesh {
         static let scale: Double = 0.65

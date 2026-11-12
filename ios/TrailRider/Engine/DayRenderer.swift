@@ -92,9 +92,19 @@ final class DayRenderer: NSObject, MTKViewDelegate {
     private struct Mesh {
         let vertices: MTLBuffer
         let count: Int
+        /// How far it reaches from where it stands, in model units: around, down when stretched, and its outline.
+        let radius: Float
+        let stretch: Float
+        let outward: Float
     }
     private var meshes: [String: Mesh] = [:]
-    private var layers: [(mesh: Mesh, sizing: Sizing, instances: MTLBuffer, count: Int)] = []
+    private var farMeshes: [String: Mesh] = [:]
+    /// The meshes that stand still, their instances kept, so those in view are drawn.
+    private var layers: [(near: Mesh, far: Mesh, sizing: Sizing, instances: [Float])] = []
+    private let gridIndices: MTLBuffer
+    /// The sun each strip of the light map was last drawn under, and the strip to draw next.
+    private var lightSun = [SIMD3<Float>](repeating: SIMD3(.nan, .nan, .nan), count: DayRenderer.shadowStrips)
+    private var nextStrip = 0
     private let figure: Mesh
     private let figureInfo: FigureInfo
 
@@ -104,6 +114,10 @@ final class DayRenderer: NSObject, MTKViewDelegate {
     private var last: CFTimeInterval = 0
 
     private static let samples = 4
+    private static let shadowStrips = 8
+    /// The sun further than this from a strip's (a seek): all strips at once, so they never show.
+    private static let sunJump = Float(cos(Double.pi / 180))
+    private static let instanceFloats = 8
     private static let tracksSize = 2048
     private static let colorFormat = MTLPixelFormat.bgra8Unorm
 
@@ -187,6 +201,7 @@ final class DayRenderer: NSObject, MTKViewDelegate {
         n = Int(land.n)
         spacing = land.spacing
         heights = Self.buffer(device, land.heights)
+        gridIndices = Self.gridIndices(device, n)
         let lightSize = 2 * (n - 1)
         light = Self.target(device, lightSize, lightSize)
         tracks = Self.target(device, Self.tracksSize, Self.tracksSize)
@@ -203,20 +218,42 @@ final class DayRenderer: NSObject, MTKViewDelegate {
         let c = scene.cableColor()
         cableColor = SIMD4(c[0], c[1], c[2], 1)
         figureInfo = scene.figure()
-        figure = Mesh(vertices: Self.buffer(device, figureInfo.mesh), count: figureInfo.mesh.count / 64)
+        figure = Mesh(vertices: Self.buffer(device, figureInfo.mesh), count: figureInfo.mesh.count / 64, radius: 0, stretch: 0, outward: 0)
         super.init()
         for layer in scene.layers() {
-            layers.append((meshOf(layer.mesh), layer.sizing, Self.buffer(device, layer.instances), layer.instances.count / 32))
+            layers.append((meshOf(layer.mesh), farMeshOf(layer.mesh), layer.sizing, Self.floats(layer.instances)))
         }
-        for name in scene.chairMeshes() { _ = meshOf(name) }
+        for name in scene.chairMeshes() {
+            _ = meshOf(name)
+            _ = farMeshOf(name)
+        }
     }
 
+    /// A model's vertices, uploaded once.
     private func meshOf(_ name: String) -> Mesh {
         if let mesh = meshes[name] { return mesh }
-        let data = scene.mesh(name: name)
-        let mesh = Mesh(vertices: Self.buffer(device, data), count: data.count / 64)
+        let mesh = upload(scene.mesh(name: name))
         meshes[name] = mesh
         return mesh
+    }
+
+    /// The same with less detail, for where it's small on screen.
+    private func farMeshOf(_ name: String) -> Mesh {
+        if let mesh = farMeshes[name] { return mesh }
+        let mesh = upload(scene.farMesh(name: name))
+        farMeshes[name] = mesh
+        return mesh
+    }
+
+    private func upload(_ data: Data) -> Mesh {
+        let v = Self.floats(data)
+        var radius: Float = 0, stretch: Float = 0, outward: Float = 0
+        for o in stride(from: 0, to: v.count - 15, by: 16) {
+            radius = max(radius, simd_length(SIMD3(v[o], v[o + 1], v[o + 2])))
+            stretch = max(stretch, abs(v[o + 3]))
+            outward = max(outward, simd_length(SIMD3(v[o + 12], v[o + 13], v[o + 14])))
+        }
+        return Mesh(vertices: Self.buffer(device, data), count: data.count / 64, radius: radius, stretch: stretch, outward: outward)
     }
 
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
@@ -262,14 +299,7 @@ final class DayRenderer: NSObject, MTKViewDelegate {
             pass.endEncoding()
         }
 
-        // The mountains' shadows under this moment's sun.
-        if let pass = commands.makeRenderCommandEncoder(descriptor: Self.pass(light, clear: MTLClearColor(red: 1, green: 1, blue: 1, alpha: 1))) {
-            pass.setRenderPipelineState(shadowPipeline)
-            pass.setFragmentBytes(&landU, length: MemoryLayout<LandUniforms>.stride, index: 0)
-            pass.setFragmentBuffer(heights, offset: 0, index: 1)
-            pass.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-            pass.endEncoding()
-        }
+        drawShadows(commands, &landU, SIMD3(f.sunDir[0], f.sunDir[1], f.sunDir[2]))
 
         // The picture, resolved onto the screen or, on the fantasy map, for its finish.
         let picture = MTLRenderPassDescriptor()
@@ -293,16 +323,17 @@ final class DayRenderer: NSObject, MTKViewDelegate {
         pass.setFragmentTexture(light, index: 0)
         pass.setFragmentTexture(tracks, index: 1)
         pass.setFragmentTexture(map, index: 2)
-        pass.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: (n - 1) * (n - 1) * 6)
+        pass.drawIndexedPrimitives(type: .triangle, indexCount: (n - 1) * (n - 1) * 6, indexType: .uint32, indexBuffer: gridIndices, indexBufferOffset: 0)
 
         var modelU = ModelUniforms(viewProj: viewProj, sunDir: sunDir, sunColor: sunColor)
         pass.setRenderPipelineState(modelPipeline)
-        // Trees and houses, then the lifts that stand still.
+        // Trees and houses, then the lifts that stand still: those in view.
+        let camera = View(f.viewProj, height: Float(h))
         for layer in layers where layer.sizing == .prop {
-            drawModel(pass, layer.mesh, layer.instances, layer.count, f.propUnit, &modelU)
+            drawLayer(pass, layer.near, layer.far, layer.instances, f.propUnit, camera, &modelU)
         }
         for layer in layers where layer.sizing == .lift {
-            drawModel(pass, layer.mesh, layer.instances, layer.count, liftUnit, &modelU)
+            drawLayer(pass, layer.near, layer.far, layer.instances, liftUnit, camera, &modelU)
         }
         var lineU = LineUniforms(
             viewProj: viewProj, viewPx: SIMD4(Float(points.width), Float(points.height), 0, 0),
@@ -330,7 +361,7 @@ final class DayRenderer: NSObject, MTKViewDelegate {
         // What moves: the chairs, then the figures.
         pass.setRenderPipelineState(modelPipeline)
         for chairs in f.chairs where !chairs.instances.isEmpty {
-            drawModel(pass, meshOf(chairs.mesh), Self.buffer(device, chairs.instances), chairs.instances.count / 32, liftUnit, &modelU)
+            drawLayer(pass, meshOf(chairs.mesh), farMeshOf(chairs.mesh), Self.floats(chairs.instances), liftUnit, camera, &modelU)
         }
         drawFigures(pass, f, &modelU, Float(points.height))
         pass.endEncoding()
@@ -343,6 +374,75 @@ final class DayRenderer: NSObject, MTKViewDelegate {
         }
         commands.present(drawable)
         commands.commit()
+    }
+
+    /**
+     The mountains' shadows under the sun, a strip of the light map a frame: the sun moves a
+     fraction of a degree a frame, so a strip a frame keeps up, at an eighth of the cost. A strip
+     already drawn under this sun is left; the first frame draws them all, and so does one whose
+     sun jumped (a seek), so the strips never show.
+     */
+    private func drawShadows(_ commands: MTLCommandBuffer, _ landU: inout LandUniforms, _ sun: SIMD3<Float>) {
+        let count = Self.shadowStrips
+        let all = lightSun.contains { $0.x.isNaN || simd_dot($0, sun) < Self.sunJump }
+        let strips = all ? Array(0..<count) : (0..<count).map { (nextStrip + $0) % count }.first { lightSun[$0] != sun }.map { [$0] } ?? []
+        guard let last = strips.last else { return }
+        let descriptor = Self.pass(light, clear: MTLClearColor(red: 1, green: 1, blue: 1, alpha: 1))
+        if !all { descriptor.colorAttachments[0].loadAction = .load }
+        guard let pass = commands.makeRenderCommandEncoder(descriptor: descriptor) else { return }
+        pass.setRenderPipelineState(shadowPipeline)
+        pass.setFragmentBytes(&landU, length: MemoryLayout<LandUniforms>.stride, index: 0)
+        pass.setFragmentBuffer(heights, offset: 0, index: 1)
+        if !all {
+            let size = light.height
+            let (from, to) = (size * last / count, size * (last + 1) / count)
+            pass.setScissorRect(MTLScissorRect(x: 0, y: from, width: light.width, height: to - from))
+        }
+        pass.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        pass.endEncoding()
+        for strip in strips { lightSun[strip] = sun }
+        nextStrip = (last + 1) % count
+    }
+
+    /// The camera, for which instances are in view and how big: the clip space's six planes, and
+    /// below how many of the picture's pixels a model's bounding radius is drawn far.
+    private struct View {
+        let m: [Float]
+        var planes: [SIMD4<Float>] = []
+        let focal: Float
+        let farBelow: Float
+
+        /// `m` column-major, for OpenGL's clip space; `height` the picture's, in pixels.
+        init(_ m: [Float], height: Float) {
+            self.m = m
+            for k in 0..<6 {
+                let (row, sign): (Int, Float) = (k / 2, k % 2 == 0 ? 1 : -1)
+                planes.append(SIMD4((0..<4).map { c in m[c * 4 + 3] + sign * m[c * 4 + row] }))
+            }
+            // A sphere's radius on screen, in pixels, is its radius times `focal` over its depth (w).
+            focal = simd_length(SIMD3(m[1], m[5], m[9])) * height / 2
+            farBelow = Float(Look.Lift3d.farBelowPx) * height / Float(Look.wideViewPx)
+        }
+    }
+
+    /// The instances whose bounding sphere is in view, drawn near, or far where they're small.
+    private func drawLayer(_ pass: MTLRenderCommandEncoder, _ near: Mesh, _ far: Mesh, _ instances: [Float], _ unit: Float, _ view: View,
+                           _ u: inout ModelUniforms) {
+        let grow = Float(Look.Lift3d.inkWidth + Look.Lift3d.haloWidth)
+        let m = view.m
+        var nearOut: [Float] = [], farOut: [Float] = []
+        for o in stride(from: 0, to: instances.count - Self.instanceFloats + 1, by: Self.instanceFloats) {
+            let at = SIMD4(instances[o], instances[o + 1], instances[o + 2], 1)
+            let radius = (near.radius + near.stretch * abs(instances[o + 5]) + near.outward * grow) * instances[o + 6] * unit
+            guard view.planes.allSatisfy({ simd_dot($0, at) >= -radius * simd_length(SIMD3($0.x, $0.y, $0.z)) }) else { continue }
+            let w = m[3] * at.x + m[7] * at.y + m[11] * at.z + m[15]
+            let chosen = instances[o..<(o + Self.instanceFloats)]
+            if w > 0 && radius * view.focal < view.farBelow * w { farOut += chosen } else { nearOut += chosen }
+        }
+        for (mesh, out) in [(near, nearOut), (far, farOut)] where !out.isEmpty {
+            let buffer = out.withUnsafeBytes { device.makeBuffer(bytes: $0.baseAddress!, length: $0.count)! }
+            drawModel(pass, mesh, buffer, out.count / Self.instanceFloats, unit, &u)
+        }
     }
 
     /// The halo first, leaving no depth, then the body, then the ink outline (meshes.ts).
@@ -427,6 +527,24 @@ final class DayRenderer: NSObject, MTKViewDelegate {
         d.colorAttachments[0].storeAction = .store
         d.colorAttachments[0].clearColor = clear
         return d
+    }
+
+    /// Bytes from the core (f32s, little-endian, as Apple's chips are) as floats.
+    private static func floats(_ data: Data) -> [Float] {
+        data.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
+    }
+
+    /// Two triangles a cell of the n×n grid, as indices of its points (row-major).
+    private static func gridIndices(_ device: MTLDevice, _ n: Int) -> MTLBuffer {
+        var indices = [UInt32]()
+        indices.reserveCapacity((n - 1) * (n - 1) * 6)
+        for row in 0..<(n - 1) {
+            for col in 0..<(n - 1) {
+                let a = UInt32(row * n + col), n = UInt32(n)
+                indices += [a, a + 1, a + n, a + n, a + 1, a + n + 1]
+            }
+        }
+        return indices.withUnsafeBytes { device.makeBuffer(bytes: $0.baseAddress!, length: $0.count)! }
     }
 
     /// Bytes from the core (f32s, little-endian, as Apple's chips are) as a GPU buffer.
@@ -521,13 +639,19 @@ final class DayRenderer: NSObject, MTKViewDelegate {
 }
 
 /// The day playing live, drawn by the phone's GPU as the frames come. `onPlayhead` hears where it
-/// is on the main thread, every frame.
+/// is on the main thread, up to `playheadHz` times a second while it moves.
 struct LivePreview: UIViewRepresentable {
     let scene: Scene
     let onPlayhead: (Playhead) -> Void
 
+    /// The controls redraw the whole screen around the preview, so they hear of it only when it
+    /// changed, and moving, at most this often.
+    private static let playheadHz = 15.0
+
     final class Coordinator {
         var renderer: DayRenderer?
+        var told: Playhead?
+        var toldAt: CFTimeInterval = 0
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -537,9 +661,17 @@ struct LivePreview: UIViewRepresentable {
         view.colorPixelFormat = .bgra8Unorm
         view.preferredFramesPerSecond = 60
         let onPlayhead = onPlayhead
+        let coordinator = context.coordinator
         if let device = view.device {
-            context.coordinator.renderer = DayRenderer(scene: scene, device: device) { frame in
+            coordinator.renderer = DayRenderer(scene: scene, device: device) { frame in
                 let head = Playhead(clipS: frame.clipS, totalS: frame.totalS, doneFraction: frame.doneFraction, playing: frame.playing)
+                let now = CACurrentMediaTime()
+                let due = coordinator.told.map {
+                    $0.playing != head.playing || $0.totalS != head.totalS || ($0 != head && now - coordinator.toldAt >= 1 / Self.playheadHz)
+                } ?? true
+                guard due else { return }
+                coordinator.told = head
+                coordinator.toldAt = now
                 DispatchQueue.main.async { onPlayhead(head) }
             }
         }

@@ -121,6 +121,12 @@ pub fn mesh(name: &str) -> Option<Mesh> {
     })
 }
 
+/// A model by its name in MESHES with less detail, for where it's only a few pixels on screen:
+/// the same size, colors and outline, with fewer vertices (shapes.rs, `far`).
+pub fn far_mesh(name: &str) -> Option<Mesh> {
+    shapes::far(|| mesh(name))
+}
+
 /// Where the windmill's sails (`windmillSails`) sit on its tower, which faces +z.
 pub const WINDMILL_HUB: Vec3 = fantasy::WINDMILL_HUB;
 
@@ -175,5 +181,13 @@ mod tests {
             assert!(built.height > 10.0, "{name}: {}", built.height);
         }
         assert!(mesh("nothing").is_none() && figure("nothing").is_none());
+    }
+
+    #[test]
+    fn far_models_have_fewer_vertices() {
+        for name in MESHES {
+            let (near, far) = (mesh(name).unwrap().count(), far_mesh(name).unwrap().count());
+            assert!(far > 0 && far.is_multiple_of(3) && far < near, "{name}: {near} → {far}");
+        }
     }
 }
