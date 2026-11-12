@@ -1,5 +1,5 @@
 [bindings.kotlin]
-package_name = "asia.miron.trailrider.core"
+package_name = "eu.liftradar.trailrider.core"
 
 [bindings.swift]
 module_name = "TrailRiderCore"

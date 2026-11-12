@@ -88,11 +88,11 @@ function kotlin(object, indent) {
 }
 
 writeFileSync(
-  join(root, 'android/app/src/main/java/asia/miron/trailrider/Look.kt'),
+  join(root, 'android/app/src/main/java/eu/liftradar/trailrider/Look.kt'),
   [
     HEADER,
     '',
-    'package asia.miron.trailrider',
+    'package eu.liftradar.trailrider',
     '',
     'import androidx.compose.ui.graphics.Color',
     '',
