@@ -4,6 +4,7 @@
 
 use crate::kits::{figure_for, lift_kit, prop_kit, roof_of};
 use crate::look;
+use crate::whereabouts::{Hold, Whereabout, Whereabouts};
 use std::collections::BTreeMap;
 use std::f64::consts::PI;
 use std::sync::Mutex;
@@ -161,6 +162,8 @@ pub struct Frame {
     pub total_s: f64,
     pub done_fraction: f64,
     pub playing: bool,
+    /// The lift or piste the chip names, in `whereabouts()`; -1 for none.
+    pub whereabout: i32,
 }
 
 struct Live {
@@ -182,6 +185,8 @@ struct Live {
     time: f64,
     sway: f64,
     real: f64,
+    /// The lift or piste on the chip, held as it plays.
+    hold: Hold,
 }
 
 /// A day ready to draw. Its getters are for uploading once; `frame` moves it on.
@@ -207,6 +212,7 @@ pub struct Scene {
     lng_lat: [f64; 2],
     day_start: f64,
     duration: f64,
+    places: Whereabouts,
     live: Mutex<Live>,
 }
 
@@ -392,8 +398,16 @@ impl Scene {
                 time: 0.0,
                 sway: 0.0,
                 real: 0.0,
+                hold: Hold::default(),
             }),
+            places: Whereabouts::default(),
         }
+    }
+
+    /// With the lifts and pistes a ski day was on, for the chip over the video.
+    pub(crate) fn with_places(mut self, places: Whereabouts) -> Scene {
+        self.places = places;
+        self
     }
 
     fn live(&self) -> std::sync::MutexGuard<'_, Live> {
@@ -535,6 +549,11 @@ impl Scene {
 
     /// The next frame, `dt` real seconds after the last, in a picture `width` by `height` (in the
     /// sizes the look's pixels mean: density-independent pixels).
+    /// The lifts and pistes `Frame::whereabout` names, none unless a ski day was recognised.
+    pub fn whereabouts(&self) -> Vec<Whereabout> {
+        self.places.list.clone()
+    }
+
     pub fn frame(&self, dt: f64, width: f64, height: f64) -> Frame {
         let dt = dt.clamp(0.0, 0.1);
         let figure_scale = look::number(&["figureScale"]);
@@ -679,6 +698,10 @@ impl Scene {
             total_s,
             done_fraction: live.motion.done_at(t),
             playing: live.playing,
+            whereabout: {
+                let (sample, playing) = (live.motion.sample_at(t), live.playing);
+                live.hold.at(&self.places, sample, playing, clip_now * 1000.0)
+            },
         }
     }
 

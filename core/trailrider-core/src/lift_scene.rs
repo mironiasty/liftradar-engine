@@ -206,6 +206,7 @@ struct Cable {
 pub struct Lifts {
     sizes: LiftSizes,
     ground: HeightGrid,
+    land: Land,
     centre: Point,
     ground_scale: f64,
     sample_s: f64,
@@ -228,7 +229,7 @@ impl Lifts {
     /// Each lift is a cable loop (up on one side, down on the other) hanging cable_height above the
     /// stations and never dipping below it over the ground in between, with pylons and chairs that go
     /// all the way round, over the bullwheels. A lift ending where the next one starts shares a middle
-    /// station with it, `middle_gap` long. Ride times are in replay seconds (since `day_start`). `s`
+    /// station with it, `middle_gap` long. A lift running off the land is cut at its edge, as the land is. Ride times are in replay seconds (since `day_start`). `s`
     /// are the plan's samples, `ground` the land, `centre` the plan's; the sizes are look.json's
     /// `lift3d`, `px_m` metres a cartoon unit (look::cartoon_unit).
     #[allow(clippy::too_many_arguments)]
@@ -248,15 +249,20 @@ impl Lifts {
         let mut rides = find_rides(meta, s, altitude, sample_s, day_start);
         let groups = group_rides(&rides, altitude, ground_scale);
         let mut lines: Vec<Line> = groups.into_iter().map(|group| fit_line(&rides, group)).collect();
-        let place = Place { ground: &ground, sizes: &sizes, centre, ground_scale };
+        let land = Land::of(&ground, centre, ground_scale);
+        let place = Place { ground: &ground, sizes: &sizes, centre, ground_scale, land };
         let mut stations = place_middle_stations(&mut lines, &place);
-        let Rigging { lifts, pylons, chairs, segments } = rig_lifts(&lines, &mut rides, &place, &mut stations);
+        let Rigging { lifts, mut pylons, chairs, segments } = rig_lifts(&lines, &mut rides, &place, &mut stations);
+        // Cut at the land's edge, as the land is: what stands off it is not drawn (nor framed).
+        stations.retain(|st| land.holds(st.at));
+        pylons.retain(|p| land.holds(p.foot));
         let progress = progress_of(&rides, &lifts, s);
         let cables =
             lifts.iter().map(|l| Cable { run: 0.0, velocity: l.speed * QUICK_CHAIR_RATE, rider: None, slot: 0.0, error: 0.0 }).collect();
         Lifts {
             sizes,
             ground,
+            land,
             centre,
             ground_scale,
             sample_s,
@@ -404,6 +410,7 @@ impl Lifts {
                 stretch,
             });
         }
+        out.retain(|chair| self.land.holds(chair.at));
         out
     }
 
@@ -451,6 +458,7 @@ struct Place<'a> {
     sizes: &'a LiftSizes,
     centre: Point,
     ground_scale: f64,
+    land: Land,
 }
 
 impl Place<'_> {
@@ -461,6 +469,46 @@ impl Place<'_> {
     /// A point in local units, `h` up, in the scene.
     fn world(&self, p: Point, h: f64) -> Vec3 {
         [(p[0] - self.centre[0]) * self.ground_scale, h, (p[1] - self.centre[1]) * self.ground_scale]
+    }
+}
+
+/// The square of land, in the scene's x and z: lifts are cut at its edge, as the land is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Land {
+    x: [f64; 2],
+    z: [f64; 2],
+}
+
+impl Land {
+    fn of(ground: &HeightGrid, centre: Point, ground_scale: f64) -> Land {
+        let far = (ground.n as f64 - 1.0) * ground.step;
+        let across = |from: f64, middle: f64| [(from - middle) * ground_scale, (from + far - middle) * ground_scale];
+        Land { x: across(ground.x0, centre[0]), z: across(ground.y0, centre[1]) }
+    }
+
+    fn holds(&self, p: Vec3) -> bool {
+        (self.x[0]..=self.x[1]).contains(&p[0]) && (self.z[0]..=self.z[1]).contains(&p[2])
+    }
+
+    /// The part of a straight piece from a to b over the land, if any (Liang–Barsky).
+    fn clip(&self, a: Vec3, b: Vec3) -> Option<(Vec3, Vec3)> {
+        let (mut from, mut to) = (0.0_f64, 1.0_f64);
+        for (axis, [lo, hi]) in [(0, self.x), (2, self.z)] {
+            let d = b[axis] - a[axis];
+            for (p, q) in [(-d, a[axis] - lo), (d, hi - a[axis])] {
+                if p == 0.0 {
+                    if q < 0.0 {
+                        return None;
+                    }
+                } else if p < 0.0 {
+                    from = from.max(q / p);
+                } else {
+                    to = to.min(q / p);
+                }
+            }
+        }
+        let point = |f: f64| [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
+        (from < to).then(|| (point(from), point(to)))
     }
 }
 
@@ -717,10 +765,13 @@ fn lift_on(line: &Line, rides: &[Ride], place: &Place) -> (Lift, f64) {
 
 /// Two cables, a little apart, LIFT_PIECES straight pieces each.
 fn cable_segments(lift: &Lift, place: &Place, segments: &mut Vec<f32>) {
+    let on = |f: f64, way: f64| at(place.ground, place.sizes, place.centre, place.ground_scale, lift, f, way);
     for way in [1.0, -1.0] {
         for k in 0..LIFT_PIECES {
-            for f in [k as f64 / LIFT_PIECES as f64, (k + 1) as f64 / LIFT_PIECES as f64] {
-                let p = at(place.ground, place.sizes, place.centre, place.ground_scale, lift, f, way);
+            let Some((a, b)) = place.land.clip(on(k as f64 / LIFT_PIECES as f64, way), on((k + 1) as f64 / LIFT_PIECES as f64, way)) else {
+                continue;
+            };
+            for p in [a, b] {
                 segments.extend([p[0] as f32, p[1] as f32, p[2] as f32, 0.0]);
             }
         }

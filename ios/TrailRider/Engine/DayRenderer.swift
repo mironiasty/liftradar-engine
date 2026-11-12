@@ -8,6 +8,8 @@ struct Playhead: Equatable {
     var totalS = 0.0
     var doneFraction = 0.0
     var playing = true
+    /// The lift or piste on the chip, in `LoadedDay.places`; -1 for none.
+    var whereabout = -1
 
     var fraction: Double { totalS > 0 ? min(max(clipS / totalS, 0), 1) : 0 }
 }
@@ -664,10 +666,12 @@ struct LivePreview: UIViewRepresentable {
         let coordinator = context.coordinator
         if let device = view.device {
             coordinator.renderer = DayRenderer(scene: scene, device: device) { frame in
-                let head = Playhead(clipS: frame.clipS, totalS: frame.totalS, doneFraction: frame.doneFraction, playing: frame.playing)
+                let head = Playhead(
+                    clipS: frame.clipS, totalS: frame.totalS, doneFraction: frame.doneFraction, playing: frame.playing,
+                    whereabout: Int(frame.whereabout))
                 let now = CACurrentMediaTime()
                 let due = coordinator.told.map {
-                    $0.playing != head.playing || $0.totalS != head.totalS || ($0 != head && now - coordinator.toldAt >= 1 / Self.playheadHz)
+                    $0.playing != head.playing || $0.totalS != head.totalS || $0.whereabout != head.whereabout || ($0 != head && now - coordinator.toldAt >= 1 / Self.playheadHz)
                 } ?? true
                 guard due else { return }
                 coordinator.told = head

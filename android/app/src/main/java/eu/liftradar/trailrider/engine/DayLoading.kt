@@ -11,6 +11,7 @@ import eu.liftradar.trailrider.R
 import eu.liftradar.trailrider.core.CoreException
 import eu.liftradar.trailrider.core.DayLoader
 import eu.liftradar.trailrider.core.Scene
+import eu.liftradar.trailrider.core.Whereabout
 import eu.liftradar.trailrider.core.World
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -37,7 +38,10 @@ sealed class LoadError(message: String) : Exception(message) {
  * A day ready to play, the resort it was at, if any, and the credit its maps need, if any: the
  * lifts' and pistes' OpenSkiData, or the ride's OpenStreetMap tiles, shown over the day.
  */
-class LoadedDay(val scene: Scene, val resort: String?, @param:StringRes val credit: Int? = null)
+class LoadedDay(val scene: Scene, val resort: String?, @param:StringRes val credit: Int? = null) {
+    /** The lifts and pistes the day was on, for the chip that names where the rider is. */
+    val places: List<Whereabout> = scene.whereabouts()
+}
 
 /**
  * The platform's half of loading a day: the core says what to fetch, this fetches it (and decodes
@@ -69,6 +73,24 @@ object DayLoading {
             progress(1.0)
             LoadedDay(scene, resort, if (streetMap) R.string.map_credit else if (skiData) R.string.ski_credit else null)
         }
+
+    /**
+     * The resort a day was at, looked up on liftradar.eu's ski tiles as soon as the file is open,
+     * before a sport is settled on: a ski day's, whichever of ski or board it ends up as. None when
+     * it wasn't at one, or offline.
+     */
+    suspend fun resort(gpx: ByteArray, fileName: String): String? = withContext(Dispatchers.IO) {
+        val loader = try {
+            DayLoader(gpx.decodeToString(), fileName, "ski", ZoneId.systemDefault().id)
+        } catch (_: CoreException) {
+            return@withContext null
+        }
+        try {
+            recogniseSki(loader).first
+        } finally {
+            loader.close()
+        }
+    }
 
     /**
      * A ski day's lifts and pistes, and whether they came from liftradar.eu's tiles (OpenSkiData's,

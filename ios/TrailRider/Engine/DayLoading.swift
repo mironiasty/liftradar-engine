@@ -40,6 +40,8 @@ struct LoadedDay {
     let resort: String?
     /// The lifts' and pistes' OpenSkiData, or the ride's OpenStreetMap tiles: shown over the day.
     var credit: String? = nil
+    /// The lifts and pistes the day was on, for the chip that names where the rider is.
+    var places: [Whereabout] { scene.whereabouts() }
 }
 
 /// The platform's half of loading a day: the core says what to fetch, this fetches it (and
@@ -65,6 +67,15 @@ enum DayLoading {
         progress(1)
         let credit = streetMap ? L10n.mapCredit : skiData ? L10n.skiCredit : nil
         return LoadedDay(scene: scene, resort: resort, credit: credit)
+    }
+
+    /// The resort a day was at, looked up on liftradar.eu's ski tiles as soon as the file is open,
+    /// before a sport is settled on: a ski day's, whichever of ski or board it ends up as. Nil when
+    /// it wasn't at one, or offline.
+    static func resort(gpx: Data, fileName: String) async -> String? {
+        guard let loader = try? DayLoader(gpx: String(decoding: gpx, as: UTF8.self), fileName: fileName, activity: "ski", timeZone: TimeZone.current.identifier)
+        else { return nil }
+        return await recogniseSki(loader).0
     }
 
     /// A ski day's lifts and pistes, and whether they came from liftradar.eu's tiles (OpenSkiData's,

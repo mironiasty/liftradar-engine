@@ -16,7 +16,14 @@ import eu.liftradar.trailrider.core.Scene
 
 /** Where the replay is, as the controls around the preview show it. */
 @Immutable
-data class Playhead(val clipS: Double = 0.0, val totalS: Double = 0.0, val doneFraction: Double = 0.0, val playing: Boolean = true) {
+data class Playhead(
+    val clipS: Double = 0.0,
+    val totalS: Double = 0.0,
+    val doneFraction: Double = 0.0,
+    val playing: Boolean = true,
+    /** The lift or piste on the chip, in [LoadedDay.places]; -1 for none. */
+    val whereabout: Int = -1,
+) {
     val fraction: Double get() = if (totalS > 0) (clipS / totalS).coerceIn(0.0, 1.0) else 0.0
 }
 
@@ -42,10 +49,11 @@ fun LivePreview(scene: Scene, modifier: Modifier = Modifier, onPlayhead: (Playhe
                 var toldAt = 0L
                 setRenderer(
                     DayRenderer(scene, density) { frame: Frame ->
-                        val head = Playhead(frame.clipS, frame.totalS, frame.doneFraction, frame.playing)
+                        val head = Playhead(frame.clipS, frame.totalS, frame.doneFraction, frame.playing, frame.whereabout)
                         val now = System.nanoTime()
                         val last = told
                         val due = last == null || last.playing != head.playing || last.totalS != head.totalS ||
+                            last.whereabout != head.whereabout ||
                             (last != head && now - toldAt >= 1_000_000_000L / PLAYHEAD_HZ)
                         if (due) {
                             told = head

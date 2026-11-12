@@ -6,6 +6,7 @@
 use crate::CoreError;
 use crate::look;
 use crate::scene::{Scene, StreetMap, World};
+use crate::whereabouts::Whereabouts;
 use std::sync::{Arc, Mutex, MutexGuard};
 use trailrider_core::heights::{HeightGrid, HeightGridBuilder, height_tile_url, size_for};
 use trailrider_core::plan::{DayPlan, plan_day};
@@ -76,6 +77,8 @@ struct Loading {
     timed: bool,
     /// How far the descents went on each colour, once the ski day is recognised.
     metres: Option<ColourMetres>,
+    /// The lifts and pistes it was on, for the chip over the video, once recognised.
+    places: Whereabouts,
 }
 
 /// A day on its way to being a scene. Call its steps in order: the ski tiles (a ski day only),
@@ -106,7 +109,18 @@ impl DayLoader {
         let track = parse_gpx(&gpx, &file_name, &zone).map_err(|e| CoreError::Gpx { detail: e.0.to_owned() })?;
         let day = prepare(&track.points, activity, &zone).map_err(|e| CoreError::Prepare { detail: e.0.to_owned() })?;
         let timed = track.duration_s.is_some();
-        Ok(Arc::new(DayLoader { state: Mutex::new(Loading { day, activity, found: None, land: None, street: None, timed, metres: None }) }))
+        Ok(Arc::new(DayLoader {
+            state: Mutex::new(Loading {
+                day,
+                activity,
+                found: None,
+                land: None,
+                street: None,
+                timed,
+                metres: None,
+                places: Whereabouts::default(),
+            }),
+        }))
     }
 
     /// Where liftradar's ski tiles say which build to fetch; none unless this is a ski day.
@@ -129,6 +143,7 @@ impl DayLoader {
         let tiles: Vec<Option<&str>> = tiles.iter().map(|t| (!t.is_empty()).then_some(t.as_str())).collect();
         let data = SkiData::merge(&attribution, &tiles).ok()?;
         let found = ski::recognise(&state.day, &data);
+        state.places = Whereabouts::of(&found, &data);
         let lookup = found.resort.lookup().map(ski::resort_json_url);
         state.found = Some(found);
         lookup
@@ -233,6 +248,6 @@ impl DayLoader {
         };
         let grid: HeightGrid = builder.build();
         debug_assert_eq!(grid.n, *n);
-        Ok(Arc::new(Scene::build(&state.day, plan, grid, state.activity, world, state.street.clone())))
+        Ok(Arc::new(Scene::build(&state.day, plan, grid, state.activity, world, state.street.clone()).with_places(state.places.clone())))
     }
 }

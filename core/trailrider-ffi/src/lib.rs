@@ -18,6 +18,7 @@ mod kits;
 mod loader;
 mod look;
 mod scene;
+mod whereabouts;
 
 pub use gpx::{GpxSummary, read_gpx};
 pub use loader::{DayLoader, DayStats, MapTileRequest, PisteMetres, StreetMapRequest, TileRequest};

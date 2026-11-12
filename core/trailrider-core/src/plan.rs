@@ -4,9 +4,10 @@
 //! from this.
 
 use crate::earth::from_mercator;
+use crate::lift_scene::MIN_LIFT_S;
 use crate::math::{Between, js_round, lerp};
-use crate::samples::{STRIDE, Samples, State};
-use crate::{Day, DayActivity};
+use crate::samples::{STRIDE, Samples, State, lift_stretches};
+use crate::{Day, DayActivity, DayMeta};
 use serde::Serialize;
 use std::f64::consts::PI;
 
@@ -114,10 +115,17 @@ pub fn plan_day(day: &Day) -> Option<DayPlan> {
     }
     bridge_gaps(&mut s, &runs); // the scene draws every sample, so glide over recording gaps inside a run
 
-    // The scene: a square of terrain around the whole route.
+    // The scene: a square of terrain around the whole route, and under every lift ridden while the
+    // replay plays, so you never ride off it. Lifts ridden only before or after are cut at its edge.
+    let sample_s = f64::from(meta.sample_s);
+    let day_start = runs.iter().map(|r| r.start_tod).fold(f64::INFINITY, f64::min) - LEAD_S;
+    let day_end = runs.iter().map(|r| r.start_tod + (r.count - 1) as f64 * sample_s).fold(f64::NEG_INFINITY, f64::max) + LEAD_S;
     let (mut x0, mut y0, mut x1, mut y1) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
-    for r in &runs {
-        for i in r.offset..r.offset + r.count {
+    let lifts = lift_stretches(&meta.activities, &s, sample_s, MIN_LIFT_S)
+        .into_iter()
+        .filter(|&(i, j)| in_replay(meta, sample_s, i, j, day_start, day_end));
+    for (first, last) in runs.iter().map(|r| (r.offset, r.offset + r.count - 1)).chain(lifts) {
+        for i in first..=last {
             let [x, y] = s.xy(i);
             (x0, x1, y0, y1) = (x0.min(x), x1.max(x), y0.min(y), y1.max(y));
         }
@@ -128,9 +136,16 @@ pub fn plan_day(day: &Day) -> Option<DayPlan> {
     // A long ride keeps away from the edge of the scene too, where the land fades out.
     let widest = (x1 - x0).max(y1 - y0) * ground_scale;
     let half_m = widest / 2.0 + if ride { RIDE_MARGIN_M + widest * RIDE_MARGIN } else { MARGIN_M };
-    let day_start = runs.iter().map(|r| r.start_tod).fold(f64::INFINITY, f64::min) - LEAD_S;
     let track = build_track(day, &s, day_start, ground_scale);
     Some(DayPlan { samples: s, runs, centre: [cx, cy], lng_lat, ground_scale, half_m, day_start, track })
+}
+
+/// Whether samples `i` to `j` (within one activity) overlap the replay, from `day_start` to `day_end` (local times of day).
+fn in_replay(meta: &DayMeta, sample_s: f64, i: usize, j: usize, day_start: f64, day_end: f64) -> bool {
+    let a = meta.activities.iter().find(|a| i >= a.offset && i < a.offset + a.count).expect("a stretch is in an activity");
+    let start = a.start_tod + (i - a.offset) as f64 * sample_s;
+    let end = start + (j - i) as f64 * sample_s;
+    end > day_start && start < day_end
 }
 
 /// Local "mercator metres" (the samples' x/y) to [lng, lat].
