@@ -323,7 +323,6 @@ class DayRenderer(
         terrain.float("u_detailCells", detailCells)
         terrain.float("u_detailGain", detailGain)
         terrain.float("u_detailSide", detailSide)
-        terrain.float("u_pisteStep", 3f / (scene.pistes()?.size?.toFloat() ?: Look.Pistes.mapPx.toFloat()))
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, gridIndices)
         if (!perf.skip("terrain")) glDrawElements(GL_TRIANGLES, (n - 1) * (n - 1) * 6, GL_UNSIGNED_INT, 0)
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0)

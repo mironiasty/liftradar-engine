@@ -93,8 +93,6 @@ const R_SKY_AMBIENT = vec3Of(RL.skyAmbient);
 const R_ZENITH = vec3Of(RL.zenith);
 const R_HORIZON = vec3Of(RL.horizon);
 const R_DUSK = vec3Of(RL.dusk);
-const PISTE_STEP = 3 / LOOK.pistes.mapPx; // how far in to a piste its coloured edge reaches, in uv
-const POLE_M = 25; // a piste's marker poles stand about this far apart
 
 const hash2 = (p: d.v2f) => {
   'use gpu';
@@ -487,16 +485,6 @@ export function createTerrainLayer(
         return std.smoothstep(0.04, 0.15, 1 - std.min(std.min(c.x, c.y), c.z));
       };
 
-      /** 1 just inside a piste's edge, 0 elsewhere. */
-      const pisteEdgeAt = (uv: d.v2f) => {
-        'use gpu';
-        const outside = std.min(
-          std.min(pisteMaskAt(uv.add(d.vec2f(PISTE_STEP, 0))), pisteMaskAt(uv.sub(d.vec2f(PISTE_STEP, 0)))),
-          std.min(pisteMaskAt(uv.add(d.vec2f(0, PISTE_STEP))), pisteMaskAt(uv.sub(d.vec2f(0, PISTE_STEP)))),
-        );
-        return pisteMaskAt(uv) * (1 - outside);
-      };
-
       // The realistic map on a ski day: snow, rock and forest lit by the sun and the blue sky, in
       // linear light, fading into the air with distance.
       const realSnowFragment = tgpu.fragmentFn({
@@ -531,25 +519,21 @@ export function createTerrainLayer(
 
         // The pistes: groomed snow, its edges in the difficulty colour.
         const pisteColor = std.textureSample(mapView.$, linear.$, uv).xyz;
-        const piste = pisteMaskAt(uv);
-        const accent = std.pow(pisteColor, d.vec3f(4 * 2.2));
-        // Close up, marker poles in the difficulty colour along the edges; from afar, where they'd
-        // be lost, a faint line of that colour instead.
-        const line = pisteEdgeAt(uv) * std.smoothstep(5, 10, metresPerPx) * R.pisteAccent * 0.6;
-        const poleCell = std.floor(world.xz.div(POLE_M));
-        const jitter = d
-          .vec2f(whiteAt(poleCell.add(d.vec2f(5, 0))), whiteAt(poleCell.add(d.vec2f(0, 9))))
-          .sub(0.5)
-          .mul(0.5);
-        const poleAt = poleCell.add(jitter).add(0.5).mul(POLE_M);
-        const poleUv = terrainUv(d.vec3f(poleAt.x, 0, poleAt.y));
-        const poleR = std.max(d.f32(1.2), metresPerPx * 1.1);
-        const pole =
-          std.step(0.5, pisteEdgeAt(poleUv)) *
-          (1 - std.smoothstep(poleR * 0.6, poleR, std.length(world.xz.sub(poleAt)))) *
-          (1 - std.smoothstep(5, 9, metresPerPx)) *
-          R.pistePoles;
-        const poleColor = std.pow(std.textureSample(mapView.$, linear.$, poleUv).xyz, d.vec3f(4 * 2.2));
+        const piste = std.smoothstep(0.04, 0.15, 1 - std.min(std.min(pisteColor.x, pisteColor.y), pisteColor.z));
+        // A thin line in the difficulty colour along each piste's edge, about two pixels wide however
+        // near: inside a piste, but with land that isn't within a pixel and a half of it, the reach
+        // measured on the ground (the picture's own mask is too coarse to find its edge any finer).
+        const reach = (metresPerPx * 0.75) / (d.f32(params.$.gridN - 1) * params.$.gridSpacing);
+        const outside = std.min(
+          std.min(pisteMaskAt(uv.add(d.vec2f(reach, 0))), pisteMaskAt(uv.sub(d.vec2f(reach, 0)))),
+          std.min(pisteMaskAt(uv.add(d.vec2f(0, reach))), pisteMaskAt(uv.sub(d.vec2f(0, reach)))),
+        );
+        const line = piste * (1 - outside) * R.pisteAccent * 0.8;
+        // Its colour: near the edge the picture's colour can be part white, so the hue is taken back
+        // to the pistes' own paleness, then deepened.
+        const away = d.vec3f(1).sub(pisteColor);
+        const hue = d.vec3f(1).sub(away.div(std.max(std.max(std.max(away.x, away.y), away.z), 0.0001)).mul(0.3));
+        const accent = std.pow(hue, d.vec3f(4 * 2.2));
 
         // Forest below the treeline, in patches, never on a piste or a cliff: from afar only, where
         // the trees themselves are too small to see (close up, the tree models are the forest).
@@ -578,7 +562,7 @@ export function createTerrainLayer(
         const rockAlbedo = std.mix(R_ROCK, R_ROCK_PALE, std.clamp(strata * fbm * 1.6 * R.detail, 0, 1));
         const snowAlbedo = R_SNOW.mul(1 + piste * 0.04 * R.groomed - (1 - piste) * (fbm - 0.5) * 0.06);
         const packed = snowAlbedo.mul(std.mix(1, 0.86, std.smoothstep(FLOOR_FROM, FLOOR_TO, track.x)));
-        const snowy = std.mix(std.mix(packed, accent, line), poleColor, std.clamp(pole, 0, 1));
+        const snowy = std.mix(packed, accent, line);
         const ground = std.mix(std.mix(snowy, R_FOREST.mul(0.6 + fbm * 0.8), forest), rockAlbedo, rock);
 
         // Light: the sun, wrapping round the snow, and the sky, blue, into what AO lets through.

@@ -198,7 +198,6 @@ uniform sampler2D u_detail; // the realistic map's repeating detail tile
 uniform float u_detailCells;
 uniform float u_detailGain;
 uniform float u_detailSide;
-uniform float u_pisteStep;
 in vec3 v_normal;
 in vec3 v_world;
 out vec4 color;
@@ -251,7 +250,6 @@ const vec3 R_SNOW = ${R.snow.glsl()};
 const vec3 R_ROCK = ${R.rock.glsl()};
 const vec3 R_ROCK_PALE = ${R.rockPale.glsl()};
 const vec3 R_FOREST = ${R.forestFloor.glsl()};
-const float POLE_M = 25.0;
 vec3 detailAt(vec2 cells) {
   vec4 t = texture(u_detail, cells / u_detailCells);
   return vec3(t.x, (t.yz - 0.5) / u_detailGain);
@@ -264,9 +262,10 @@ float pisteMaskAt(vec2 uv) {
   vec3 c = textureLod(u_map, uv, 0.0).xyz;
   return smoothstep(0.04, 0.15, 1.0 - min(min(c.x, c.y), c.z));
 }
-float pisteEdgeAt(vec2 uv) {
-  float outside = min(min(pisteMaskAt(uv + vec2(u_pisteStep, 0.0)), pisteMaskAt(uv - vec2(u_pisteStep, 0.0))),
-    min(pisteMaskAt(uv + vec2(0.0, u_pisteStep)), pisteMaskAt(uv - vec2(0.0, u_pisteStep))));
+/** Inside a piste with land that isn't within `reach` (in uv) of it: its edge, as wide as the reach. */
+float pisteEdgeAt(vec2 uv, float reach) {
+  float outside = min(min(pisteMaskAt(uv + vec2(reach, 0.0)), pisteMaskAt(uv - vec2(reach, 0.0))),
+    min(pisteMaskAt(uv + vec2(0.0, reach)), pisteMaskAt(uv - vec2(0.0, reach))));
   return pisteMaskAt(uv) * (1.0 - outside);
 }
 #endif
@@ -309,25 +308,13 @@ void main() {
   float rock = smoothstep(${T.rockFrom.glsl()} + shift, ${T.rockTo.glsl()} + shift, steep);
   vec3 pisteColor = texture(u_map, uv).xyz;
   float piste = smoothstep(0.04, 0.15, 1.0 - min(min(pisteColor.x, pisteColor.y), pisteColor.z));
-  vec3 accent = pow(pisteColor, vec3(4.0 * 2.2));
-  // Only what can show is worked out: the line from afar, the poles close up (each is zero
-  // elsewhere, so the picture is the same; a phone's GPU is spared the rest).
-  float line = 0.0;
-  if (metresPerPx > 5.0) line = pisteEdgeAt(uv) * smoothstep(5.0, 10.0, metresPerPx) * ${T.pisteAccent.glsl()} * 0.6;
-  float pole = 0.0;
-  vec3 poleColor = vec3(0.0);
-  if (metresPerPx < 9.0) {
-    vec2 poleCell = floor(world.xz / POLE_M);
-    vec2 jitter = (vec2(whiteAt(poleCell + vec2(5.0, 0.0)), whiteAt(poleCell + vec2(0.0, 9.0))) - 0.5) * 0.5;
-    vec2 poleAt = (poleCell + jitter + 0.5) * POLE_M;
-    vec2 poleUv = terrainUv(vec3(poleAt.x, 0.0, poleAt.y));
-    float poleR = max(1.2, metresPerPx * 1.1);
-    float poleNear = 1.0 - smoothstep(poleR * 0.6, poleR, length(world.xz - poleAt));
-    if (poleNear > 0.0) {
-      pole = step(0.5, pisteEdgeAt(poleUv)) * poleNear * (1.0 - smoothstep(5.0, 9.0, metresPerPx)) * ${T.pistePoles.glsl()};
-      poleColor = pow(textureLod(u_map, poleUv, 0.0).xyz, vec3(4.0 * 2.2));
-    }
-  }
+  // A thin line in the difficulty colour along each piste's edge, about two pixels wide however near
+  // (terrainLayer.ts): the edge's reach measured on the ground, a pixel and a half.
+  float line = pisteEdgeAt(uv, (metresPerPx * 0.75) / (float(u_n - 1) * u_spacing)) * ${T.pisteAccent.glsl()} * 0.8;
+  // Its colour: near the edge the picture's colour can be part white, so the hue is taken back to the
+  // pistes' own paleness, then deepened.
+  vec3 away = 1.0 - pisteColor;
+  vec3 accent = pow(1.0 - away / max(max(max(away.x, away.y), away.z), 0.0001) * 0.3, vec3(4.0 * 2.2));
   float ragged = smoothstep(0.25, 0.6, look.w + (fbm - 0.5) * 0.35);
   float afar = smoothstep(0.5, 3.0, metresPerPx);
   float forest = ragged * afar * (1.0 - smoothstep(0.35, 0.6, steep)) * (1.0 - piste) * ${T.forest.glsl()};
@@ -351,7 +338,7 @@ void main() {
   vec3 rockAlbedo = mix(R_ROCK, R_ROCK_PALE, clamp(strata * fbm * 1.6 * ${T.detail.glsl()}, 0.0, 1.0));
   vec3 snowAlbedo = R_SNOW * (1.0 + piste * 0.04 * ${T.groomed.glsl()} - (1.0 - piste) * (fbm - 0.5) * 0.06);
   vec3 pressedSnow = snowAlbedo * mix(1.0, 0.86, smoothstep(${Shading.Groove.floorFrom.glsl()}, ${Shading.Groove.floorTo.glsl()}, track.x));
-  vec3 snowy = mix(mix(pressedSnow, accent, line), poleColor, clamp(pole, 0.0, 1.0));
+  vec3 snowy = mix(pressedSnow, accent, line);
   vec3 ground = mix(mix(snowy, R_FOREST * (0.6 + fbm * 0.8), forest), rockAlbedo, rock);
   vec3 sunLin = pow(u_sunColor, vec3(2.2)) * R_SUN;
   float ndl = dot(nn, u_sunDir);

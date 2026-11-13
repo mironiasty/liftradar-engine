@@ -85,7 +85,8 @@ Każdy etap kończy się działającym stanem i osobnym PR, jak przy rdzeniu.
   `web/dev/realistic.html` z suwakami, w tym godzina słońca). Wygląd przyjęty, a liczby dostroimy
   później na innych ośrodkach. Wnioski dla etapu 1: las z daleka bierze gęstość z rozstawienia
   drzew (w próbie liczony w JS z modeli, `paintForest`), a nie z szumu, bo łaty z szumu nie
-  pokrywają się z drzewami. Akcent tras to tyczki z bliska i cienka linia z daleka. Hasz w shaderze
+  pokrywają się z drzewami. Akcent tras to cienka linia wzdłuż krawędzi (pierwotnie tyczki z bliska;
+  zamienione 13 listopada, bo przy przybliżeniu linia rozpadała się na kropki). Hasz w shaderze
   bez `sin` (na dużych współrzędnych `sin` daje bloki).
 
 ### Etap 1: rdzeń, czyli to, co liczy się raz

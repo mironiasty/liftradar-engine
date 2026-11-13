@@ -230,7 +230,7 @@ final class DayRenderer: NSObject, MTKViewDelegate {
         if scene.world() == .realistic {
             let tile = detailTile()
             detail = Self.rgbaTexture(device, tile.rgba, side: Int(tile.side), mipmapped: true, queue: queue)
-            detailFrame = SIMD4(Float(tile.cells), Float(tile.slopeGain), Float(tile.side), 3 / Float(scene.pistes()?.size ?? UInt32(Look.Pistes.mapPx)))
+            detailFrame = SIMD4(Float(tile.cells), Float(tile.slopeGain), Float(tile.side), 0)
         } else {
             detail = Self.rgbaTexture(device, Data([128, 128, 128, 0]), side: 1)
         }

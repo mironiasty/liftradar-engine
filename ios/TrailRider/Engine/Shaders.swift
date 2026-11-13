@@ -38,7 +38,7 @@ enum Shaders {
           float4 sunColor;
           float4 fog;   // near, far, time, trackStep
           float4 grid;  // n, spacing, lightSize
-          float4 real;  // the realistic map's detail tile: cells across, slope gain, side; the pistes' edge reach in uv
+          float4 real;  // the realistic map's detail tile: cells across, slope gain, side
         };
         struct SkyU {
           float4x4 invViewProj;
@@ -183,7 +183,6 @@ enum Shaders {
         constant float3 R_ROCK = \(v3(R.rock));
         constant float3 R_ROCK_PALE = \(v3(R.rockPale));
         constant float3 R_FOREST = \(v3(R.forestFloor));
-        constant float POLE_M = 25.0;
 
         float3 aces(float3 x) {
           float3 a = x * (x * 2.51 + 0.03);
@@ -226,9 +225,10 @@ enum Shaders {
           float3 c = map.sample(s, uv).xyz;
           return smoothstep(0.04, 0.15, 1.0 - min(min(c.x, c.y), c.z));
         }
-        float pisteEdgeAt(texture2d<float> map, sampler s, float2 uv, float step) {
-          float outside = min(min(pisteMaskAt(map, s, uv + float2(step, 0.0)), pisteMaskAt(map, s, uv - float2(step, 0.0))),
-            min(pisteMaskAt(map, s, uv + float2(0.0, step)), pisteMaskAt(map, s, uv - float2(0.0, step))));
+        /// Inside a piste with land that isn't within `reach` (in uv) of it: its edge, as wide as the reach.
+        float pisteEdgeAt(texture2d<float> map, sampler s, float2 uv, float reach) {
+          float outside = min(min(pisteMaskAt(map, s, uv + float2(reach, 0.0)), pisteMaskAt(map, s, uv - float2(reach, 0.0))),
+            min(pisteMaskAt(map, s, uv + float2(0.0, reach)), pisteMaskAt(map, s, uv - float2(0.0, reach))));
           return pisteMaskAt(map, s, uv) * (1.0 - outside);
         }
 
@@ -248,7 +248,7 @@ enum Shaders {
         float3 realLand(float3 n, float3 world, float2 uv, float sunlight, constant Land &u,
             texture2d<float> tracks, texture2d<float> map, texture2d<float> look, texture2d<float> detail) {
           constexpr sampler linear(filter::linear, address::clamp_to_edge);
-          float cells = u.real.x, gain = u.real.y, side = u.real.z, pisteStep = u.real.w;
+          float cells = u.real.x, gain = u.real.y, side = u.real.z;
           float3 sunDir = u.sunDir.xyz;
           float4 lk = look.sample(linear, uv);
           float4 track = tracks.sample(linear, uv);
@@ -263,16 +263,13 @@ enum Shaders {
           float rock = smoothstep(\(T.rockFrom) + shift, \(T.rockTo) + shift, steep);
           float3 pisteColor = map.sample(linear, uv).xyz;
           float piste = pisteMaskAt(map, linear, uv);
-          float3 accent = pow(pisteColor, float3(4.0 * 2.2));
-          float line = pisteEdgeAt(map, linear, uv, pisteStep) * smoothstep(5.0, 10.0, metresPerPx) * \(T.pisteAccent) * 0.6;
-          float2 poleCell = floor(world.xz / POLE_M);
-          float2 jitter = (float2(whiteAt(detail, poleCell + float2(5.0, 0.0), side), whiteAt(detail, poleCell + float2(0.0, 9.0), side)) - 0.5) * 0.5;
-          float2 poleAt = (poleCell + jitter + 0.5) * POLE_M;
-          float2 poleUv = poleAt / ((u.grid.x - 1.0) * u.grid.y) + 0.5;
-          float poleR = max(1.2, metresPerPx * 1.1);
-          float pole = step(0.5, pisteEdgeAt(map, linear, poleUv, pisteStep)) * (1.0 - smoothstep(poleR * 0.6, poleR, length(world.xz - poleAt)))
-            * (1.0 - smoothstep(5.0, 9.0, metresPerPx)) * \(T.pistePoles);
-          float3 poleColor = pow(map.sample(linear, poleUv).xyz, float3(4.0 * 2.2));
+          // A thin line in the difficulty colour along each piste's edge, about two pixels wide however
+          // near (terrainLayer.ts): the edge's reach measured on the ground, a pixel and a half.
+          float line = pisteEdgeAt(map, linear, uv, (metresPerPx * 0.75) / ((u.grid.x - 1.0) * u.grid.y)) * \(T.pisteAccent) * 0.8;
+          // Its colour: near the edge the picture's colour can be part white, so the hue is taken back
+          // to the pistes' own paleness, then deepened.
+          float3 away = 1.0 - pisteColor;
+          float3 accent = pow(1.0 - away / max(max(max(away.x, away.y), away.z), 0.0001) * 0.3, float3(4.0 * 2.2));
           float ragged = smoothstep(0.25, 0.6, lk.w + (fbm - 0.5) * 0.35);
           float afar = smoothstep(0.5, 3.0, metresPerPx);
           float forest = ragged * afar * (1.0 - smoothstep(0.35, 0.6, steep)) * (1.0 - piste) * \(T.forest);
@@ -289,7 +286,7 @@ enum Shaders {
           float3 rockAlbedo = mix(R_ROCK, R_ROCK_PALE, clamp(strata * fbm * 1.6 * \(T.detail), 0.0, 1.0));
           float3 snowAlbedo = R_SNOW * (1.0 + piste * 0.04 * \(T.groomed) - (1.0 - piste) * (fbm - 0.5) * 0.06);
           float3 pressed = snowAlbedo * mix(1.0, 0.86, smoothstep(\(Shading.Groove.floorFrom), \(Shading.Groove.floorTo), track.x));
-          float3 snowy = mix(mix(pressed, accent, line), poleColor, clamp(pole, 0.0, 1.0));
+          float3 snowy = mix(pressed, accent, line);
           float3 ground = mix(mix(snowy, R_FOREST * (0.6 + fbm * 0.8), forest), rockAlbedo, rock);
           float3 sunLin = pow(u.sunColor.xyz, float3(2.2)) * \(T.sunStrength);
           float ndl = dot(nn, sunDir);

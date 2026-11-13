@@ -298,7 +298,6 @@ enum Look {
             static let haze: Double = 0.6
             static let sparkle: Double = 1.0
             static let pisteAccent: Double = 0.8
-            static let pistePoles: Double = 1.0
             static let groomed: Double = 1.0
             static let sunDisc: Double = 1.0
             static let vignette: Double = 0.25

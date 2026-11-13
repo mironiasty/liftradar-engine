@@ -347,7 +347,6 @@ export type Look = {
       | 'haze'
       | 'sparkle'
       | 'pisteAccent'
-      | 'pistePoles'
       | 'groomed'
       | 'sunDisc'
       | 'vignette'

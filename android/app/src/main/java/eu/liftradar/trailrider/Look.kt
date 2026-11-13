@@ -300,7 +300,6 @@ object Look {
             const val haze = 0.6
             const val sparkle = 1.0
             const val pisteAccent = 0.8
-            const val pistePoles = 1.0
             const val groomed = 1.0
             const val sunDisc = 1.0
             const val vignette = 0.25
