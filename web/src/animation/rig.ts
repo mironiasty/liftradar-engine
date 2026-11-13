@@ -57,7 +57,8 @@ const Params = d.struct({
   viewPx: d.vec2f,
   unit: d.f32, // world metres per model unit
   count: d.u32, // instances; the outline pipelines tell ink from halo by indices from here on
-  look: ModelLook,
+  // A struct in a uniform starts on 16 bytes: Firefox (naga) refuses the shader otherwise, Chrome lets it by.
+  look: d.align(16, ModelLook),
 });
 
 type Place = Parameters<Stage['skier']>[0];
