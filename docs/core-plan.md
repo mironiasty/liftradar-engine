@@ -10,7 +10,7 @@ Rdzeń (`core/trailrider-core`) liczy wszystko, co nie jest rysowaniem. Web uruc
 WebAssembly (`core/trailrider-wasm`), a telefony przez UniFFI (`core/trailrider-ffi`, #19): składają
 z niego scenę i odtwarzają dzień na żywo, a ekran wyboru czyta GPX rdzeniem. Krok 4 jest zamknięty.
 Krok 3 jest zamknięty: spec (`docs/look-spec.md`), liczby cieniowania w `look.json`, mapa ulic w
-rdzeniu i na telefonach, złote klatki webu w CI (#24). Zostało: reszta kroku 5 (gesty, MP4, złote
+rdzeniu i na telefonach, złote klatki webu w CI (#24). Zostało: reszta kroku 5 (gesty, złote
 klatki na telefonach). Najpierw jednak **wydajność na prawdziwym telefonie**: pierwsze uruchomienie
 na Galaxy A16 działa, ale za wolno (sekcja „Pierwszy prawdziwy telefon” i `docs/handoff-wydajnosc.md`).
 Szczegóły w sekcji niżej i przy krokach.
@@ -63,7 +63,7 @@ Decyzje, które ta próba podjęła:
 - **OpenGL ES 3.0 zamiast Filamentu.** Toon-shading wymaga własnych shaderów, a Filament potrzebowałby
   do nich kompilatora materiałów (`matc`). GLSL to prawie 1:1 z WGSL.
 
-Czego jeszcze nie ma: gestów orbity, zapisu MP4 i złotych klatek. Mapa ulic doszła z krokiem 3.2. Budowa w CI doszła przy domknięciu
+Czego jeszcze nie ma: gestów orbity i złotych klatek (MP4 doszło w `docs/phone-video-plan.md`). Mapa ulic doszła z krokiem 3.2. Budowa w CI doszła przy domknięciu
 kroku 4. Na emulatorze Pixela
 klatka trwa około 21 ms (mediana).
 

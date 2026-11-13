@@ -58,7 +58,7 @@ final class DayRenderer: NSObject, MTKViewDelegate {
     private let scene: Scene
     private let onFrame: (Frame) -> Void
     private let device: MTLDevice
-    private let queue: MTLCommandQueue
+    let queue: MTLCommandQueue
     private let fantasy: Bool
     private let snow: Bool
     private let sampleS: Float
@@ -270,11 +270,19 @@ final class DayRenderer: NSObject, MTKViewDelegate {
         guard size.width > 0, size.height > 0, let drawable = view.currentDrawable,
             let commands = queue.makeCommandBuffer()
         else { return }
-        let (w, h) = (Int(size.width), Int(size.height))
-        if msaa?.width != w || msaa?.height != h { makeTargets(w, h) }
         let points = view.bounds.size
         let f = scene.frame(dt: dt, width: Double(points.width), height: Double(points.height))
         onFrame(f)
+        encode(f, into: drawable.texture, commands, points: points, time: now)
+        commands.present(drawable)
+        commands.commit()
+    }
+
+    /// Draws a frame into `target`: the screen's drawable, or a video's picture (VideoRecorder).
+    /// `points` is the size the scene was laid out at; `time` the clock the land's shimmer runs on, in seconds.
+    func encode(_ f: Frame, into target: MTLTexture, _ commands: MTLCommandBuffer, points: CGSize, time: Double) {
+        let (w, h) = (target.width, target.height)
+        if msaa?.width != w || msaa?.height != h { makeTargets(w, h) }
         let m = f.viewProjUnitDepth
         let viewProj = simd_float4x4(columns: (
             SIMD4(m[0], m[1], m[2], m[3]), SIMD4(m[4], m[5], m[6], m[7]), SIMD4(m[8], m[9], m[10], m[11]), SIMD4(m[12], m[13], m[14], m[15])))
@@ -284,7 +292,7 @@ final class DayRenderer: NSObject, MTKViewDelegate {
         let halfSize = Float(n - 1) * spacing * 0.5
         var landU = LandUniforms(
             viewProj: viewProj, eye: eye, sunDir: sunDir, sunColor: sunColor,
-            fog: SIMD4(f.fogNear, f.fogFar, Float(now.truncatingRemainder(dividingBy: 10_000)), 1.5 / Float(Self.tracksSize)),
+            fog: SIMD4(f.fogNear, f.fogFar, Float(time.truncatingRemainder(dividingBy: 10_000)), 1.5 / Float(Self.tracksSize)),
             grid: SIMD4(Float(n), spacing, Float(light.width), 0))
 
         // The grooves skied so far, max-blended so crossing tracks don't dig deeper than one.
@@ -307,7 +315,7 @@ final class DayRenderer: NSObject, MTKViewDelegate {
         let picture = MTLRenderPassDescriptor()
         let sky = fantasy ? Look.FantasyMap.sky.simd : SIMD4<Float>(Look.Shading.sky.map { Float($0) } + [1])
         picture.colorAttachments[0].texture = msaa
-        picture.colorAttachments[0].resolveTexture = fantasy ? resolved : drawable.texture
+        picture.colorAttachments[0].resolveTexture = fantasy ? resolved : target
         picture.colorAttachments[0].loadAction = .clear
         picture.colorAttachments[0].storeAction = .multisampleResolve
         picture.colorAttachments[0].clearColor = MTLClearColor(red: Double(sky.x), green: Double(sky.y), blue: Double(sky.z), alpha: 1)
@@ -368,14 +376,12 @@ final class DayRenderer: NSObject, MTKViewDelegate {
         drawFigures(pass, f, &modelU, Float(points.height))
         pass.endEncoding()
 
-        if fantasy, let resolved, let finish = commands.makeRenderCommandEncoder(descriptor: Self.pass(drawable.texture, clear: MTLClearColor())) {
+        if fantasy, let resolved, let finish = commands.makeRenderCommandEncoder(descriptor: Self.pass(target, clear: MTLClearColor())) {
             finish.setRenderPipelineState(finishPipeline)
             finish.setFragmentTexture(resolved, index: 0)
             finish.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
             finish.endEncoding()
         }
-        commands.present(drawable)
-        commands.commit()
     }
 
     /**

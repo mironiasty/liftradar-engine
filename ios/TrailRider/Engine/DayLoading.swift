@@ -49,8 +49,16 @@ struct LoadedDay {
     let resort: String?
     /// The lifts' and pistes' OpenSkiData, or the ride's OpenStreetMap tiles: shown over the day.
     var credit: String? = nil
+    var loader: DayLoader? = nil
+    var world: World = .cartoon
     /// The lifts and pistes the day was on, for the chip that names where the rider is.
     var places: [Whereabout] { scene.whereabouts() }
+
+    /// The same day again, playing on its own from the start: for a video, beside the preview.
+    func anotherScene() throws -> Scene {
+        guard let loader else { throw LoadError.unreadable }
+        return try loader.scene(world: world)
+    }
 }
 
 /// The platform's half of loading a day: the core says what to fetch, this fetches it (and
@@ -75,7 +83,7 @@ enum DayLoading {
         guard let scene = try? loader.scene(world: world) else { throw LoadError.unreadable }
         progress(1)
         let credit = streetMap ? L10n.mapCredit : skiData ? L10n.skiCredit : nil
-        return LoadedDay(scene: scene, resort: resort, credit: credit)
+        return LoadedDay(scene: scene, resort: resort, credit: credit, loader: loader, world: world)
     }
 
     /// The resort a day was at, looked up on liftradar.eu's ski tiles as soon as the file is open,

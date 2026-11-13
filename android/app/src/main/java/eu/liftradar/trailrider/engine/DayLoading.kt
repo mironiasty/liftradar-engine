@@ -38,9 +38,18 @@ sealed class LoadError(message: String) : Exception(message) {
  * A day ready to play, the resort it was at, if any, and the credit its maps need, if any: the
  * lifts' and pistes' OpenSkiData, or the ride's OpenStreetMap tiles, shown over the day.
  */
-class LoadedDay(val scene: Scene, val resort: String?, @param:StringRes val credit: Int? = null) {
+class LoadedDay(
+    val scene: Scene,
+    val resort: String?,
+    @param:StringRes val credit: Int? = null,
+    private val loader: DayLoader? = null,
+    private val world: World = World.CARTOON,
+) {
     /** The lifts and pistes the day was on, for the chip that names where the rider is. */
     val places: List<Whereabout> = scene.whereabouts()
+
+    /** The same day again, playing on its own from the start: for a video, beside the preview. */
+    fun anotherScene(): Scene = checkNotNull(loader) { "a day without its loader" }.scene(world)
 }
 
 /**
@@ -71,7 +80,7 @@ object DayLoading {
                 throw LoadError.Unreadable(e.toString())
             }
             progress(1.0)
-            LoadedDay(scene, resort, if (streetMap) R.string.map_credit else if (skiData) R.string.ski_credit else null)
+            LoadedDay(scene, resort, if (streetMap) R.string.map_credit else if (skiData) R.string.ski_credit else null, loader, world)
         }
 
     /**

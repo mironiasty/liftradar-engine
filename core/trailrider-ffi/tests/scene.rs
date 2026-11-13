@@ -109,3 +109,36 @@ fn a_ride_stands_on_its_street_map() {
     assert!(meshes.iter().any(|m| m == "pine"), "trees in the forest: {meshes:?}");
     assert!(meshes.iter().any(|m| m.starts_with("house")), "houses in town: {meshes:?}");
 }
+
+/// A video is the scene stepped a 30th of a second at a time from its start, at the video's size
+/// (half its pixels, as the web's recorder lays it out): two scenes of the same day make the same
+/// frames, and the last of `round(total_s × 30)` is the end of the day.
+#[test]
+fn a_video_is_the_same_frames_every_time() {
+    const FPS: f64 = 30.0;
+    let (w, h) = (1080.0 / 2.0, 1920.0 / 2.0);
+    let record = || {
+        let scene = scene("hintertux.gpx", "ski", World::Cartoon);
+        scene.set_pace(PaceSetting::Fixed { seconds: 30.0 });
+        let first = scene.frame(0.0, w, h);
+        let count = (first.total_s * FPS).round() as usize;
+        let mut frames = vec![first];
+        for _ in 1..count {
+            frames.push(scene.frame(1.0 / FPS, w, h));
+        }
+        frames
+    };
+    let (a, b) = (record(), record());
+    assert_eq!(a.len(), b.len());
+    assert_eq!(a.len(), 30 * 30, "a 30 s video");
+    for (k, (x, y)) in a.iter().zip(&b).enumerate() {
+        assert_eq!(x.view_proj, y.view_proj, "frame {k}'s camera");
+        assert_eq!(x.figures, y.figures, "frame {k}'s figures");
+        assert_eq!(x.bones, y.bones, "frame {k}'s poses");
+        assert_eq!(x.whereabout, y.whereabout, "frame {k}'s chip");
+        assert!((x.clip_s - k as f64 / FPS).abs() < 1e-6, "frame {k} is at {} s", x.clip_s);
+    }
+    let last = a.last().expect("frames");
+    assert!(last.clip_s < last.total_s, "no frame past the end, none wrapped round");
+    assert!((last.done_fraction - 1.0).abs() < 1e-9, "the day is done by the end: {}", last.done_fraction);
+}

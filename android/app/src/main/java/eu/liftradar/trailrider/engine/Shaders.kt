@@ -21,7 +21,7 @@ private fun bands() = (0..2).joinToString(" + ") {
 /** How many texels wide the data textures (samples, runs) are; rows follow. */
 const val DATA_WIDTH = 1024
 
-private const val HEADER = """#version 300 es
+internal const val HEADER = """#version 300 es
 precision highp float;
 precision highp int;
 precision highp sampler2D;

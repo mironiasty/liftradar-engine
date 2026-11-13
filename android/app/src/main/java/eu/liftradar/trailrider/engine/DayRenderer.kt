@@ -216,6 +216,17 @@ class DayRenderer(
         val f = scene.frame(dt, wDp.toDouble(), hDp.toDouble())
         perf.coreEnd()
         onFrame(f)
+        draw(f, (now / 1e9 % 10_000).toFloat())
+        perf.end(width, height)
+    }
+
+    /**
+     * Draws a frame onto the framebuffer bound as 0: the screen, or a video's (VideoRecorder).
+     * `timeS` is the clock the land's shimmer runs on, in seconds.
+     */
+    fun draw(f: Frame, timeS: Float) {
+        val wDp = width / density
+        val hDp = height / density
         val viewProj = f.viewProj.toFloatArray()
         val eye = f.eye.toFloatArray()
         val sunDir = f.sunDir.toFloatArray()
@@ -272,7 +283,7 @@ class DayRenderer(
         terrain.float("u_fogNear", f.fogNear)
         terrain.float("u_fogFar", f.fogFar)
         terrain.float("u_trackStep", 1.5f / TRACKS_SIZE)
-        terrain.float("u_time", (now / 1e9 % 10_000).toFloat())
+        terrain.float("u_time", timeS)
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, gridIndices)
         if (!perf.skip("terrain")) glDrawElements(GL_TRIANGLES, (n - 1) * (n - 1) * 6, GL_UNSIGNED_INT, 0)
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0)
@@ -319,7 +330,6 @@ class DayRenderer(
             glDrawArrays(GL_TRIANGLES, 0, 3)
         }
         glBindFramebuffer(GL_FRAMEBUFFER, 0)
-        perf.end(width, height)
     }
 
     /**
