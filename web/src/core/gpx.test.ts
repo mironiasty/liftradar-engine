@@ -100,8 +100,9 @@ describe('pickLanguage', () => {
   it.each([
     [['pl-PL', 'en'], 'pl'],
     [['en-GB'], 'en'],
-    [['de-DE', 'en-US'], 'en'],
-    [['de-DE'], 'pl'],
+    [['de-DE', 'en-US'], 'de'],
+    [['fr-FR', 'en-US'], 'en'],
+    [['fr-FR'], 'pl'],
     [[], 'pl'],
   ])('%j → %s', (preferred, expected) => {
     expect(pickLanguage(preferred)).toBe(expected);
