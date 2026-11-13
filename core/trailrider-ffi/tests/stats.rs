@@ -9,7 +9,7 @@ fn shared() -> PathBuf {
 }
 
 fn loader(file: &str, activity: &str) -> std::sync::Arc<DayLoader> {
-    let gpx = std::fs::read_to_string(shared().join("samples").join(file)).expect("a sample");
+    let gpx = std::fs::read(shared().join("samples").join(file)).expect("a sample");
     DayLoader::new(gpx, file.to_owned(), activity.to_owned(), "Europe/Warsaw".to_owned()).expect("reads")
 }
 

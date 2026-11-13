@@ -23,7 +23,7 @@ fn street_map(size: u32) -> Vec<u8> {
 }
 
 fn scene_with(file: &str, activity: &str, world: World, with_map: bool) -> std::sync::Arc<trailrider_ffi::Scene> {
-    let gpx = std::fs::read_to_string(format!("../../shared/samples/{file}")).expect("a sample");
+    let gpx = std::fs::read(format!("../../shared/samples/{file}")).expect("a sample");
     let loader = DayLoader::new(gpx, file.to_owned(), activity.to_owned(), "Europe/Vienna".to_owned()).expect("reads");
     for _ in 0..4 {
         let wanted = loader.height_tiles().expect("has runs");

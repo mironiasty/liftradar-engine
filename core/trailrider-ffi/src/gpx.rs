@@ -27,9 +27,12 @@ pub struct GpxSummary {
 }
 
 /// Reads a GPX file, in the phone's time zone (an IANA name such as `Europe/Warsaw`), as
-/// `DayLoader::new` will read it again.
+/// `DayLoader::new` will read it again. The file comes as bytes: a phone hands over what it read,
+/// without a copy of it as text on its side (a big file as a Kotlin string ran out of memory).
 #[uniffi::export]
-pub fn read_gpx(gpx: String, file_name: String, time_zone: String) -> Result<GpxSummary, CoreError> {
+pub fn read_gpx(gpx: Vec<u8>, file_name: String, time_zone: String) -> Result<GpxSummary, CoreError> {
+    // As the phones decoded it before: anything not UTF-8 becomes U+FFFD, so ids don't change.
+    let gpx = String::from_utf8_lossy(&gpx);
     let zone = TimeZone::get(&time_zone).unwrap_or(TimeZone::UTC);
     let track = parse_gpx(&gpx, &file_name, &zone).map_err(|e| CoreError::Gpx { detail: e.0.to_owned() })?;
     Ok(GpxSummary {

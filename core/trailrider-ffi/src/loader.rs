@@ -101,11 +101,12 @@ impl DayLoader {
 #[uniffi::export]
 impl DayLoader {
     /// The day in a GPX file, for a sport (`ski`, `board`, `bike` or `run`), in the phone's time
-    /// zone (an IANA name such as `Europe/Warsaw`).
+    /// zone (an IANA name such as `Europe/Warsaw`). The file as bytes, as `read_gpx` takes it.
     #[uniffi::constructor]
-    pub fn new(gpx: String, file_name: String, activity: String, time_zone: String) -> Result<Arc<DayLoader>, CoreError> {
+    pub fn new(gpx: Vec<u8>, file_name: String, activity: String, time_zone: String) -> Result<Arc<DayLoader>, CoreError> {
         let zone = zone(&time_zone);
         let activity = Activity::from_name(&activity).ok_or_else(|| CoreError::Usage { detail: format!("unknown activity {activity}") })?;
+        let gpx = String::from_utf8_lossy(&gpx);
         let track = parse_gpx(&gpx, &file_name, &zone).map_err(|e| CoreError::Gpx { detail: e.0.to_owned() })?;
         let day = prepare(&track.points, activity, &zone).map_err(|e| CoreError::Prepare { detail: e.0.to_owned() })?;
         let timed = track.duration_s.is_some();

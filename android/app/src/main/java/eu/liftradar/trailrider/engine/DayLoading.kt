@@ -65,7 +65,7 @@ object DayLoading {
     suspend fun load(gpx: ByteArray, fileName: String, activity: String, world: World, progress: (Double) -> Unit): LoadedDay =
         withContext(Dispatchers.IO) {
             val loader = try {
-                DayLoader(gpx.decodeToString(), fileName, activity, ZoneId.systemDefault().id)
+                DayLoader(gpx, fileName, activity, ZoneId.systemDefault().id)
             } catch (e: CoreException) {
                 throw LoadError.Unreadable(e.toString())
             }
@@ -90,7 +90,7 @@ object DayLoading {
      */
     suspend fun resort(gpx: ByteArray, fileName: String): String? = withContext(Dispatchers.IO) {
         val loader = try {
-            DayLoader(gpx.decodeToString(), fileName, "ski", ZoneId.systemDefault().id)
+            DayLoader(gpx, fileName, "ski", ZoneId.systemDefault().id)
         } catch (_: CoreException) {
             return@withContext null
         }

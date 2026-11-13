@@ -21,7 +21,7 @@ fn reads_every_file_as_the_fixtures_have_it() {
         let file = case["file"].as_str().expect("file");
         let name = file.rsplit('/').next().expect("a name");
         let want = json(&format!("fixtures/core/{}/gpx.json", name.trim_end_matches(".gpx")));
-        let text = std::fs::read_to_string(format!("{SHARED}/{file}")).expect(file);
+        let text = std::fs::read(format!("{SHARED}/{file}")).expect(file);
         match read_gpx(text, name.to_owned(), zone.clone()) {
             Err(CoreError::Gpx { detail }) => assert_eq!(Some(detail.as_str()), want["message"].as_str(), "{file}"),
             Err(other) => panic!("{file}: {other}"),
@@ -53,12 +53,19 @@ fn rejects_what_is_not_a_track() {
         "<gpx><trk><trkseg/></trk></gpx>",
         "<gpx><trk><trkseg><trkpt lat=\"1\" lon=\"2\"/></trkseg></trk></gpx>",
     ] {
-        assert!(matches!(read_gpx(text.to_owned(), "x.gpx".to_owned(), "UTC".to_owned()), Err(CoreError::Gpx { .. })), "{text}");
+        assert!(matches!(read_gpx(text.as_bytes().to_vec(), "x.gpx".to_owned(), "UTC".to_owned()), Err(CoreError::Gpx { .. })), "{text}");
     }
 }
 
+/// A file that isn't text at all, such as a video picked by mistake, is turned down, not a crash.
+#[test]
+fn rejects_a_file_that_is_not_text() {
+    let video: Vec<u8> = (0..1_000_000u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8).collect();
+    assert!(matches!(read_gpx(video, "film.mp4".to_owned(), "UTC".to_owned()), Err(CoreError::Gpx { .. })));
+}
+
 fn read(text: &str) -> trailrider_ffi::GpxSummary {
-    read_gpx(text.to_owned(), "t.gpx".to_owned(), "UTC".to_owned()).expect(text)
+    read_gpx(text.as_bytes().to_vec(), "t.gpx".to_owned(), "UTC".to_owned()).expect(text)
 }
 
 #[test]

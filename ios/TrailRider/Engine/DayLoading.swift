@@ -22,7 +22,7 @@ struct GpxTrack: Equatable {
 
     /// Throws `CoreError` for a file that isn't a GPX track.
     static func read(_ data: Data, fileName: String, timeZone: String = TimeZone.current.identifier) throws -> GpxTrack {
-        let summary = try readGpx(gpx: String(decoding: data, as: UTF8.self), fileName: fileName, timeZone: timeZone)
+        let summary = try readGpx(gpx: data, fileName: fileName, timeZone: timeZone)
         return GpxTrack(
             fileName: summary.fileName,
             pointCount: Int(summary.pointCount),
@@ -71,7 +71,7 @@ enum DayLoading {
     static func load(gpx: Data, fileName: String, activity: String, world: World, progress: @escaping @Sendable (Double) -> Void) async throws -> LoadedDay {
         let loader: DayLoader
         do {
-            loader = try DayLoader(gpx: String(decoding: gpx, as: UTF8.self), fileName: fileName, activity: activity, timeZone: TimeZone.current.identifier)
+            loader = try DayLoader(gpx: gpx, fileName: fileName, activity: activity, timeZone: TimeZone.current.identifier)
         } catch {
             throw LoadError.unreadable
         }
@@ -90,7 +90,7 @@ enum DayLoading {
     /// before a sport is settled on: a ski day's, whichever of ski or board it ends up as. Nil when
     /// it wasn't at one, or offline.
     static func resort(gpx: Data, fileName: String) async -> String? {
-        guard let loader = try? DayLoader(gpx: String(decoding: gpx, as: UTF8.self), fileName: fileName, activity: "ski", timeZone: TimeZone.current.identifier)
+        guard let loader = try? DayLoader(gpx: gpx, fileName: fileName, activity: "ski", timeZone: TimeZone.current.identifier)
         else { return nil }
         return await recogniseSki(loader).0
     }
