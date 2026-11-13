@@ -297,6 +297,76 @@ export type Look = {
     /** ...down to this. */
     minAlpha: number;
   };
+
+  /**
+   * The realistic map (docs/realistic-plan.md). Its colors are linear light, `[r, g, b]` 0 to 1, unlike
+   * every other color here: it is lit in linear light and tone-mapped at the end.
+   */
+  realistic: {
+    /** How the core spreads its forest: each tree counts this far around it, this much at its foot. */
+    forest: { reachM: number; perTree: number };
+    /** The spruce's colors (sRGB `#rrggbb`, as every model's, from the core's palette). */
+    spruce: Color;
+    spruceShade: Color;
+    spruceBark: Color;
+    /** The realistic lifts' colors: steel, its dark parts, the cabin and its band, glass, seats, concrete, the canopy, the bubble. */
+    liftSteel: Color;
+    liftDark: Color;
+    liftCabin: Color;
+    liftAccent: Color;
+    liftGlass: Color;
+    liftSeat: Color;
+    liftConcrete: Color;
+    liftCanopy: Color;
+    liftBubble: Color;
+    /** The realistic figures': helmet, goggle strap and lens, trousers, gloves, boots, skis, bindings, poles, board. */
+    realHelmet: Color;
+    realStrap: Color;
+    realLens: Color;
+    realTrousers: Color;
+    realGlove: Color;
+    realBoot: Color;
+    realSki: Color;
+    realBinding: Color;
+    realPole: Color;
+    realBoard: Color;
+    /** The numbers still being tuned (dev/realistic.html moves them; realistic.ts says what each is). */
+    tuning: Record<
+      | 'exposure'
+      | 'tonemap'
+      | 'sunStrength'
+      | 'skyStrength'
+      | 'wrap'
+      | 'aoStrength'
+      | 'rockFrom'
+      | 'rockTo'
+      | 'gullySnow'
+      | 'northSnow'
+      | 'forest'
+      | 'detail'
+      | 'haze'
+      | 'sparkle'
+      | 'pisteAccent'
+      | 'pistePoles'
+      | 'groomed'
+      | 'sunDisc'
+      | 'vignette'
+      | 'hour',
+      number
+    >;
+    snow: Rgb;
+    rock: Rgb;
+    /** The paler strata in the rock. */
+    rockPale: Rgb;
+    /** The ground under the forest, seen from afar. */
+    forestFloor: Rgb;
+    /** The blue the sky lights the snow in shade with. */
+    skyAmbient: Rgb;
+    zenith: Rgb;
+    horizon: Rgb;
+    /** What a low sun warms the horizon toward. */
+    dusk: Rgb;
+  };
 };
 
 export const LOOK: Look = look;

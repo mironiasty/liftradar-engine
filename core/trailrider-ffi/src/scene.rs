@@ -18,6 +18,7 @@ use trailrider_core::plan::DayPlan;
 use trailrider_core::props::{PisteTest, Prop, scatter_pines, scatter_props};
 use trailrider_core::ski::PisteColour;
 use trailrider_core::sun::{sun_light, sun_position};
+use trailrider_core::terrain_look::terrain_look;
 use trailrider_core::{Activity, Day, DayKind, DayMeta};
 
 /// Which world the day is drawn in.
@@ -25,6 +26,9 @@ use trailrider_core::{Activity, Day, DayKind, DayMeta};
 pub enum World {
     Cartoon,
     Fantasy,
+    /// Winter mountains lit as in nature (docs/realistic-plan.md), for ski days only: a ride asked
+    /// for in it is drawn as cartoon.
+    Realistic,
 }
 
 /// What the land is: snow on a ski day, the street map on a ride or a run.
@@ -196,6 +200,7 @@ pub struct Scene {
     ground: Ground,
     world: World,
     terrain: Terrain,
+    terrain_look: Option<Vec<u8>>,
     pistes: Option<PisteMap>,
     street: Option<StreetPicture>,
     layers: Vec<MeshLayer>,
@@ -238,7 +243,7 @@ impl Scene {
     ) -> Scene {
         let meta = &day.meta;
         let ride = meta.kind;
-        let fantasy = world == World::Fantasy;
+        let world = if ride.is_some() && world == World::Realistic { World::Cartoon } else { world };
         let px_m = cartoon_unit(plan.half_m, None);
         if matches!(ride, Some(DayKind::Road | DayKind::Run)) {
             raise_flat_land(&mut grid.heights, look::number(&["rides", "hillScale"]));
@@ -273,15 +278,15 @@ impl Scene {
             let cable_height = look::number(&["lift3d", "cableHeight"]);
             for pylon in &lifts.pylons {
                 let stretch = (pylon.top[1] - pylon.foot[1]) / px_m - cable_height;
-                put(lift_kit(pylon.kind, fantasy).pylon, false, instance(pylon.top, pylon.yaw, 0.0, stretch, 1.0));
+                put(lift_kit(pylon.kind, world).pylon, false, instance(pylon.top, pylon.yaw, 0.0, stretch, 1.0));
             }
             for station in &lifts.stations {
-                let kit = lift_kit(station.kind, fantasy);
+                let kit = lift_kit(station.kind, world);
                 let mesh = if station.middle { kit.middle_station } else { kit.station };
                 put(mesh, false, instance(station.at, station.yaw, station.pitch.unwrap_or(0.0), 0.0, 1.0));
             }
         }
-        let kit = prop_kit(fantasy);
+        let kit = prop_kit(world);
         for prop in &props {
             let mesh = match prop.shade() {
                 Some(shade) if prop.is_house() => kit.houses[roof_of(shade)],
@@ -290,6 +295,11 @@ impl Scene {
             };
             put(mesh, true, instance(prop.foot, turn_of(prop.foot), 0.0, 0.0, prop.size / PROP_SIZE));
         }
+        // The realistic map's texture over the land, from its heights and where its trees stand.
+        let terrain_look = (world == World::Realistic).then(|| {
+            let trees: Vec<[f64; 2]> = props.iter().filter(|p| !p.is_house()).map(|p| [p.foot[0], p.foot[2]]).collect();
+            terrain_look(&grid.heights, n, 2.0 * plan.half_m, &trees)
+        });
         let layers = layers
             .into_iter()
             .map(|((mesh, prop), instances)| MeshLayer {
@@ -346,7 +356,7 @@ impl Scene {
             PisteMap { size: size as u32, shapes }
         });
 
-        let figure_name = figure_for(activity, ride, fantasy);
+        let figure_name = figure_for(activity, ride, world);
         let figure = models::figure(figure_name).expect("every sport has a figure");
         let figure_unit = if ride.is_some() { px_m.min(look::number(&["rides", "riderMaxM"])) } else { px_m };
         let jackets = match ride {
@@ -365,6 +375,7 @@ impl Scene {
             ground: if ride.is_some() { Ground::Street } else { Ground::Snow },
             world,
             terrain,
+            terrain_look,
             pistes,
             street: street.map(|map| StreetPicture { size: map.size, rgba: map.rgba }),
             layers,
@@ -451,6 +462,13 @@ impl Scene {
         self.terrain.clone()
     }
 
+    /// The realistic map's texture over the land, `n` × `n` RGBA8 for the terrain's `n` (texel i, j
+    /// over the land's ((i + 0.5) / n, (j + 0.5) / n)): openness to the sky, hollows close by and
+    /// wider around, forest density (core/trailrider-core/src/terrain_look.rs). None in other worlds.
+    pub fn terrain_look(&self) -> Option<Vec<u8>> {
+        self.terrain_look.clone()
+    }
+
     pub fn pistes(&self) -> Option<PisteMap> {
         self.pistes.clone()
     }
@@ -467,11 +485,10 @@ impl Scene {
 
     /// Every mesh `frame`'s chairs can name, so they can all be uploaded at the start.
     pub fn chair_meshes(&self) -> Vec<String> {
-        let fantasy = self.world == World::Fantasy;
         let live = self.live();
         let mut names: Vec<String> = Vec::new();
         for kind in live.lifts.kinds() {
-            let kit = lift_kit(kind.kind, fantasy);
+            let kit = lift_kit(kind.kind, self.world);
             names.extend([kit.chair.to_owned(), kit.ridden_chair.to_owned()]);
         }
         names
@@ -633,12 +650,11 @@ impl Scene {
         };
 
         // The chairs, each kind's empty ones and the one you ride.
-        let fantasy = self.world == World::Fantasy;
         let sway = live.sway;
         let mut chairs: BTreeMap<&'static str, Vec<f32>> = BTreeMap::new();
         if self.ground == Ground::Snow {
             for chair in live.lifts.place_chairs(t, 0, sway, true, if live.playing { dt } else { 0.0 }) {
-                let kit = lift_kit(chair.kind, fantasy);
+                let kit = lift_kit(chair.kind, self.world);
                 let mesh = if chair.occupied { kit.ridden_chair } else { kit.chair };
                 chairs.entry(mesh).or_default().extend(instance(chair.at, chair.yaw, chair.pitch, chair.stretch.unwrap_or(0.0), 1.0));
             }

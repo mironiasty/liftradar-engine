@@ -80,9 +80,20 @@ fn draw_rider<'a>(at: &dyn Fn(Vec3) -> Shapes<'a>, seat: Seat, c: &Dress) {
             s.ball(hand, 1.15, c.glove);
         }
     }
-    hips(at([x, hip, -1.6]), c.leg);
-    torso(at([x, hip, -1.6]));
-    head(at([x, hip + TORSO, -1.6]), c.helmet());
+    body(at([x, hip, -1.6]), at([x, hip + TORSO, -1.6]), c);
+}
+
+/// The hips and torso from the hip, and the head from the neck, of the cartoon body or the realistic one.
+fn body(trunk: Shapes, neck: Shapes, c: &Dress) {
+    if c.realistic {
+        super::real_figures::hips(trunk);
+        super::real_figures::torso(trunk);
+        super::real_figures::head(neck);
+    } else {
+        hips(trunk, c.leg);
+        torso(trunk);
+        head(neck, c.helmet());
+    }
 }
 
 /// The T-bar: a spring box on the grip, a strap that it pays out, and a stem down to a crossbar,
@@ -165,9 +176,7 @@ fn draw_standing_rider<'a>(at: &dyn Fn(Vec3) -> Shapes<'a>, c: &Dress) {
         s.bx([leg - 0.65, g, z - 8.5], [leg + 0.65, g + 0.6, z + 9.5], c.ski, 0.25);
         s.rod_n([leg, g + 0.3, z + 9.4], [leg, g + 1.7, z + 11.2], 0.55, c.ski, 0.3, 6);
     }
-    hips(at([x, hip, z]), c.leg);
-    torso(at([x, hip, z]));
-    head(at([x, hip + TORSO, z]), c.helmet());
+    body(at([x, hip, z]), at([x, hip + TORSO, z]), c);
     // Where the stem is (x 0, TBAR.z) before the rider is brought down to scale about [x, g, 0].
     let on_stem: Vec3 = [x - x / rider_scale(), hip + 3.5, TBAR.z / rider_scale()];
     s.pipe(&[[x - 2.7, hip + 5.0, z], [x - 3.6, hip + 2.8, z - 1.4], on_stem], 1.0, "torso");
@@ -371,19 +380,24 @@ pub fn draw_deck(s: Shapes, z0: f64, z1: f64, base: Color, top: Color, rail: Col
 
 /// A bullwheel at z, at cable height: a rim the cable runs round, on spokes.
 fn draw_bullwheel(s: Shapes, z: f64) {
+    draw_bullwheel_in(s, z, "wheel", "crossarm", "steel");
+}
+
+/// The bullwheel in other colors: its rim, its spokes, and the hub under it.
+pub(super) fn draw_bullwheel_in(s: Shapes, z: f64, rim: Color, spoke: Color, hub: Color) {
     let (y, r) = (cable_height(), cable_gap());
     s.lathe(
         [0.0, y, z],
         [0.0, 1.0, 0.0],
         &[[r - 1.7, -0.9], [r + 0.4, -0.9], [r + 0.1, 0.0], [r + 0.4, 0.9], [r - 1.7, 0.9], [r - 1.7, -0.9]],
-        "wheel",
+        rim,
         28,
     );
     for k in 0..6 {
         let a = (f64::from(k) * PI) / 3.0;
-        s.rod([0.0, y, z], [(r - 1.0) * a.cos(), y, z + (r - 1.0) * a.sin()], 0.55, "crossarm");
+        s.rod([0.0, y, z], [(r - 1.0) * a.cos(), y, z + (r - 1.0) * a.sin()], 0.55, spoke);
     }
-    s.lathe([0.0, y - 1.8, z], [0.0, 1.0, 0.0], &[[0.0, 0.0], [2.2, 0.0], [2.2, 1.2], [1.3, 2.0], [1.3, 5.0], [0.0, 5.0]], "steel", 14);
+    s.lathe([0.0, y - 1.8, z], [0.0, 1.0, 0.0], &[[0.0, 0.0], [2.2, 0.0], [2.2, 1.2], [1.3, 2.0], [1.3, 5.0], [0.0, 5.0]], hub, 14);
 }
 
 /// A station's hood over its wheels from z0 to z1, `half` out to each side, snow on the ridge.

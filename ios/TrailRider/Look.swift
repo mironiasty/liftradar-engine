@@ -255,4 +255,62 @@ enum Look {
         static let fadePower: Double = 0.6
         static let minAlpha: Double = 0.55
     }
+    enum Realistic {
+        enum Forest {
+            static let reachM: Double = 170.0
+            static let perTree: Double = 0.4
+        }
+        static let spruce: Color = Color(hex: 0x2B4A3C)
+        static let spruceShade: Color = Color(hex: 0x1C3229)
+        static let spruceBark: Color = Color(hex: 0x4B3A2D)
+        static let liftSteel: Color = Color(hex: 0xA4AAB3)
+        static let liftDark: Color = Color(hex: 0x33373E)
+        static let liftCabin: Color = Color(hex: 0xC3C8CF)
+        static let liftAccent: Color = Color(hex: 0xB3332B)
+        static let liftGlass: Color = Color(hex: 0x22313F)
+        static let liftSeat: Color = Color(hex: 0x262A31)
+        static let liftConcrete: Color = Color(hex: 0xA29E96)
+        static let liftCanopy: Color = Color(hex: 0x5D6570)
+        static let liftBubble: Color = Color(hex: 0x2E4F6E)
+        static let realHelmet: Color = Color(hex: 0xECEEF1)
+        static let realStrap: Color = Color(hex: 0x1C1E22)
+        static let realLens: Color = Color(hex: 0xD9822B)
+        static let realTrousers: Color = Color(hex: 0x2A2E37)
+        static let realGlove: Color = Color(hex: 0x1F2228)
+        static let realBoot: Color = Color(hex: 0x2B2F36)
+        static let realSki: Color = Color(hex: 0xC9D2DC)
+        static let realBinding: Color = Color(hex: 0x5A6069)
+        static let realPole: Color = Color(hex: 0x8D939B)
+        static let realBoard: Color = Color(hex: 0x2F4366)
+        enum Tuning {
+            static let exposure: Double = 0.85
+            static let tonemap: Double = 0.0
+            static let sunStrength: Double = 3.4
+            static let skyStrength: Double = 0.55
+            static let wrap: Double = 0.25
+            static let aoStrength: Double = 1.0
+            static let rockFrom: Double = 0.36
+            static let rockTo: Double = 0.54
+            static let gullySnow: Double = 1.0
+            static let northSnow: Double = 0.6
+            static let forest: Double = 0.8
+            static let detail: Double = 1.0
+            static let haze: Double = 0.6
+            static let sparkle: Double = 1.0
+            static let pisteAccent: Double = 0.8
+            static let pistePoles: Double = 1.0
+            static let groomed: Double = 1.0
+            static let sunDisc: Double = 1.0
+            static let vignette: Double = 0.25
+            static let hour: Double = -1.0
+        }
+        static let snow: [Double] = [0.9, 0.92, 0.96]
+        static let rock: [Double] = [0.07, 0.062, 0.055]
+        static let rockPale: [Double] = [0.22, 0.2, 0.18]
+        static let forestFloor: [Double] = [0.035, 0.055, 0.045]
+        static let skyAmbient: [Double] = [0.3, 0.45, 0.8]
+        static let zenith: [Double] = [0.07, 0.18, 0.55]
+        static let horizon: [Double] = [0.58, 0.7, 0.88]
+        static let dusk: [Double] = [1.0, 0.55, 0.3]
+    }
 }

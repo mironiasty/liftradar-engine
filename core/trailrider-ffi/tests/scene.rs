@@ -86,6 +86,41 @@ fn a_ski_day_plays_through() {
 }
 
 #[test]
+fn a_realistic_ski_day_has_spruces_and_its_land_worked_out() {
+    let scene = scene("hintertux.gpx", "ski", World::Realistic);
+    assert_eq!(scene.world(), World::Realistic);
+    let layers = scene.layers();
+    assert!(layers.iter().any(|l| l.mesh == "snowySpruce"), "spruces on the snow");
+    assert!(!layers.iter().any(|l| l.mesh == "snowyPine"), "no cartoon pines");
+    assert!(layers.iter().any(|l| l.mesh.starts_with("real") && l.mesh.ends_with("Pylon")), "the realistic lifts' pylons");
+    assert!(scene.chair_meshes().iter().all(|m| m.contains("Real") || m.starts_with("real")), "the realistic lifts' carriers");
+    for layer in &layers {
+        assert!(!scene.mesh(layer.mesh.clone()).is_empty(), "{} is built", layer.mesh);
+    }
+    assert_eq!(scene.figure().name, "realSkier", "the realistic skier");
+    let n = scene.terrain().n as usize;
+    let look = scene.terrain_look().expect("the realistic map's texture");
+    assert_eq!(look.len(), n * n * 4);
+    assert!(look.as_chunks::<4>().0.iter().any(|t| t[3] > 0), "forest where the spruces stand");
+    let frame = scene.frame(0.1, 300.0, 400.0);
+    assert_eq!(frame.trail_count, 0, "a ski day has no speed line");
+    let tile = trailrider_ffi::detail_tile();
+    assert_eq!(tile.rgba.len(), (tile.side * tile.side * 4) as usize);
+}
+
+#[test]
+fn only_the_realistic_world_works_out_its_land() {
+    assert!(scene("hintertux.gpx", "ski", World::Cartoon).terrain_look().is_none());
+}
+
+#[test]
+fn a_realistic_ride_is_drawn_as_cartoon() {
+    let scene = scene("hintertux.gpx", "bike", World::Realistic);
+    assert_eq!(scene.world(), World::Cartoon);
+    assert!(scene.terrain_look().is_none());
+}
+
+#[test]
 fn a_fantasy_ride_has_its_own_figure() {
     let scene = scene("hintertux.gpx", "bike", World::Fantasy);
     assert_eq!(scene.ground(), Ground::Street);

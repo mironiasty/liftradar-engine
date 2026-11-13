@@ -66,6 +66,19 @@ const NAMES: ModelName[] = [
   'birch',
   'deadTree',
   'standingStones',
+  'spruce',
+  'snowySpruce',
+  'realChair',
+  'riddenRealChair',
+  'realGondola',
+  'riddenRealGondola',
+  'realTBar',
+  'riddenRealTBar',
+  'realPylon',
+  'realGondolaPylon',
+  'realTBarPylon',
+  'realStation',
+  'realMiddleStation',
 ];
 
 const FIGURES = [
@@ -79,6 +92,8 @@ const FIGURES = [
   'fantasyRunner',
   'horseRider',
   'ponyRider',
+  'realSkier',
+  'realSnowboarder',
 ];
 
 /** Upright and still, middling, then crouched, leaning, turned (past the most a body turns), on slopes, mid-stride. */

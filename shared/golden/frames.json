@@ -20,6 +20,10 @@
       "query": "a=ski&f=hintertux&map=fantasy&cam=mid&t=4"
     },
     {
+      "name": "ski-realistic",
+      "query": "a=ski&f=hintertux&map=realistic&cam=mid&t=4"
+    },
+    {
       "name": "bike-wide",
       "query": "a=bike&t=0"
     },

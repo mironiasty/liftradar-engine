@@ -56,7 +56,20 @@ export type ModelName =
   | 'oak'
   | 'birch'
   | 'deadTree'
-  | 'standingStones';
+  | 'standingStones'
+  | 'spruce'
+  | 'snowySpruce'
+  | 'realChair'
+  | 'riddenRealChair'
+  | 'realGondola'
+  | 'riddenRealGondola'
+  | 'realTBar'
+  | 'riddenRealTBar'
+  | 'realPylon'
+  | 'realGondolaPylon'
+  | 'realTBarPylon'
+  | 'realStation'
+  | 'realMiddleStation';
 
 /** How tall a tree or house is in its own units; an instance's size scales it. */
 export const PROP_SIZE = core.propSize();
@@ -120,4 +133,13 @@ export const FANTASY_FIGURE = new Map<Figure, Figure>([
   [runner, figure('fantasyRunner')],
   [cyclist, figure('horseRider')],
   [mountainBiker, figure('ponyRider')],
+]);
+
+/**
+ * The realistic map's skier and snowboarder (ski days only): the same skeletons and poses, with a
+ * grown-up's proportions, a white helmet and goggles, dark ski trousers.
+ */
+export const REAL_FIGURE = new Map<Figure, Figure>([
+  [skier, figure('realSkier')],
+  [snowboarder, figure('realSnowboarder')],
 ]);

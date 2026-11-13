@@ -3,6 +3,7 @@
 
 import type { TgpuRoot } from 'typegpu';
 import type * as d from 'typegpu/data';
+import type { ModelLookValue } from './realistic.ts';
 
 export type Vec3 = readonly [number, number, number];
 
@@ -21,6 +22,8 @@ export type FigureFrame = {
   sunColor: d.v3f;
   scale: number;
   time?: number; // time: real seconds
+  /** How the solid models are lit; cartoon when unset (realistic.ts). */
+  look?: ModelLookValue;
 };
 
 export type Stage = {

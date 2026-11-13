@@ -1,7 +1,9 @@
 //! Which models each world builds its lifts, trees, houses and figures from: the same mapping as
-//! web/src/animation/meshes.ts (LIFT_KITS, CARTOON_PROPS, FANTASY_PROPS) and models.ts
-//! (FANTASY_FIGURE).
+//! web/src/animation/meshes.ts (LIFT_KITS, CARTOON_PROPS, FANTASY_PROPS, REALISTIC_PROPS) and
+//! models.ts (FANTASY_FIGURE, REAL_FIGURE). The realistic world has its own trees, lifts, skier and
+//! snowboarder; its houses are the cartoon ones (docs/realistic-plan.md).
 
+use crate::scene::World;
 use trailrider_core::ski::LiftKind;
 use trailrider_core::{Activity, DayKind};
 
@@ -27,16 +29,28 @@ const ROPE_CHAIR: LiftKit = LiftKit {
 };
 const ROPE_GONDOLA: LiftKit = LiftKit { pylon: "stonePier", chair: "ropeCabin", ridden_chair: "riddenRopeCabin", ..ROPE_CHAIR };
 const ROPE_T_BAR: LiftKit = LiftKit { pylon: "ropePost", chair: "ropeTBar", ridden_chair: "riddenRopeTBar", ..ROPE_CHAIR };
+const REAL_CHAIR: LiftKit = LiftKit {
+    pylon: "realPylon",
+    station: "realStation",
+    middle_station: "realMiddleStation",
+    chair: "realChair",
+    ridden_chair: "riddenRealChair",
+};
+const REAL_GONDOLA: LiftKit = LiftKit { pylon: "realGondolaPylon", chair: "realGondola", ridden_chair: "riddenRealGondola", ..REAL_CHAIR };
+const REAL_T_BAR: LiftKit = LiftKit { pylon: "realTBarPylon", chair: "realTBar", ridden_chair: "riddenRealTBar", ..REAL_CHAIR };
 
 /// Each kind of lift in a world, the one a counterpart of the other.
-pub fn lift_kit(kind: LiftKind, fantasy: bool) -> &'static LiftKit {
-    match (kind, fantasy) {
-        (LiftKind::Chair, false) => &STEEL,
-        (LiftKind::Gondola, false) => &GONDOLA,
-        (LiftKind::Tbar, false) => &T_BAR,
-        (LiftKind::Chair, true) => &ROPE_CHAIR,
-        (LiftKind::Gondola, true) => &ROPE_GONDOLA,
-        (LiftKind::Tbar, true) => &ROPE_T_BAR,
+pub fn lift_kit(kind: LiftKind, world: World) -> &'static LiftKit {
+    match (kind, world) {
+        (LiftKind::Chair, World::Cartoon) => &STEEL,
+        (LiftKind::Gondola, World::Cartoon) => &GONDOLA,
+        (LiftKind::Tbar, World::Cartoon) => &T_BAR,
+        (LiftKind::Chair, World::Fantasy) => &ROPE_CHAIR,
+        (LiftKind::Gondola, World::Fantasy) => &ROPE_GONDOLA,
+        (LiftKind::Tbar, World::Fantasy) => &ROPE_T_BAR,
+        (LiftKind::Chair, World::Realistic) => &REAL_CHAIR,
+        (LiftKind::Gondola, World::Realistic) => &REAL_GONDOLA,
+        (LiftKind::Tbar, World::Realistic) => &REAL_T_BAR,
     }
 }
 
@@ -49,9 +63,14 @@ pub struct PropKit {
 
 const CARTOON_PROPS: PropKit = PropKit { snowy_tree: "snowyPine", tree: "pine", houses: ["house", "houseOrange", "houseBrown"] };
 const FANTASY_PROPS: PropKit = PropKit { snowy_tree: "snowyFir", tree: "fir", houses: ["cottage", "cottageMoss", "cottageDark"] };
+const REALISTIC_PROPS: PropKit = PropKit { snowy_tree: "snowySpruce", tree: "spruce", ..CARTOON_PROPS };
 
-pub fn prop_kit(fantasy: bool) -> &'static PropKit {
-    if fantasy { &FANTASY_PROPS } else { &CARTOON_PROPS }
+pub fn prop_kit(world: World) -> &'static PropKit {
+    match world {
+        World::Cartoon => &CARTOON_PROPS,
+        World::Fantasy => &FANTASY_PROPS,
+        World::Realistic => &REALISTIC_PROPS,
+    }
 }
 
 /// Which of a kit's houses a house's shade gives it.
@@ -66,7 +85,7 @@ pub fn roof_of(shade: f64) -> usize {
 }
 
 /// The figure for a sport (and for a bike ride the kind of bike), in its world.
-pub fn figure_for(activity: Activity, kind: Option<DayKind>, fantasy: bool) -> &'static str {
+pub fn figure_for(activity: Activity, kind: Option<DayKind>, world: World) -> &'static str {
     let cartoon = match activity {
         Activity::Board => "snowboarder",
         Activity::Bike if kind == Some(DayKind::Mountain) => "mountainBiker",
@@ -74,8 +93,12 @@ pub fn figure_for(activity: Activity, kind: Option<DayKind>, fantasy: bool) -> &
         Activity::Run => "runner",
         Activity::Ski => "skier",
     };
-    if !fantasy {
-        return cartoon;
+    match (world, cartoon) {
+        (World::Cartoon, _) => return cartoon,
+        (World::Realistic, "skier") => return "realSkier",
+        (World::Realistic, "snowboarder") => return "realSnowboarder",
+        (World::Realistic, _) => return cartoon,
+        (World::Fantasy, _) => {}
     }
     match cartoon {
         "snowboarder" => "fantasySnowboarder",

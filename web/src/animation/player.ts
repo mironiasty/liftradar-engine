@@ -6,6 +6,7 @@ import * as d from 'typegpu/data';
 import type {
   createPlayer as CreatePlayer,
   createRecorder as CreateRecorder,
+  MapStyle,
   Player,
   PlayerFrame,
   PlayerOptions,
@@ -18,13 +19,14 @@ import { autoResize, type Day, type DayMeta, rgb } from './common.ts';
 import { raiseFlatLand, terrainSize } from './heights.ts';
 import { buildLifts } from './lifts.ts';
 import { LOOK } from './look.ts';
-import { createLiftsStage, createSolidPropStage, FANTASY_PROPS, withLift } from './meshes.ts';
-import { cyclist, FANTASY_FIGURE, mountainBiker, runner, skier, snowboarder } from './models.ts';
+import { createLiftsStage, createSolidPropStage, FANTASY_PROPS, REALISTIC_PROPS, withLift } from './meshes.ts';
+import { cyclist, FANTASY_FIGURE, mountainBiker, REAL_FIGURE, runner, skier, snowboarder } from './models.ts';
 import { createMotion } from './motion.ts';
 import { cameraMatrices, createOrbit, FOVY } from './orbit.ts';
 import { paintPistes } from './pistes.ts';
 import { planDay } from './plan.ts';
 import { scatterPines, scatterProps } from './props.ts';
+import { REAL, terrainLook } from './realistic.ts';
 import { type Figure, withFigures } from './rig.ts';
 import { createDayScene } from './scene.ts';
 import { createToonStage } from './sprites.ts';
@@ -287,43 +289,41 @@ async function start(canvas: HTMLCanvasElement, day: Day, options: PlayerOptions
       );
   // Solid figures among the trees and houses; on the snow, the lift too. The fantasy map swaps each
   // for its counterpart: the hooded figure or the horse, firs and cottages, the rope lift.
-  const fantasy = options.map === 'fantasy';
+  // The realistic map is for snow only (docs/realistic-plan.md): a ride on it is drawn as cartoon.
+  const asked = options.map ?? 'cartoon';
+  const map: MapStyle = asked === 'realistic' && ride ? 'cartoon' : asked;
+  const fantasy = map === 'fantasy';
   const cartoonFigure = figureFor(options.activity, ride);
-  const figure = fantasy ? (FANTASY_FIGURE.get(cartoonFigure) ?? cartoonFigure) : cartoonFigure;
+  const counterpart = fantasy ? FANTASY_FIGURE : map === 'realistic' ? REAL_FIGURE : null;
+  const figure = counterpart?.get(cartoonFigure) ?? cartoonFigure;
   const riderUnit = ride ? Math.min(pxM, LOOK.rides.riderMaxM) : pxM;
   // Solid props as big as the flat ones in the wide view, where flat ones are their size in pixels
   // (times the figure scale) and solid ones are seen from the wide view's distance: set by fitWide.
   let solidPropM = pxM;
   const propStage = (pines: Pine[], unit: number, bare: boolean) =>
-    options.props === 'flat' && !fantasy
+    options.props === 'flat' && map === 'cartoon'
       ? createToonStage(pines, unit, bare)
-      : createSolidPropStage(pines, () => solidPropM, bare, fantasy ? FANTASY_PROPS : undefined);
+      : createSolidPropStage(pines, () => solidPropM, bare, fantasy ? FANTASY_PROPS : map === 'realistic' ? REALISTIC_PROPS : undefined);
   const stage: Stage = withFigures(
-    ride
-      ? propStage(pines, pxM, true)
-      : withLift(propStage(pines, pxM, false), createLiftsStage(lifts.parts, pxM, fantasy ? 'fantasy' : 'cartoon')),
+    ride ? propStage(pines, pxM, true) : withLift(propStage(pines, pxM, false), createLiftsStage(lifts.parts, pxM, map)),
     figure,
     runs.length + 1,
     riderUnit,
     jackets,
   );
-  const scene = await createDayScene(
-    canvas,
-    points,
-    packed,
-    stage,
-    1,
-    ride ? 'street' : 'snow',
-    fantasy ? 'fantasy' : 'cartoon',
-    control.keepPixels,
-  );
+  const scene = await createDayScene(canvas, points, packed, stage, 1, ride ? 'street' : 'snow', map, control.keepPixels);
   if (control.destroyed()) {
     scene.destroy();
     return;
   }
   control.onCleanup(scene.destroy);
   control.onScene?.(scene);
-  scene.setTerrain(grid.heights, gridN, mapLand?.image ?? pisteMap?.image);
+  scene.setTerrain(
+    grid.heights,
+    gridN,
+    mapLand?.image ?? pisteMap?.image,
+    map === 'realistic' ? terrainLook(grid.heights, gridN, halfM, pines) : undefined,
+  );
   scene.setCables(lifts.cables);
   let swayTime = 0;
   let rate = 1; // replay seconds per real second, just now
@@ -352,7 +352,9 @@ async function start(canvas: HTMLCanvasElement, day: Day, options: PlayerOptions
   );
   options.onStatus('ready');
 
-  const sunAt = (seconds: number) => sunPosition(DATE, lat, lng, seconds, meta.utc_offset_s / 3600);
+  // The realistic map's trial can stand the sun at another hour (realistic.ts).
+  const sunAt = (seconds: number) =>
+    sunPosition(DATE, lat, lng, map === 'realistic' && REAL.hour >= 0 ? REAL.hour * 3600 : seconds, meta.utc_offset_s / 3600);
   let time = 0; // replay seconds since dayStart
   const rig = createRig();
   control.onCleanup(rig.free);

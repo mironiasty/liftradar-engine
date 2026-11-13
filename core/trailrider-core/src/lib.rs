@@ -23,6 +23,7 @@ pub mod ski;
 mod stats;
 pub mod street_map;
 pub mod sun;
+pub mod terrain_look;
 
 /// The clock a day's dates and times of day are read on: `TimeZone::get("Europe/Warsaw")`.
 pub use jiff::tz::TimeZone;

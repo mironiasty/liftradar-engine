@@ -93,6 +93,16 @@
       "bones": 21,
       "height": 21.200859319567684,
       "count": 22980
+    },
+    "realSkier": {
+      "bones": 14,
+      "height": 15.242012605071068,
+      "count": 14172
+    },
+    "realSnowboarder": {
+      "bones": 11,
+      "height": 15.23185916006565,
+      "count": 13416
     }
   }
 }

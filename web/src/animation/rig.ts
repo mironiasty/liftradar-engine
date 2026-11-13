@@ -10,6 +10,7 @@ import { hexToVec3, rgb, vec3Of } from './common.ts';
 import { LOOK } from './look.ts';
 import { MESH_FLOATS, type Mesh, painted } from './models.ts';
 import { FOVY } from './orbit.ts';
+import { ModelLook, realModelColor, TOON_LOOK } from './realistic.ts';
 import type { FigureFrame, Stage, Vec3 } from './stage.ts';
 import { SAMPLES } from './terrainLayer.ts';
 
@@ -56,6 +57,7 @@ const Params = d.struct({
   viewPx: d.vec2f,
   unit: d.f32, // world metres per model unit
   count: d.u32, // instances; the outline pipelines tell ink from halo by indices from here on
+  look: ModelLook,
 });
 
 type Place = Parameters<Stage['skier']>[0];
@@ -132,7 +134,10 @@ function createFigureLayer(root: TgpuRoot, figure: Figure, capacity: number, uni
     const lit = SHADE.add(params.$.sunColor.mul(M.sunTint));
     const band = std.smoothstep(M.bandFrom, M.bandTo, sun);
     const bright = 1 + M.highlight * std.smoothstep(M.highlightFrom, M.highlightTo, sun);
-    return d.vec4f(color.mul(std.mix(SHADE, lit, band)).mul(bright), 1);
+    const toon = color.mul(std.mix(SHADE, lit, band)).mul(bright);
+    const L = params.$.look;
+    const real = realModelColor(color, normal, params.$.sunDir, params.$.sunColor, L.exposure, L.tonemap, L.sunStrength, L.skyStrength);
+    return d.vec4f(std.select(toon, real, L.realistic === 1), 1);
   });
 
   const outlineVertex = tgpu.vertexFn({
@@ -194,12 +199,17 @@ function createFigureLayer(root: TgpuRoot, figure: Figure, capacity: number, uni
       if (count === 0) return;
       instances.write(data.buffer as ArrayBuffer);
       boneBuffer.write(boneData.buffer as ArrayBuffer);
-      params.write({ viewProj: frame.viewProj, sunDir: frame.sunDir, sunColor: frame.sunColor, viewPx: frame.viewPx, unit, count });
-      for (const [pipeline, first] of [
-        [halo, count],
-        [body, 0],
-        [outline, 0],
-      ] as const) {
+      const look = frame.look ?? TOON_LOOK;
+      params.write({ viewProj: frame.viewProj, sunDir: frame.sunDir, sunColor: frame.sunColor, viewPx: frame.viewPx, unit, count, look });
+      // On the realistic map, no outline: only the body.
+      const passes = look.realistic
+        ? ([[body, 0]] as const)
+        : ([
+            [halo, count],
+            [body, 0],
+            [outline, 0],
+          ] as const);
+      for (const [pipeline, first] of passes) {
         pipeline
           .withColorAttachment({ view: color, loadOp: 'load', storeOp: 'store' })
           .withDepthStencilAttachment({ view: depth, depthLoadOp: 'load', depthStoreOp: 'store' })

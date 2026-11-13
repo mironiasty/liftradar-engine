@@ -12,6 +12,10 @@ cd core && cargo test        # ...or the native core
 cd web && npm run fixtures   # writes them again from the WebAssembly, after a deliberate change
 ```
 
+The realistic map's texture over the land (`terrain-look/`: `spec.json` says from which heights and
+trees, `look.rgba` is what the core makes) and its detail tile (`detail.json` how to read it,
+`detail.rgba`) are held natively to one in every byte.
+
 The engine's fixtures (lifts, motion, props, camera, models) also hold to `shared/look.json`: the
 core spreads, builds and colors by its `lift3d`, `skierMesh`, `pines`, `rides.props`, `pistes.widthM`
 and `trail`, so a change there is a deliberate change too.

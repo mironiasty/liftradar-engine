@@ -17,11 +17,13 @@ mod gpx;
 mod kits;
 mod loader;
 mod look;
+mod realistic;
 mod scene;
 mod whereabouts;
 
 pub use gpx::{GpxSummary, read_gpx};
 pub use loader::{DayLoader, DayStats, MapTileRequest, PisteMetres, StreetMapRequest, TileRequest};
+pub use realistic::{DetailTile, detail_tile};
 pub use scene::{
     FigureInfo, Frame, Ground, MeshLayer, MovingLayer, PaceSetting, PisteMap, PisteShape, Run, Scene, Sizing, StreetPicture, Terrain, World,
 };

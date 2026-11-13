@@ -257,4 +257,62 @@ object Look {
         const val fadePower = 0.6
         const val minAlpha = 0.55
     }
+    object Realistic {
+        object Forest {
+            const val reachM = 170.0
+            const val perTree = 0.4
+        }
+        val spruce = Color(0xFF2B4A3C)
+        val spruceShade = Color(0xFF1C3229)
+        val spruceBark = Color(0xFF4B3A2D)
+        val liftSteel = Color(0xFFA4AAB3)
+        val liftDark = Color(0xFF33373E)
+        val liftCabin = Color(0xFFC3C8CF)
+        val liftAccent = Color(0xFFB3332B)
+        val liftGlass = Color(0xFF22313F)
+        val liftSeat = Color(0xFF262A31)
+        val liftConcrete = Color(0xFFA29E96)
+        val liftCanopy = Color(0xFF5D6570)
+        val liftBubble = Color(0xFF2E4F6E)
+        val realHelmet = Color(0xFFECEEF1)
+        val realStrap = Color(0xFF1C1E22)
+        val realLens = Color(0xFFD9822B)
+        val realTrousers = Color(0xFF2A2E37)
+        val realGlove = Color(0xFF1F2228)
+        val realBoot = Color(0xFF2B2F36)
+        val realSki = Color(0xFFC9D2DC)
+        val realBinding = Color(0xFF5A6069)
+        val realPole = Color(0xFF8D939B)
+        val realBoard = Color(0xFF2F4366)
+        object Tuning {
+            const val exposure = 0.85
+            const val tonemap = 0.0
+            const val sunStrength = 3.4
+            const val skyStrength = 0.55
+            const val wrap = 0.25
+            const val aoStrength = 1.0
+            const val rockFrom = 0.36
+            const val rockTo = 0.54
+            const val gullySnow = 1.0
+            const val northSnow = 0.6
+            const val forest = 0.8
+            const val detail = 1.0
+            const val haze = 0.6
+            const val sparkle = 1.0
+            const val pisteAccent = 0.8
+            const val pistePoles = 1.0
+            const val groomed = 1.0
+            const val sunDisc = 1.0
+            const val vignette = 0.25
+            const val hour = -1.0
+        }
+        val snow = listOf(0.9, 0.92, 0.96)
+        val rock = listOf(0.07, 0.062, 0.055)
+        val rockPale = listOf(0.22, 0.2, 0.18)
+        val forestFloor = listOf(0.035, 0.055, 0.045)
+        val skyAmbient = listOf(0.3, 0.45, 0.8)
+        val zenith = listOf(0.07, 0.18, 0.55)
+        val horizon = listOf(0.58, 0.7, 0.88)
+        val dusk = listOf(1.0, 0.55, 0.3)
+    }
 }

@@ -10,6 +10,7 @@ import * as std from 'typegpu/std';
 import { hexToVec3, vec3Of } from './common.ts';
 import { LOOK } from './look.ts';
 import { cableLoop, MESH_FLOATS, type Mesh, type ModelName, model, PROP_SIZE, painted } from './models.ts';
+import { ModelLook, realModelColor, TOON_LOOK } from './realistic.ts';
 import type { FigureFrame, LiftType, Pine, Pylon, Stage, Station, Vec3 } from './stage.ts';
 import { SAMPLES } from './terrainLayer.ts';
 
@@ -34,6 +35,7 @@ const MeshParams = d.struct({
   sunColor: d.vec3f,
   unit: d.f32, // world metres per model unit
   count: d.u32, // instances; the outline pipelines tell ink from halo by indices from here on
+  look: ModelLook,
 });
 
 export type Instance = { at: Vec3; yaw: number; pitch?: number; stretch?: number; size?: number };
@@ -103,7 +105,10 @@ export function createMeshLayer(
     const lit = SHADE.add(params.$.sunColor.mul(SUN_TINT));
     const band = std.smoothstep(BAND_FROM, BAND_TO, sun);
     const bright = 1 + HIGHLIGHT * std.smoothstep(HIGHLIGHT_FROM, HIGHLIGHT_TO, sun);
-    return d.vec4f(color.mul(std.mix(SHADE, lit, band)).mul(bright), 1);
+    const toon = color.mul(std.mix(SHADE, lit, band)).mul(bright);
+    const L = params.$.look;
+    const real = realModelColor(color, normal, params.$.sunDir, params.$.sunColor, L.exposure, L.tonemap, L.sunStrength, L.skyStrength);
+    return d.vec4f(std.select(toon, real, L.realistic === 1), 1);
   });
 
   const outlineVertex = tgpu.vertexFn({
@@ -160,18 +165,24 @@ export function createMeshLayer(
     },
     draw(frame: FigureFrame, color: GPUTextureView, depth: GPUTextureView) {
       if (count === 0) return;
+      const look = frame.look ?? TOON_LOOK;
       params.write({
         viewProj: frame.viewProj,
         sunDir: frame.sunDir,
         sunColor: frame.sunColor,
         unit: typeof unit === 'number' ? unit : unit(),
         count,
+        look,
       });
-      for (const [pipeline, first] of [
-        [halo, count],
-        [body, 0],
-        [outline, 0],
-      ] as const) {
+      // On the realistic map, no outline: only the body.
+      const passes = look.realistic
+        ? ([[body, 0]] as const)
+        : ([
+            [halo, count],
+            [body, 0],
+            [outline, 0],
+          ] as const);
+      for (const [pipeline, first] of passes) {
         pipeline
           .withColorAttachment({ view: color, loadOp: 'load', storeOp: 'store' })
           .withDepthStencilAttachment({ view: depth, depthLoadOp: 'load', depthStoreOp: 'store' })
@@ -218,10 +229,30 @@ export const ROPE_GONDOLA_LIFT: LiftKit = { ...ROPE_CHAIR_LIFT, pylon: 'stonePie
 export const ROPE_T_BAR_LIFT: LiftKit = { ...ROPE_CHAIR_LIFT, pylon: 'ropePost', chair: 'ropeTBar', riddenChair: 'riddenRopeTBar' };
 
 export type { LiftType };
+
 /** Each kind of lift in each world, the one a counterpart of the other. */
-export const LIFT_KITS: Record<'cartoon' | 'fantasy', Record<LiftType, LiftKit>> = {
+/** The realistic map's lifts: a four-seat chair with a bubble, a glass gondola, steel pylons, flat canopies. */
+const REAL_CHAIR_LIFT: LiftKit = {
+  pylon: 'realPylon',
+  station: 'realStation',
+  middleStation: 'realMiddleStation',
+  chair: 'realChair',
+  riddenChair: 'riddenRealChair',
+  rope: false,
+};
+const REAL_GONDOLA_LIFT: LiftKit = {
+  ...REAL_CHAIR_LIFT,
+  pylon: 'realGondolaPylon',
+  chair: 'realGondola',
+  riddenChair: 'riddenRealGondola',
+};
+const REAL_T_BAR_LIFT: LiftKit = { ...REAL_CHAIR_LIFT, pylon: 'realTBarPylon', chair: 'realTBar', riddenChair: 'riddenRealTBar' };
+
+export type LiftWorld = 'cartoon' | 'fantasy' | 'realistic';
+export const LIFT_KITS: Record<LiftWorld, Record<LiftType, LiftKit>> = {
   cartoon: { chair: STEEL_LIFT, gondola: GONDOLA_LIFT, tbar: T_BAR_LIFT },
   fantasy: { chair: ROPE_CHAIR_LIFT, gondola: ROPE_GONDOLA_LIFT, tbar: ROPE_T_BAR_LIFT },
+  realistic: { chair: REAL_CHAIR_LIFT, gondola: REAL_GONDOLA_LIFT, tbar: REAL_T_BAR_LIFT },
 };
 
 /** The lift as solid models, `unit` world metres per model unit. Skiers are not part of it. */
@@ -298,12 +329,7 @@ export type LiftParts = { pylons: Pylon[]; stations: Station[]; chairs: number }
  * A day's lifts, each kind with its own models from the world's LIFT_KITS: a chair goes to its
  * `kind`'s lift, a chairlift when unset. With no lifts at all it is an empty chairlift.
  */
-export function createLiftsStage(
-  parts: Partial<Record<LiftType, LiftParts>>,
-  unit: number,
-  world: 'cartoon' | 'fantasy',
-  riders = 1,
-): Stage {
+export function createLiftsStage(parts: Partial<Record<LiftType, LiftParts>>, unit: number, world: LiftWorld, riders = 1): Stage {
   const kinds = (Object.keys(parts) as LiftType[]).filter((kind) => parts[kind]);
   if (kinds.length === 0) kinds.push('chair');
   const stages = new Map(
@@ -371,6 +397,8 @@ export type PropKit = { snowyTree: ModelName; tree: ModelName; houses: ModelName
 export const CARTOON_PROPS: PropKit = { snowyTree: 'snowyPine', tree: 'pine', houses: ['house', 'houseOrange', 'houseBrown'] };
 /** The fantasy world's: firs for pines, a cottage for each house, its thatch for the roof's color: fresh, mossy, weathered. */
 export const FANTASY_PROPS: PropKit = { snowyTree: 'snowyFir', tree: 'fir', houses: ['cottage', 'cottageMoss', 'cottageDark'] };
+/** The realistic map's: spruces for pines (the houses are the cartoon ones for now). */
+export const REALISTIC_PROPS: PropKit = { snowyTree: 'snowySpruce', tree: 'spruce', houses: CARTOON_PROPS.houses };
 
 /**
  * Trees and houses as solid models, in place of the flat ones (createToonStage in sprites.ts): the

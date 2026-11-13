@@ -11,6 +11,9 @@ mod fantasy;
 mod horse;
 mod lift;
 mod parts;
+mod real_figures;
+mod realistic;
+mod realistic_lift;
 mod rig;
 mod runner;
 mod scenery;
@@ -27,7 +30,7 @@ use crate::math::Vec3;
 use parts::{FANTASY, MODERN};
 
 /// Every model that stands still or moves whole, by name.
-pub const MESHES: [&str; 42] = [
+pub const MESHES: [&str; 55] = [
     "chair",
     "riddenChair",
     "gondola",
@@ -70,6 +73,19 @@ pub const MESHES: [&str; 42] = [
     "birch",
     "deadTree",
     "standingStones",
+    "spruce",
+    "snowySpruce",
+    "realChair",
+    "riddenRealChair",
+    "realGondola",
+    "riddenRealGondola",
+    "realTBar",
+    "riddenRealTBar",
+    "realPylon",
+    "realGondolaPylon",
+    "realTBarPylon",
+    "realStation",
+    "realMiddleStation",
 ];
 
 /// A model by its name in MESHES.
@@ -117,6 +133,19 @@ pub fn mesh(name: &str) -> Option<Mesh> {
         "birch" => fantasy::birch(),
         "deadTree" => fantasy::dead_tree(),
         "standingStones" => fantasy::standing_stones(),
+        "spruce" => realistic::spruce(),
+        "snowySpruce" => realistic::snowy_spruce(),
+        "realChair" => realistic_lift::chair(),
+        "riddenRealChair" => realistic_lift::ridden_chair(),
+        "realGondola" => realistic_lift::gondola(),
+        "riddenRealGondola" => realistic_lift::ridden_gondola(),
+        "realTBar" => realistic_lift::t_bar(),
+        "riddenRealTBar" => realistic_lift::ridden_t_bar(),
+        "realPylon" => realistic_lift::pylon(),
+        "realGondolaPylon" => realistic_lift::gondola_pylon(),
+        "realTBarPylon" => realistic_lift::t_bar_pylon(),
+        "realStation" => realistic_lift::station(),
+        "realMiddleStation" => realistic_lift::middle_station(),
         _ => return None,
     })
 }
@@ -135,8 +164,9 @@ pub fn cable_loop(points: &[Vec3], rope: bool) -> Mesh {
     if rope { fantasy::rope_loop(points) } else { lift::cable_loop(points, "wheel", 0.42) }
 }
 
-/// Every posable figure, by name: each sport's, then its fantasy counterpart.
-pub const FIGURES: [&str; 10] = [
+/// Every posable figure, by name: each sport's, then its fantasy counterpart; then the realistic
+/// map's skier and snowboarder.
+pub const FIGURES: [&str; 12] = [
     "skier",
     "fantasySkier",
     "snowboarder",
@@ -147,6 +177,8 @@ pub const FIGURES: [&str; 10] = [
     "fantasyRunner",
     "horseRider",
     "ponyRider",
+    "realSkier",
+    "realSnowboarder",
 ];
 
 /// A figure by its name in FIGURES.
@@ -162,6 +194,8 @@ pub fn figure(name: &str) -> Option<Figure> {
         "fantasyRunner" => runner::runner(&FANTASY),
         "horseRider" => horse::rider(horse::HORSE),
         "ponyRider" => horse::rider(horse::PONY),
+        "realSkier" => real_figures::skier(),
+        "realSnowboarder" => real_figures::snowboarder(),
         _ => return None,
     })
 }

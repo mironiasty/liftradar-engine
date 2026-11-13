@@ -9,7 +9,7 @@ use super::rig::{Figure, FigurePose, M4, Rig, SIDES, about, aim, aim_limb, apply
 use super::shapes::{Part, add, build_parts, times, unit};
 use crate::math::Vec3;
 
-const STANCE: f64 = 2.8; // each foot from the middle of the board
+pub(super) const STANCE: f64 = 2.8; // each foot from the middle of the board
 const ANKLE: f64 = 2.0; // above the snow
 const HIP_APART: f64 = 1.6; // each leg from the middle of the hips
 const OPEN: f64 = 0.35; // the shoulders open this far toward the nose
@@ -17,14 +17,14 @@ const MAX_TURN: f64 = 0.6;
 const LEAN: f64 = 0.4; // radians per unit of lean: the whole rider...
 const LEAN_UPPER: f64 = 0.2; // ...then the upper body back
 
-const BOARD: usize = 0;
-const SHIN_B: usize = 1;
-const THIGH_B: usize = 3;
-const TORSO_B: usize = 5;
-const HEAD_B: usize = 6;
-const UPPER_ARM_B: usize = 7;
-const FOREARM_B: usize = 9;
-const BONES: usize = 11;
+pub(super) const BOARD: usize = 0;
+pub(super) const SHIN_B: usize = 1;
+pub(super) const THIGH_B: usize = 3;
+pub(super) const TORSO_B: usize = 5;
+pub(super) const HEAD_B: usize = 6;
+pub(super) const UPPER_ARM_B: usize = 7;
+pub(super) const FOREARM_B: usize = 9;
+pub(super) const BONES: usize = 11;
 
 pub fn snowboarder(c: &Dress) -> Figure {
     let mut parts = vec![

@@ -51,6 +51,8 @@ pub struct Dress {
     pub shoe: Color,
     pub board: Color,
     pub fantasy: bool,
+    /// The realistic map's grown-up body (real_figures.rs) rather than the cartoon one.
+    pub realistic: bool,
 }
 
 pub const MODERN: Dress = Dress {
@@ -64,6 +66,7 @@ pub const MODERN: Dress = Dress {
     shoe: "shoe",
     board: "board",
     fantasy: false,
+    realistic: false,
 };
 
 pub const FANTASY: Dress = Dress {
@@ -77,6 +80,22 @@ pub const FANTASY: Dress = Dress {
     shoe: "boot",
     board: "woodSki",
     fantasy: true,
+    realistic: false,
+};
+
+/// The realistic map's skier on a lift, dressed as on the slope (real_figures.rs).
+pub const REAL: Dress = Dress {
+    ski: "realSki",
+    boot: "realBoot",
+    leg: "realTrousers",
+    shin: "realTrousers",
+    glove: "realGlove",
+    pole: "realPole",
+    basket: "realGlove",
+    shoe: "realBoot",
+    board: "realBoard",
+    fantasy: false,
+    realistic: true,
 };
 
 impl Dress {

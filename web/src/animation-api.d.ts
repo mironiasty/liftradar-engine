@@ -92,8 +92,12 @@ export interface PlayerFrame {
   playing: boolean;
 }
 
-/** How the world looks: the cartoon one, or the fantasy map, with its own lift, figures and props. */
-export type MapStyle = 'cartoon' | 'fantasy';
+/**
+ * How the world looks: the cartoon one, or the fantasy map, with its own lift, figures and props.
+ * 'realistic' is winter mountains lit as in nature (docs/realistic-plan.md), for ski days only: a ride
+ * shows it as cartoon.
+ */
+export type MapStyle = 'cartoon' | 'fantasy' | 'realistic';
 
 /** Trees and houses: solid models, or the older flat cartoons facing the camera. */
 export type PropLook = 'flat' | 'solid';

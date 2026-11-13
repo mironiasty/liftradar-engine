@@ -11,6 +11,7 @@ import * as std from 'typegpu/std';
 import type { MapStyle } from '../animation-api';
 import { hexToVec3, rgb, vec3Of } from './common.ts';
 import { LOOK } from './look.ts';
+import { aces, agx, DETAIL, invert4, REAL, RealParams } from './realistic.ts';
 
 export const TerrainParams = d.struct({
   viewProj: d.mat4x4f,
@@ -82,6 +83,19 @@ const FANTASY_SKY_RGBA = [...rgb(F.sky), 1] as const;
 const CONTOUR_M = d.f32(F.contourM);
 const TREELINE_M = d.f32(LOOK.pines.treelineM);
 
+// The realistic map's materials, in linear light (realistic.ts has the numbers being tried).
+const RL = LOOK.realistic;
+const R_SNOW = vec3Of(RL.snow);
+const R_ROCK = vec3Of(RL.rock);
+const R_ROCK_PALE = vec3Of(RL.rockPale);
+const R_FOREST = vec3Of(RL.forestFloor);
+const R_SKY_AMBIENT = vec3Of(RL.skyAmbient);
+const R_ZENITH = vec3Of(RL.zenith);
+const R_HORIZON = vec3Of(RL.horizon);
+const R_DUSK = vec3Of(RL.dusk);
+const PISTE_STEP = 3 / LOOK.pistes.mapPx; // how far in to a piste its coloured edge reaches, in uv
+const POLE_M = 25; // a piste's marker poles stand about this far apart
+
 const hash2 = (p: d.v2f) => {
   'use gpu';
   return std.fract(std.sin(std.dot(p, d.vec2f(127.1, 311.7))) * 43758.5453);
@@ -129,14 +143,50 @@ export function createTerrainLayer(
   const sky = fantasy ? FANTASY_SKY : SKY;
   const skyRgba = fantasy ? FANTASY_SKY_RGBA : SKY_RGBA;
   const params = root.createUniform(TerrainParams);
+  const realistic = map === 'realistic';
+  const real = root.createUniform(RealParams);
   const linear = root.createSampler({ magFilter: 'linear', minFilter: 'linear' });
+  // The realistic map's detail, the core's repeating tile, smoothly shrunk with distance.
+  const repeat = root.createSampler({
+    magFilter: 'linear',
+    minFilter: 'linear',
+    mipmapFilter: 'linear',
+    addressModeU: 'repeat',
+    addressModeV: 'repeat',
+  });
+  const detailTexture = root
+    .createTexture({
+      size: realistic ? [DETAIL.size, DETAIL.size] : [1, 1],
+      format: LIGHT_FORMAT,
+      mipLevelCount: realistic ? Math.log2(DETAIL.size) + 1 : 1,
+    })
+    .$usage('sampled', 'render');
+  if (realistic) {
+    detailTexture.write(DETAIL.pixels().buffer as ArrayBuffer);
+    detailTexture.generateMipmaps();
+  }
+  const detailView = detailTexture.createView();
+  /** The detail tile at a place in its coarsest cells: smooth noise, and its slope per cell. */
+  const detailAt = (cells: d.v2f) => {
+    'use gpu';
+    const t = std.textureSample(detailView.$, repeat.$, cells.div(DETAIL.cells));
+    return d.vec3f(t.x, t.yz.sub(0.5).div(DETAIL.gain));
+  };
+  /** The tile's white noise for a whole-numbered cell, 0 to 1, the same however near it is. */
+  const whiteAt = (cell: d.v2f) => {
+    'use gpu';
+    const wrapped = cell.sub(std.floor(cell.div(DETAIL.size)).mul(DETAIL.size));
+    return std.textureLoad(detailView.$, d.vec2i(wrapped), 0).w;
+  };
   const trackMap = tracks;
   const trackStep = 1.5 / tracks.size; // how far apart the groove's slope is measured, in uv
   let draw: ((color: GPUTextureView, depth: GPUTextureView) => void) | null = null;
 
   return {
     /** Replace the terrain with an n x n row-major height grid. */
-    set(heightData: Float32Array, n: number, map?: ImageData) {
+    /** `forest` (realistic map only): how dense the forest is over the terrain square, in red. */
+    /** `look` (realistic map only): the core's texture over the land, n x n (realistic.ts terrainLook). */
+    set(heightData: Float32Array, n: number, map?: ImageData, look?: Uint8Array) {
       const heightBuffer = root.createBuffer(d.arrayOf(d.f32, n * n)).$usage('storage');
       heightBuffer.write(heightData.buffer as ArrayBuffer);
       const heights = heightBuffer.as('readonly');
@@ -151,6 +201,10 @@ export function createTerrainLayer(
       // No picture: plain white, which leaves the snow as it is.
       mapTexture.write((map?.data ?? new Uint8ClampedArray([255, 255, 255, 255])).buffer as ArrayBuffer);
       const mapView = mapTexture.createView();
+      // No texture: open, level land with no forest.
+      const lookTexture = root.createTexture({ size: look ? [n, n] : [1, 1], format: LIGHT_FORMAT }).$usage('sampled');
+      lookTexture.write((look ?? new Uint8Array([255, 128, 128, 0])).buffer as ArrayBuffer);
+      const lookView = lookTexture.createView();
 
       const heightAtCell = (col: number, row: number) => {
         'use gpu';
@@ -405,9 +459,210 @@ export function createTerrainLayer(
         return hazed(fogged(std.mix(land, lake, isLake), world), uv);
       });
 
+      /** The sky seen along `dir`: deep blue overhead, pale at the horizon, warm round a low sun. */
+      const skyColor = (dir: d.v3f) => {
+        'use gpu';
+        const sun = params.$.sunDir;
+        const up = std.max(dir.y, 0);
+        const cosSun = std.max(std.dot(dir, sun), 0);
+        const low = 1 - std.smoothstep(0.02, 0.35, sun.y);
+        const horizon = std.mix(R_HORIZON, R_HORIZON.mul(R_DUSK).mul(1.6), low * std.pow(cosSun, 3) * 0.8);
+        const base = std.mix(horizon, R_ZENITH, std.pow(up, 0.45));
+        const sunLin = std.pow(params.$.sunColor, d.vec3f(2.2));
+        const glow = sunLin.mul(std.pow(cosSun, 8) * 0.25 + std.pow(cosSun, 90) * 0.8);
+        const disc = sunLin.mul(std.smoothstep(0.99975, 0.9999, cosSun) * 30 * real.$.sunDisc);
+        return base.add(glow.add(disc).mul(std.smoothstep(-0.05, 0.02, dir.y)));
+      };
+
+      /** Linear light to the screen: exposure, the chosen curve, display encoding. */
+      const toScreen = (x: d.v3f) => {
+        'use gpu';
+        const e = x.mul(real.$.exposure);
+        return d.vec4f(std.select(aces(e), agx(e), real.$.tonemap > 0.5), 1);
+      };
+
+      const pisteMaskAt = (uv: d.v2f) => {
+        'use gpu';
+        const c = std.textureSample(mapView.$, linear.$, uv).xyz;
+        return std.smoothstep(0.04, 0.15, 1 - std.min(std.min(c.x, c.y), c.z));
+      };
+
+      /** 1 just inside a piste's edge, 0 elsewhere. */
+      const pisteEdgeAt = (uv: d.v2f) => {
+        'use gpu';
+        const outside = std.min(
+          std.min(pisteMaskAt(uv.add(d.vec2f(PISTE_STEP, 0))), pisteMaskAt(uv.sub(d.vec2f(PISTE_STEP, 0)))),
+          std.min(pisteMaskAt(uv.add(d.vec2f(0, PISTE_STEP))), pisteMaskAt(uv.sub(d.vec2f(0, PISTE_STEP)))),
+        );
+        return pisteMaskAt(uv) * (1 - outside);
+      };
+
+      // The realistic map on a ski day: snow, rock and forest lit by the sun and the blue sky, in
+      // linear light, fading into the air with distance.
+      const realSnowFragment = tgpu.fragmentFn({
+        in: { normal: d.vec3f, world: d.vec3f },
+        out: d.vec4f,
+      })(({ normal, world }) => {
+        'use gpu';
+        const R = real.$;
+        const n = std.normalize(normal);
+        const uv = terrainUv(world);
+        const sunlight = std.textureSample(lightView.$, linear.$, uv).x;
+        const look = std.textureSample(lookView.$, linear.$, uv);
+        const track = std.textureSample(trackMap.view.$, linear.$, uv);
+        const metresPerPx = std.fwidth(world.x) + std.fwidth(world.z);
+
+        // Noise finer than the grid, in metres on the ground.
+        const fbm = detailAt(world.xz.div(7)).x;
+        const big = detailAt(world.xz.div(60).add(d.vec2f(11, 5))).x;
+
+        // Where snow lies: rock shows through where it is steep, later in hollows and on north
+        // slopes, sooner on ridges, with a ragged edge.
+        const steep = 1 - n.y;
+        const flat = std.max(std.length(n.xz), 0.001);
+        const north = (-n.z / flat) * std.smoothstep(0.03, 0.15, steep);
+        const hollow = (look.y - 0.5) * 0.6 + (look.z - 0.5) * 0.4;
+        const shift = std.clamp(
+          hollow * R.gullySnow * 0.3 + north * R.northSnow * 0.08 + (fbm - 0.5) * 0.16 * R.detail + (big - 0.5) * 0.06,
+          -0.14,
+          0.2,
+        );
+        const rock = std.smoothstep(R.rockFrom + shift, R.rockTo + shift, steep);
+
+        // The pistes: groomed snow, its edges in the difficulty colour.
+        const pisteColor = std.textureSample(mapView.$, linear.$, uv).xyz;
+        const piste = pisteMaskAt(uv);
+        const accent = std.pow(pisteColor, d.vec3f(4 * 2.2));
+        // Close up, marker poles in the difficulty colour along the edges; from afar, where they'd
+        // be lost, a faint line of that colour instead.
+        const line = pisteEdgeAt(uv) * std.smoothstep(5, 10, metresPerPx) * R.pisteAccent * 0.6;
+        const poleCell = std.floor(world.xz.div(POLE_M));
+        const jitter = d
+          .vec2f(whiteAt(poleCell.add(d.vec2f(5, 0))), whiteAt(poleCell.add(d.vec2f(0, 9))))
+          .sub(0.5)
+          .mul(0.5);
+        const poleAt = poleCell.add(jitter).add(0.5).mul(POLE_M);
+        const poleUv = terrainUv(d.vec3f(poleAt.x, 0, poleAt.y));
+        const poleR = std.max(d.f32(1.2), metresPerPx * 1.1);
+        const pole =
+          std.step(0.5, pisteEdgeAt(poleUv)) *
+          (1 - std.smoothstep(poleR * 0.6, poleR, std.length(world.xz.sub(poleAt)))) *
+          (1 - std.smoothstep(5, 9, metresPerPx)) *
+          R.pistePoles;
+        const poleColor = std.pow(std.textureSample(mapView.$, linear.$, poleUv).xyz, d.vec3f(4 * 2.2));
+
+        // Forest below the treeline, in patches, never on a piste or a cliff: from afar only, where
+        // the trees themselves are too small to see (close up, the tree models are the forest).
+        const density = look.w;
+        const ragged = std.smoothstep(0.25, 0.6, density + (fbm - 0.5) * 0.35);
+        const afar = std.smoothstep(0.5, 3, metresPerPx);
+        const forest = ragged * afar * (1 - std.smoothstep(0.35, 0.6, steep)) * (1 - piste) * R.forest;
+
+        // Small relief: rock strata and ribs, wind ripples on the snow, smoother on a piste.
+        // On snow, ripples drawn out across the wind (one fixed wind, from the west), on rock a coarser grain.
+        const q = std.mix(d.vec2f(world.x / 1.2, world.z / 6), world.xz.div(3), rock);
+        const slope = detailAt(q).yz.mul(0.8);
+        const near = 1 - std.smoothstep(1.5, 6, metresPerPx);
+        const bump = R.detail * near * std.mix(0.07 * (1 - piste * std.min(R.groomed, 1)), 0.9, rock);
+        // The groove of your tracks bends the ground's normal too.
+        const across = d.vec2f(
+          std.textureSample(trackMap.view.$, linear.$, uv.add(d.vec2f(trackStep, 0))).x -
+            std.textureSample(trackMap.view.$, linear.$, uv.sub(d.vec2f(trackStep, 0))).x,
+          std.textureSample(trackMap.view.$, linear.$, uv.add(d.vec2f(0, trackStep))).x -
+            std.textureSample(trackMap.view.$, linear.$, uv.sub(d.vec2f(0, trackStep))).x,
+        );
+        const nn = std.normalize(n.add(d.vec3f(slope.x, 0, slope.y).mul(bump)).add(d.vec3f(across.x, 0, across.y).mul(GROOVE_STEEP)));
+
+        // Albedo.
+        const strata = detailAt(d.vec2f(world.y / 2.5 + fbm * 3, world.x / 300)).x;
+        const rockAlbedo = std.mix(R_ROCK, R_ROCK_PALE, std.clamp(strata * fbm * 1.6 * R.detail, 0, 1));
+        const snowAlbedo = R_SNOW.mul(1 + piste * 0.04 * R.groomed - (1 - piste) * (fbm - 0.5) * 0.06);
+        const packed = snowAlbedo.mul(std.mix(1, 0.86, std.smoothstep(FLOOR_FROM, FLOOR_TO, track.x)));
+        const snowy = std.mix(std.mix(packed, accent, line), poleColor, std.clamp(pole, 0, 1));
+        const ground = std.mix(std.mix(snowy, R_FOREST.mul(0.6 + fbm * 0.8), forest), rockAlbedo, rock);
+
+        // Light: the sun, wrapping round the snow, and the sky, blue, into what AO lets through.
+        const sun = params.$.sunDir;
+        const sunLin = std.pow(params.$.sunColor, d.vec3f(2.2)).mul(R.sunStrength);
+        const ndl = std.dot(nn, sun);
+        const wrapped = std.clamp((ndl + R.wrap) / (1 + R.wrap), 0, 1);
+        const diffuse = std.mix(wrapped, std.max(ndl, 0), std.max(rock, forest));
+        const ao = std.clamp(1 - (1 - look.x) * 1.8 * R.aoStrength, 0.1, 1);
+        const daylight = 0.35 + 0.65 * std.smoothstep(-0.05, 0.4, sun.y);
+        const sky = R_SKY_AMBIENT.mul(R.skyStrength * daylight * (0.55 + 0.45 * nn.y) * ao);
+        let rgb = ground.mul(sunLin.mul(diffuse * sunlight).add(sky));
+
+        // Sparkle: tiny facets of snow catching the sun, fixed on the ground so they don't flicker.
+        const V = std.normalize(params.$.eye.sub(world));
+        const cell = std.floor(world.xz.div(0.6));
+        const lucky = std.step(0.97, whiteAt(cell));
+        const facet = std.normalize(
+          n.add(d.vec3f(whiteAt(cell.add(d.vec2f(101, 37))) - 0.5, 0.3, whiteAt(cell.add(d.vec2f(53, 179))) - 0.5).mul(0.7)),
+        );
+        const glint = std.pow(std.max(std.dot(std.reflect(sun.mul(-1), facet), V), 0), 40);
+        const snowOnly = (1 - rock) * (1 - forest);
+        const sparkle = lucky * glint * sunlight * snowOnly * (1 - std.smoothstep(0.3, 1.2, metresPerPx)) * R.sparkle * 4;
+        rgb = rgb.add(sunLin.mul(sparkle));
+
+        // The air: distant land fades into the sky behind it, and so does the edge of the map.
+        const toLand = world.sub(params.$.eye);
+        const distance = std.length(toLand);
+        const behind = skyColor(std.normalize(d.vec3f(toLand.x, std.max(toLand.y, 0), toLand.z)));
+        const air = 1 - std.exp((-distance / params.$.fogFar) * 1.1 * R.haze);
+        const edgeOf = std.max(std.abs(uv.x - 0.5), std.abs(uv.y - 0.5));
+        const fade = std.max(air * 0.9, std.smoothstep(0.5 - EDGE_HAZE, 0.5 - 0.01, edgeOf));
+        return toScreen(std.mix(rgb, behind.mul(0.95), fade));
+      });
+
+      // The sky behind the land, where nothing has been drawn: the ray through each pixel.
+      const skyVertex = tgpu.vertexFn({
+        in: { vertexIndex: d.builtin.vertexIndex },
+        out: { pos: d.builtin.position, ndc: d.vec2f },
+      })(({ vertexIndex }) => {
+        'use gpu';
+        let ndc = d.vec2f(-1, -1);
+        if (vertexIndex === 1) {
+          ndc = d.vec2f(3, -1);
+        }
+        if (vertexIndex === 2) {
+          ndc = d.vec2f(-1, 3);
+        }
+        return { pos: d.vec4f(ndc, 1, 1), ndc };
+      });
+
+      const skyFragment = tgpu.fragmentFn({
+        in: { ndc: d.vec2f },
+        out: d.vec4f,
+      })(({ ndc }) => {
+        'use gpu';
+        const nearPoint = real.$.invViewProj.mul(d.vec4f(ndc, 0, 1));
+        const farPoint = real.$.invViewProj.mul(d.vec4f(ndc, 1, 1));
+        const dir = std.normalize(farPoint.xyz.div(farPoint.w).sub(nearPoint.xyz.div(nearPoint.w)));
+        return toScreen(skyColor(dir));
+      });
+
+      const skyPipeline = realistic
+        ? root.createRenderPipeline({
+            vertex: skyVertex,
+            fragment: skyFragment,
+            primitive: { topology: 'triangle-list' },
+            multisample: { count: SAMPLES },
+            depthStencil: { format: depthFormat, depthWriteEnabled: false, depthCompare: 'less-equal' },
+          })
+        : null;
+
       const pipeline = root.createRenderPipeline({
         vertex: smoothVertex,
-        fragment: ground === 'street' ? (fantasy ? fantasyStreetFragment : streetFragment) : fantasy ? fantasySnowFragment : toonFragment,
+        fragment:
+          ground === 'street'
+            ? fantasy
+              ? fantasyStreetFragment
+              : streetFragment
+            : fantasy
+              ? fantasySnowFragment
+              : realistic
+                ? realSnowFragment
+                : toonFragment,
         primitive: { topology: 'triangle-list' },
         multisample: { count: SAMPLES },
         depthStencil: { format: depthFormat, depthWriteEnabled: true, depthCompare: 'less' },
@@ -424,6 +679,10 @@ export function createTerrainLayer(
           .withColorAttachment({ view: color, clearValue: [...skyRgba], loadOp: 'clear', storeOp: 'store' })
           .withDepthStencilAttachment({ view: depth, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' })
           .draw(vertexCount);
+        skyPipeline
+          ?.withColorAttachment({ view: color, loadOp: 'load', storeOp: 'store' })
+          .withDepthStencilAttachment({ view: depth, depthLoadOp: 'load', depthStoreOp: 'store' })
+          .draw(3);
       };
     },
 
@@ -435,6 +694,7 @@ export function createTerrainLayer(
     draw(value: d.Infer<typeof TerrainParams>, color: GPUTextureView, depth: GPUTextureView) {
       if (!draw) return;
       params.write(value);
+      if (realistic) real.write({ ...REAL, invViewProj: invert4(value.viewProj) });
       draw(color, depth);
     },
   };
@@ -486,8 +746,30 @@ fn noise(p: vec2f) -> f32 {
 }`;
 
 /**
+ * The realistic map's finish: only a soft vignette, as a lens gives (the tone curve is already in
+ * the terrain and sky shaders).
+ */
+const REAL_FINISH_WGSL = /* wgsl */ `
+@group(0) @binding(0) var frame: texture_2d<f32>;
+@group(0) @binding(1) var<uniform> vignette: vec4f;
+
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+  let corners = array<vec2f, 3>(vec2f(-1.0, -1.0), vec2f(3.0, -1.0), vec2f(-1.0, 3.0));
+  return vec4f(corners[i], 0.0, 1.0);
+}
+
+@fragment fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+  let size = vec2f(textureDimensions(frame));
+  let c = textureLoad(frame, vec2i(pos.xy), 0).rgb;
+  let round = (pos.xy / size - 0.5) * 2.0 * size / max(size.x, size.y);
+  let dark = 1.0 - vignette.x * smoothstep(0.5, 1.5, dot(round, round));
+  return vec4f(c * dark, 1.0);
+}`;
+
+/**
  * What a frame is drawn into: color and depth that follow the canvas size, with SAMPLES samples per
- * pixel. `present` resolves the finished color onto the canvas, on the fantasy map through its finish.
+ * pixel. `present` resolves the finished color onto the canvas, on the fantasy and realistic maps
+ * through their finish.
  * With `keepPixels` (the canvas configured with COPY_SRC), each frame is also copied out, for
  * `pixels` to read: a headless browser with no GPU surface draws a canvas but can't show it.
  */
@@ -511,7 +793,13 @@ export function createTargets(
       usage: GPUTextureUsage.RENDER_ATTACHMENT,
     });
   // The fantasy finish reads the resolved frame from a texture of its own.
-  const module = map === 'fantasy' ? device.createShaderModule({ code: FINISH_WGSL }) : null;
+  const module =
+    map === 'fantasy'
+      ? device.createShaderModule({ code: FINISH_WGSL })
+      : map === 'realistic'
+        ? device.createShaderModule({ code: REAL_FINISH_WGSL })
+        : null;
+  const vignette = map === 'realistic' ? device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }) : null;
   const finish =
     module &&
     device.createRenderPipeline({
@@ -540,7 +828,10 @@ export function createTargets(
             texture,
             bind: device.createBindGroup({
               layout: finish.getBindGroupLayout(0),
-              entries: [{ binding: 0, resource: texture.createView() }],
+              entries: [
+                { binding: 0, resource: texture.createView() },
+                ...(vignette ? [{ binding: 1, resource: { buffer: vignette } }] : []),
+              ],
             }),
           };
         }
@@ -563,6 +854,7 @@ export function createTargets(
         })
         .end();
       if (finish && resolved) {
+        if (vignette) device.queue.writeBuffer(vignette, 0, new Float32Array([REAL.vignette, 0, 0, 0]));
         const pass = encoder.beginRenderPass({
           colorAttachments: [{ view: screen, loadOp: 'clear', clearValue: [0, 0, 0, 1], storeOp: 'store' }],
         });

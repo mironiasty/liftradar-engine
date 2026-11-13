@@ -8,27 +8,27 @@ use super::shapes::{Part, build_parts};
 use crate::look::look;
 use crate::math::Vec3;
 
-const FEET_APART: f64 = 1.7; // each leg from the middle
+pub(super) const FEET_APART: f64 = 1.7; // each leg from the middle
 const ANKLE: f64 = 1.6; // above the snow
-const ELBOW: Vec3 = [0.9, -UPPER_ARM, 0.0]; // from the shoulder, so the hands stand out to the sides
-const HAND: Vec3 = [0.9, -FOREARM, 0.0]; // from the elbow
+pub(super) const ELBOW: Vec3 = [0.9, -UPPER_ARM, 0.0]; // from the shoulder, so the hands stand out to the sides
+pub(super) const HAND: Vec3 = [0.9, -FOREARM, 0.0]; // from the elbow
 const POLE_SPLAY: f64 = 0.15; // the poles lean out, so seen from the front they are not stilts
 const MAX_TURN: f64 = 1.0; // the upper body turns at most this far from the skis
 const LEAN: f64 = 0.4; // radians per unit of lean: the whole skier...
 const LEAN_UPPER: f64 = 0.25; // ...then the upper body back
 
 // Bones, each a rigid part; pairs are the left (-x) side, then the right.
-const SKI: usize = 0;
-const SHIN_B: usize = 2;
-const THIGH_B: usize = 4;
-const TORSO_B: usize = 6;
-const HEAD_B: usize = 7;
-const UPPER_ARM_B: usize = 8;
-const FOREARM_B: usize = 10;
-const POLE: usize = 12;
-const BONES: usize = 14;
+pub(super) const SKI: usize = 0;
+pub(super) const SHIN_B: usize = 2;
+pub(super) const THIGH_B: usize = 4;
+pub(super) const TORSO_B: usize = 6;
+pub(super) const HEAD_B: usize = 7;
+pub(super) const UPPER_ARM_B: usize = 8;
+pub(super) const FOREARM_B: usize = 10;
+pub(super) const POLE: usize = 12;
+pub(super) const BONES: usize = 14;
 
-fn pole_length() -> f64 {
+pub(super) fn pole_length() -> f64 {
     look().skier_mesh.pole_length
 }
 

@@ -26,6 +26,14 @@ pub struct Look {
     pub trail: Trail,
     /// Light and shade; the core uses only the sun's and the fog's numbers.
     pub shading: Shading,
+    /// The realistic map; the core uses only how it spreads the forest.
+    pub realistic: Realistic,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Realistic {
+    pub forest: crate::terrain_look::ForestLook,
 }
 
 #[derive(Debug, Deserialize)]
@@ -158,7 +166,34 @@ pub fn look() -> &'static Look {
 /// The groups of look.json the solid models' colors come from, in the palette's order.
 const PALETTE_GROUPS: [&str; 6] = ["colors", "skierLook", "sports", "fantasy", "lifts", "models"];
 /// Then these, each from its own group.
-const PALETTE_SINGLES: [(&str, &str); 4] = [("chair", "seat"), ("toon", "pine"), ("toon", "pineShade"), ("toon", "trunk")];
+const PALETTE_SINGLES: [(&str, &str); 26] = [
+    ("chair", "seat"),
+    ("toon", "pine"),
+    ("toon", "pineShade"),
+    ("toon", "trunk"),
+    ("realistic", "spruce"),
+    ("realistic", "spruceShade"),
+    ("realistic", "spruceBark"),
+    ("realistic", "liftSteel"),
+    ("realistic", "liftDark"),
+    ("realistic", "liftCabin"),
+    ("realistic", "liftAccent"),
+    ("realistic", "liftGlass"),
+    ("realistic", "liftSeat"),
+    ("realistic", "liftConcrete"),
+    ("realistic", "liftCanopy"),
+    ("realistic", "liftBubble"),
+    ("realistic", "realHelmet"),
+    ("realistic", "realStrap"),
+    ("realistic", "realLens"),
+    ("realistic", "realTrousers"),
+    ("realistic", "realGlove"),
+    ("realistic", "realBoot"),
+    ("realistic", "realSki"),
+    ("realistic", "realBinding"),
+    ("realistic", "realPole"),
+    ("realistic", "realBoard"),
+];
 
 static PALETTE: LazyLock<Vec<(String, String)>> = LazyLock::new(|| {
     let json: serde_json::Value = serde_json::from_str(LOOK_JSON).expect("shared/look.json is the look");

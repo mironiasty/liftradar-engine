@@ -12,6 +12,7 @@ import type { MapStyle } from '../animation-api';
 import { hexToVec3, SPEED_STOPS, speedRampData } from './common.ts';
 import { LOOK } from './look.ts';
 import { createPointerLayer, type Pointer } from './pointer.ts';
+import { realLook } from './realistic.ts';
 import type { Stage } from './stage.ts';
 import {
   createTargets,
@@ -399,6 +400,7 @@ export async function createDayScene(
         sunColor: land.sunColor,
         scale,
         time: realTime,
+        look: map === 'realistic' ? realLook() : undefined,
       };
       figures.drawTrees(frame, color, depth);
       if (showLifts) {
