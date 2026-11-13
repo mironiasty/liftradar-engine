@@ -158,6 +158,26 @@ Każdy etap kończy się działającym stanem i osobnym PR, jak przy rdzeniu.
   plus kilka ms. Jeśli za drogo: iskrzenie i szczegół jako opcje do wyłączenia na słabym GPU, mapa
   cieni rzadziej niż co klatkę.
 - Złote klatki telefonów, gdy powstaną dla dwóch pozostałych stylów.
+- **Stan (13 listopada 2026): zrobione na obu telefonach.** Shadery GLSL ES (`Shaders.kt`) i Metal
+  (`Shaders.swift`) przepisane z webowych: teren (`REALISTIC` jako `#define` / stała funkcji 2),
+  niebo na dalekiej płaszczyźnie, modele i figury w świetle liniowym bez obrysu, winieta. Liczby z
+  `look.json` → `realistic.tuning` jako stałe (bez suwaków). Trzecia karta w wyborze stylu, wyszarzona
+  dla roweru i biegu. Flagi debug: Android `--ez realistic true`, iOS `-realistic`. Sprawdzone na
+  emulatorze Androida i symulatorze iPhone'a (Hintertux).
+- **Pomiar na Galaxy A16** (`Perf.kt`, `finish`, 799×1420, 4× MSAA, mediana czasu klatki z GPU):
+
+  | dzień | kreskówka | Realistyczna przed | Realistyczna po |
+  |---|---|---|---|
+  | Kasprowy | 21,9 ms | 34,5 ms | 29–30 ms |
+  | Hintertux | ~26 ms | 39 ms | 31–32 ms |
+
+  Koszt to niemal cały shader terenu (bez niego Realistyczna ma 21,7 ms), modele dokładają ~3 ms na
+  Kasprowym (świerki), figury nic. Pierwsza runda (gałęzie wokół tyczek, linii tras, iskier i ścian
+  rowków, liczonych tylko tam, gdzie mogą być niezerowe; obraz ten sam) dała −5…−8 ms; druga
+  (relief i warstwy skały w gałęziach) już nic, więc reszta to samo światło, niebo i krzywa tonów na
+  piksel. Wynik: ~30 kl./s na żywo na A16 (kreskówka 37–43). Film MP4 nie musi iść w czasie
+  rzeczywistym. Dalsze kroki, jeśli trzeba: obliczenia w mediump (fp16 na Mali liczy dwa razy
+  szybciej), tańsze niebo za mgłą, iskry i relief jako opcje wyłączane na słabym GPU.
 
 ### Etap 6: własne figury i wyciągi
 

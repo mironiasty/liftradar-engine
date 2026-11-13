@@ -22,6 +22,13 @@ private struct LandUniforms {
     var sunColor: SIMD4<Float>
     var fog: SIMD4<Float>
     var grid: SIMD4<Float>
+    var real = SIMD4<Float>(1, 1, 1, 0)
+}
+
+private struct SkyUniforms {
+    var invViewProj: simd_float4x4
+    var sunDir: SIMD4<Float>
+    var sunColor: SIMD4<Float>
 }
 
 private struct GrooveUniforms {
@@ -53,13 +60,15 @@ private struct ModelUniforms {
 /// (web/src/animation/scene.ts) and Android's DayRenderer: the grooves skied so far into a texture
 /// over the land, the mountains' shadows into a light map, then the land, the trees and houses,
 /// the lifts and their cables, a ride's trail, the chairs and the figures, 4× multisampled; on the
-/// fantasy map through its finish.
+/// fantasy map through its finish, on the realistic map through its vignette, under a sky of its own.
 final class DayRenderer: NSObject, MTKViewDelegate {
     private let scene: Scene
     private let onFrame: (Frame) -> Void
     private let device: MTLDevice
     let queue: MTLCommandQueue
     private let fantasy: Bool
+    /// The realistic map (docs/realistic-plan.md): its land, sky, model light and finish.
+    private let realistic: Bool
     private let snow: Bool
     private let sampleS: Float
     private let runCount: Int
@@ -74,6 +83,7 @@ final class DayRenderer: NSObject, MTKViewDelegate {
     private let cablePipeline: MTLRenderPipelineState
     private let trailPipeline: MTLRenderPipelineState
     private let finishPipeline: MTLRenderPipelineState
+    private let skyPipeline: MTLRenderPipelineState
     private let depthLess: MTLDepthStencilState
     private let depthWrite: MTLDepthStencilState
     private let depthKeep: MTLDepthStencilState
@@ -84,6 +94,9 @@ final class DayRenderer: NSObject, MTKViewDelegate {
     private let light: MTLTexture
     private let tracks: MTLTexture
     private let map: MTLTexture
+    private let look: MTLTexture
+    private let detail: MTLTexture
+    private var detailFrame = SIMD4<Float>(1, 1, 1, 0)
     private let points: MTLBuffer
     private let runs: MTLBuffer
     private let cables: MTLBuffer?
@@ -130,6 +143,7 @@ final class DayRenderer: NSObject, MTKViewDelegate {
         self.device = device
         self.queue = queue
         fantasy = scene.world() == .fantasy
+        realistic = scene.world() == .realistic
         snow = scene.ground() == .snow
         sampleS = scene.sampleS()
         let runList = scene.runs()
@@ -142,8 +156,10 @@ final class DayRenderer: NSObject, MTKViewDelegate {
             let constants = MTLFunctionConstantValues()
             var snowFlag = snow
             var fantasyFlag = scene.world() == .fantasy
+            var realisticFlag = scene.world() == .realistic
             constants.setConstantValue(&snowFlag, type: .bool, index: 0)
             constants.setConstantValue(&fantasyFlag, type: .bool, index: 1)
+            constants.setConstantValue(&realisticFlag, type: .bool, index: 2)
             func pipeline(_ vertex: String, _ fragment: String, format: MTLPixelFormat = Self.colorFormat, samples: Int = Self.samples,
                           depth: Bool = true, blend: ((MTLRenderPipelineColorAttachmentDescriptor) -> Void)? = nil) throws -> MTLRenderPipelineState {
                 let d = MTLRenderPipelineDescriptor()
@@ -184,7 +200,8 @@ final class DayRenderer: NSObject, MTKViewDelegate {
                 c.sourceAlphaBlendFactor = .one
                 c.destinationAlphaBlendFactor = .oneMinusSourceAlpha
             }
-            finishPipeline = try pipeline("fullScreen", "finishFragment", samples: 1, depth: false)
+            finishPipeline = try pipeline("fullScreen", scene.world() == .realistic ? "realFinishFragment" : "finishFragment", samples: 1, depth: false)
+            skyPipeline = try pipeline("skyVertex", "skyFragment")
         } catch {
             print("TrailRider shaders: \(error)")
             return nil
@@ -208,6 +225,15 @@ final class DayRenderer: NSObject, MTKViewDelegate {
         light = Self.target(device, lightSize, lightSize)
         tracks = Self.target(device, Self.tracksSize, Self.tracksSize)
         map = Self.mapTexture(device, scene)
+        // The realistic map's: the core's texture over the land, and its repeating detail tile, mipmapped.
+        look = Self.rgbaTexture(device, scene.terrainLook() ?? Data([255, 128, 128, 0]), side: scene.terrainLook() == nil ? 1 : n)
+        if scene.world() == .realistic {
+            let tile = detailTile()
+            detail = Self.rgbaTexture(device, tile.rgba, side: Int(tile.side), mipmapped: true, queue: queue)
+            detailFrame = SIMD4(Float(tile.cells), Float(tile.slopeGain), Float(tile.side), 3 / Float(scene.pistes()?.size ?? UInt32(Look.Pistes.mapPx)))
+        } else {
+            detail = Self.rgbaTexture(device, Data([128, 128, 128, 0]), side: 1)
+        }
         points = Self.buffer(device, scene.points())
         var runData = [Float]()
         for run in runList { runData += [Float(run.offset), Float(run.count), run.start, 0] }
@@ -293,7 +319,7 @@ final class DayRenderer: NSObject, MTKViewDelegate {
         var landU = LandUniforms(
             viewProj: viewProj, eye: eye, sunDir: sunDir, sunColor: sunColor,
             fog: SIMD4(f.fogNear, f.fogFar, Float(time.truncatingRemainder(dividingBy: 10_000)), 1.5 / Float(Self.tracksSize)),
-            grid: SIMD4(Float(n), spacing, Float(light.width), 0))
+            grid: SIMD4(Float(n), spacing, Float(light.width), 0), real: detailFrame)
 
         // The grooves skied so far, max-blended so crossing tracks don't dig deeper than one.
         if let pass = commands.makeRenderCommandEncoder(descriptor: Self.pass(tracks, clear: MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0))) {
@@ -315,7 +341,7 @@ final class DayRenderer: NSObject, MTKViewDelegate {
         let picture = MTLRenderPassDescriptor()
         let sky = fantasy ? Look.FantasyMap.sky.simd : SIMD4<Float>(Look.Shading.sky.map { Float($0) } + [1])
         picture.colorAttachments[0].texture = msaa
-        picture.colorAttachments[0].resolveTexture = fantasy ? resolved : target
+        picture.colorAttachments[0].resolveTexture = fantasy || realistic ? resolved : target
         picture.colorAttachments[0].loadAction = .clear
         picture.colorAttachments[0].storeAction = .multisampleResolve
         picture.colorAttachments[0].clearColor = MTLClearColor(red: Double(sky.x), green: Double(sky.y), blue: Double(sky.z), alpha: 1)
@@ -333,7 +359,18 @@ final class DayRenderer: NSObject, MTKViewDelegate {
         pass.setFragmentTexture(light, index: 0)
         pass.setFragmentTexture(tracks, index: 1)
         pass.setFragmentTexture(map, index: 2)
+        pass.setFragmentTexture(look, index: 3)
+        pass.setFragmentTexture(detail, index: 4)
         pass.drawIndexedPrimitives(type: .triangle, indexCount: (n - 1) * (n - 1) * 6, indexType: .uint32, indexBuffer: gridIndices, indexBufferOffset: 0)
+        // The realistic map's sky, on the far plane: only where the land left the depth clear.
+        if realistic {
+            var skyU = SkyUniforms(invViewProj: viewProj.inverse, sunDir: sunDir, sunColor: sunColor)
+            pass.setRenderPipelineState(skyPipeline)
+            pass.setDepthStencilState(depthKeep)
+            pass.setCullMode(.none)
+            pass.setFragmentBytes(&skyU, length: MemoryLayout<SkyUniforms>.stride, index: 0)
+            pass.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        }
 
         var modelU = ModelUniforms(viewProj: viewProj, sunDir: sunDir, sunColor: sunColor)
         pass.setRenderPipelineState(modelPipeline)
@@ -376,7 +413,7 @@ final class DayRenderer: NSObject, MTKViewDelegate {
         drawFigures(pass, f, &modelU, Float(points.height))
         pass.endEncoding()
 
-        if fantasy, let resolved, let finish = commands.makeRenderCommandEncoder(descriptor: Self.pass(target, clear: MTLClearColor())) {
+        if fantasy || realistic, let resolved, let finish = commands.makeRenderCommandEncoder(descriptor: Self.pass(target, clear: MTLClearColor())) {
             finish.setRenderPipelineState(finishPipeline)
             finish.setFragmentTexture(resolved, index: 0)
             finish.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
@@ -460,12 +497,14 @@ final class DayRenderer: NSObject, MTKViewDelegate {
         pass.setVertexBuffer(instances, offset: 0, index: 2)
         let ink = Float(Look.Lift3d.inkWidth)
         let halo = ink + Float(Look.Lift3d.haloWidth)
-        for (cull, depth, flat, color, grow) in [
-            (MTLCullMode.front, depthKeep, Float(1), SIMD4<Float>(1, 1, 1, 1), halo),
+        let passes: [(MTLCullMode, MTLDepthStencilState, Float, SIMD4<Float>, Float)] = [
+            (.front, depthKeep, 1, SIMD4<Float>(1, 1, 1, 1), halo),
             (.back, depthWrite, 0, SIMD4<Float>(0, 0, 0, 1), 0),
             (.front, depthWrite, 1, Look.Toon.ink.simd, ink),
-        ] {
-            u.p = SIMD4(unit, grow, flat, 0)
+        ]
+        // On the realistic map, no outline: only the body, lit as the land is.
+        for (cull, depth, flat, color, grow) in realistic ? [passes[1]] : passes {
+            u.p = SIMD4(unit, grow, flat, realistic ? 1 : 0)
             u.flatColor = color
             pass.setCullMode(cull)
             pass.setDepthStencilState(depth)
@@ -488,12 +527,13 @@ final class DayRenderer: NSObject, MTKViewDelegate {
         let halo = ink + Float(Look.Lift3d.haloWidth)
         let inkPx = Float(Look.SkierMesh.inkMinPx)
         let haloPx = inkPx + Float(Look.SkierMesh.haloMinPx)
-        for (cull, depth, flat, color, inkUnits, px) in [
-            (MTLCullMode.front, depthKeep, Float(1), SIMD4<Float>(1, 1, 1, 1), halo, haloPx),
+        let passes: [(MTLCullMode, MTLDepthStencilState, Float, SIMD4<Float>, Float, Float)] = [
+            (.front, depthKeep, 1, SIMD4<Float>(1, 1, 1, 1), halo, haloPx),
             (.back, depthWrite, 0, SIMD4<Float>(0, 0, 0, 1), 0, 0),
             (.front, depthWrite, 1, Look.Toon.ink.simd, ink, inkPx),
-        ] {
-            u.p = SIMD4(figureInfo.unit, 0, flat, 0)
+        ]
+        for (cull, depth, flat, color, inkUnits, px) in realistic ? [passes[1]] : passes {
+            u.p = SIMD4(figureInfo.unit, 0, flat, realistic ? 1 : 0)
             u.fig = SIMD4(viewHeight, figureInfo.height, inkUnits, px)
             u.flatColor = color
             pass.setCullMode(cull)
@@ -515,7 +555,7 @@ final class DayRenderer: NSObject, MTKViewDelegate {
         }
         msaa = texture(Self.colorFormat, samples: Self.samples, usage: .renderTarget)
         depth = texture(.depth32Float, samples: Self.samples, usage: .renderTarget)
-        resolved = fantasy ? texture(Self.colorFormat, samples: 1, usage: [.renderTarget, .shaderRead]) : nil
+        resolved = fantasy || realistic ? texture(Self.colorFormat, samples: 1, usage: [.renderTarget, .shaderRead]) : nil
     }
 
     private static func ramp(_ fantasy: Bool) -> (SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>) {
@@ -559,6 +599,21 @@ final class DayRenderer: NSObject, MTKViewDelegate {
     private static func buffer(_ device: MTLDevice, _ data: Data) -> MTLBuffer {
         if data.isEmpty { return device.makeBuffer(length: 16)! }
         return data.withUnsafeBytes { device.makeBuffer(bytes: $0.baseAddress!, length: data.count)! }
+    }
+
+    /// An RGBA8 texture of `pixels`, `side` a side; mipmapped (made on `queue`) for one that repeats.
+    private static func rgbaTexture(_ device: MTLDevice, _ pixels: Data, side: Int, mipmapped: Bool = false, queue: MTLCommandQueue? = nil) -> MTLTexture {
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: side, height: side, mipmapped: mipmapped)
+        let texture = device.makeTexture(descriptor: d)!
+        pixels.withUnsafeBytes { raw in
+            texture.replace(region: MTLRegionMake2D(0, 0, side, side), mipmapLevel: 0, withBytes: raw.baseAddress!, bytesPerRow: side * 4)
+        }
+        if mipmapped, let commands = queue?.makeCommandBuffer(), let blit = commands.makeBlitCommandEncoder() {
+            blit.generateMipmaps(for: texture)
+            blit.endEncoding()
+            commands.commit()
+        }
+        return texture
     }
 
     /// An RGBA8 texture the GPU draws into and samples.

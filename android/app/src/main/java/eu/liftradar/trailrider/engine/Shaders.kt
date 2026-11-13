@@ -71,6 +71,60 @@ float heightAtWorld(float x, float z) {
 }
 """
 
+private val R = Look.Realistic
+private val T = Look.Realistic.Tuning
+
+/**
+ * The realistic map's light, shared by the land, the sky and the models: linear light through the
+ * tone curve (realistic.ts), the sky's colors, its numbers as look.json's `realistic.tuning`.
+ */
+private val REAL_LIGHT = """
+const vec3 R_SKY_AMBIENT = ${R.skyAmbient.glsl()};
+const vec3 R_ZENITH = ${R.zenith.glsl()};
+const vec3 R_HORIZON = ${R.horizon.glsl()};
+const vec3 R_DUSK = ${R.dusk.glsl()};
+const float R_EXPOSURE = ${T.exposure.glsl()};
+const float R_SUN = ${T.sunStrength.glsl()};
+const float R_SKY = ${T.skyStrength.glsl()};
+vec3 aces(vec3 x) {
+  vec3 a = x * (x * 2.51 + 0.03);
+  vec3 b = x * (x * 2.43 + 0.59) + 0.14;
+  return pow(clamp(a / b, 0.0, 1.0), vec3(1.0 / 2.2));
+}
+vec3 agx(vec3 x) {
+  mat3 inset = mat3(0.842479, 0.0423282, 0.0423757, 0.0784336, 0.878469, 0.0784336, 0.0792237, 0.0791661, 0.879143);
+  mat3 outset = mat3(1.196879, -0.0528969, -0.0529716, -0.0980209, 1.151903, -0.0980435, -0.0990297, -0.0989612, 1.151074);
+  vec3 t = (clamp(log2(max(inset * x, vec3(1e-10))), -12.47393, 4.026069) + 12.47393) / 16.5;
+  vec3 t2 = t * t;
+  vec3 t4 = t2 * t2;
+  vec3 curve = 15.5 * t4 * t2 - 40.14 * t4 * t + 31.96 * t4 - 6.868 * t2 * t + 0.4298 * t2 + 0.1191 * t - 0.00232;
+  return clamp(outset * curve, 0.0, 1.0);
+}
+vec3 toScreen(vec3 x) {
+  vec3 e = x * R_EXPOSURE;
+  return ${if (T.tonemap > 0.5) "agx(e)" else "aces(e)"};
+}
+vec3 skyColor(vec3 dir, vec3 sun, vec3 sunColor) {
+  float up = max(dir.y, 0.0);
+  float cosSun = max(dot(dir, sun), 0.0);
+  float low = 1.0 - smoothstep(0.02, 0.35, sun.y);
+  vec3 horizon = mix(R_HORIZON, R_HORIZON * R_DUSK * 1.6, low * pow(cosSun, 3.0) * 0.8);
+  vec3 base = mix(horizon, R_ZENITH, pow(up, 0.45));
+  vec3 sunLin = pow(sunColor, vec3(2.2));
+  vec3 glow = sunLin * (pow(cosSun, 8.0) * 0.25 + pow(cosSun, 90.0) * 0.8);
+  vec3 disc = sunLin * (smoothstep(0.99975, 0.9999, cosSun) * 30.0 * ${T.sunDisc.glsl()});
+  return base + (glow + disc) * smoothstep(-0.05, 0.02, dir.y);
+}
+/** A model's sRGB color lit on the realistic map, ready for the screen. */
+vec3 realModel(vec3 color, vec3 normal, vec3 sunDir, vec3 sunColor) {
+  vec3 n = normalize(normal);
+  vec3 sun = pow(sunColor, vec3(2.2)) * (R_SUN * max(dot(n, sunDir), 0.0));
+  float daylight = 0.35 + 0.65 * smoothstep(-0.05, 0.4, sunDir.y);
+  vec3 sky = R_SKY_AMBIENT * (R_SKY * daylight * (0.55 + 0.45 * n.y));
+  return toScreen(pow(color, vec3(2.2)) * (sun + sky));
+}
+"""
+
 object Shaders {
     /* ---------- The light map: each texel marches toward the sun over the heights ---------- */
 
@@ -139,6 +193,12 @@ uniform float u_fogNear;
 uniform float u_fogFar;
 uniform float u_trackStep;
 uniform float u_time;
+uniform sampler2D u_look;   // the realistic map's: openness to the sky, hollows, forest
+uniform sampler2D u_detail; // the realistic map's repeating detail tile
+uniform float u_detailCells;
+uniform float u_detailGain;
+uniform float u_detailSide;
+uniform float u_pisteStep;
 in vec3 v_normal;
 in vec3 v_world;
 out vec4 color;
@@ -185,6 +245,31 @@ float bands(float light) {
   return ${bands()};
 }
 vec2 terrainUv(vec3 world) { return world.xz / (float(u_n - 1) * u_spacing) + 0.5; }
+#ifdef REALISTIC
+${REAL_LIGHT}
+const vec3 R_SNOW = ${R.snow.glsl()};
+const vec3 R_ROCK = ${R.rock.glsl()};
+const vec3 R_ROCK_PALE = ${R.rockPale.glsl()};
+const vec3 R_FOREST = ${R.forestFloor.glsl()};
+const float POLE_M = 25.0;
+vec3 detailAt(vec2 cells) {
+  vec4 t = texture(u_detail, cells / u_detailCells);
+  return vec3(t.x, (t.yz - 0.5) / u_detailGain);
+}
+float whiteAt(vec2 cell) {
+  vec2 wrapped = cell - floor(cell / u_detailSide) * u_detailSide;
+  return texelFetch(u_detail, ivec2(wrapped), 0).w;
+}
+float pisteMaskAt(vec2 uv) {
+  vec3 c = textureLod(u_map, uv, 0.0).xyz;
+  return smoothstep(0.04, 0.15, 1.0 - min(min(c.x, c.y), c.z));
+}
+float pisteEdgeAt(vec2 uv) {
+  float outside = min(min(pisteMaskAt(uv + vec2(u_pisteStep, 0.0)), pisteMaskAt(uv - vec2(u_pisteStep, 0.0))),
+    min(pisteMaskAt(uv + vec2(0.0, u_pisteStep)), pisteMaskAt(uv - vec2(0.0, u_pisteStep))));
+  return pisteMaskAt(uv) * (1.0 - outside);
+}
+#endif
 vec3 fogged(vec3 rgb, vec3 world) {
   return mix(rgb, SKY, smoothstep(u_fogNear, u_fogFar, length(world - u_eye)));
 }
@@ -209,7 +294,91 @@ void main() {
   vec3 world = v_world;
   vec2 uv = terrainUv(world);
   float sunlight = texture(u_light, uv).x;
-#if defined(SNOW) && !defined(FANTASY)
+#if defined(REALISTIC)
+  // The realistic map (terrainLayer.ts realSnowFragment, the same steps).
+  vec4 look = texture(u_look, uv);
+  vec4 track = texture(u_tracks, uv);
+  float metresPerPx = fwidth(world.x) + fwidth(world.z);
+  float fbm = detailAt(world.xz / 7.0).x;
+  float big = detailAt(world.xz / 60.0 + vec2(11.0, 5.0)).x;
+  float steep = 1.0 - n.y;
+  float flat_ = max(length(n.xz), 0.001);
+  float north = (-n.z / flat_) * smoothstep(0.03, 0.15, steep);
+  float hollow = (look.y - 0.5) * 0.6 + (look.z - 0.5) * 0.4;
+  float shift = clamp(hollow * ${T.gullySnow.glsl()} * 0.3 + north * ${T.northSnow.glsl()} * 0.08 + (fbm - 0.5) * 0.16 * ${T.detail.glsl()} + (big - 0.5) * 0.06, -0.14, 0.2);
+  float rock = smoothstep(${T.rockFrom.glsl()} + shift, ${T.rockTo.glsl()} + shift, steep);
+  vec3 pisteColor = texture(u_map, uv).xyz;
+  float piste = smoothstep(0.04, 0.15, 1.0 - min(min(pisteColor.x, pisteColor.y), pisteColor.z));
+  vec3 accent = pow(pisteColor, vec3(4.0 * 2.2));
+  // Only what can show is worked out: the line from afar, the poles close up (each is zero
+  // elsewhere, so the picture is the same; a phone's GPU is spared the rest).
+  float line = 0.0;
+  if (metresPerPx > 5.0) line = pisteEdgeAt(uv) * smoothstep(5.0, 10.0, metresPerPx) * ${T.pisteAccent.glsl()} * 0.6;
+  float pole = 0.0;
+  vec3 poleColor = vec3(0.0);
+  if (metresPerPx < 9.0) {
+    vec2 poleCell = floor(world.xz / POLE_M);
+    vec2 jitter = (vec2(whiteAt(poleCell + vec2(5.0, 0.0)), whiteAt(poleCell + vec2(0.0, 9.0))) - 0.5) * 0.5;
+    vec2 poleAt = (poleCell + jitter + 0.5) * POLE_M;
+    vec2 poleUv = terrainUv(vec3(poleAt.x, 0.0, poleAt.y));
+    float poleR = max(1.2, metresPerPx * 1.1);
+    float poleNear = 1.0 - smoothstep(poleR * 0.6, poleR, length(world.xz - poleAt));
+    if (poleNear > 0.0) {
+      pole = step(0.5, pisteEdgeAt(poleUv)) * poleNear * (1.0 - smoothstep(5.0, 9.0, metresPerPx)) * ${T.pistePoles.glsl()};
+      poleColor = pow(textureLod(u_map, poleUv, 0.0).xyz, vec3(4.0 * 2.2));
+    }
+  }
+  float ragged = smoothstep(0.25, 0.6, look.w + (fbm - 0.5) * 0.35);
+  float afar = smoothstep(0.5, 3.0, metresPerPx);
+  float forest = ragged * afar * (1.0 - smoothstep(0.35, 0.6, steep)) * (1.0 - piste) * ${T.forest.glsl()};
+  // Small relief only close up, rock strata only on rock: sampled with derivatives taken outside the
+  // branch, so they read the same mip level as everywhere else.
+  vec2 q = mix(vec2(world.x / 1.2, world.z / 6.0), world.xz / 3.0, rock) / u_detailCells;
+  vec2 qx = dFdx(q), qy = dFdy(q);
+  float near = 1.0 - smoothstep(1.5, 6.0, metresPerPx);
+  float bump = ${T.detail.glsl()} * near * mix(0.07 * (1.0 - piste * min(${T.groomed.glsl()}, 1.0)), 0.9, rock);
+  vec2 slope = vec2(0.0);
+  if (bump > 0.0) slope = (textureGrad(u_detail, q, qx, qy).yz - 0.5) / u_detailGain * 0.8;
+  vec2 sq = vec2(world.y / 2.5 + fbm * 3.0, world.x / 300.0) / u_detailCells;
+  vec2 sx = dFdx(sq), sy = dFdy(sq);
+  // The groove's walls only where a track's outline reaches.
+  vec2 across = vec2(0.0);
+  if (track.y > 0.0) across = vec2(
+    textureLod(u_tracks, uv + vec2(u_trackStep, 0.0), 0.0).x - textureLod(u_tracks, uv - vec2(u_trackStep, 0.0), 0.0).x,
+    textureLod(u_tracks, uv + vec2(0.0, u_trackStep), 0.0).x - textureLod(u_tracks, uv - vec2(0.0, u_trackStep), 0.0).x);
+  vec3 nn = normalize(n + vec3(slope.x, 0.0, slope.y) * bump + vec3(across.x, 0.0, across.y) * GROOVE_STEEP);
+  float strata = rock > 0.0 ? textureGrad(u_detail, sq, sx, sy).x : 0.0;
+  vec3 rockAlbedo = mix(R_ROCK, R_ROCK_PALE, clamp(strata * fbm * 1.6 * ${T.detail.glsl()}, 0.0, 1.0));
+  vec3 snowAlbedo = R_SNOW * (1.0 + piste * 0.04 * ${T.groomed.glsl()} - (1.0 - piste) * (fbm - 0.5) * 0.06);
+  vec3 pressedSnow = snowAlbedo * mix(1.0, 0.86, smoothstep(${Shading.Groove.floorFrom.glsl()}, ${Shading.Groove.floorTo.glsl()}, track.x));
+  vec3 snowy = mix(mix(pressedSnow, accent, line), poleColor, clamp(pole, 0.0, 1.0));
+  vec3 ground = mix(mix(snowy, R_FOREST * (0.6 + fbm * 0.8), forest), rockAlbedo, rock);
+  vec3 sunLin = pow(u_sunColor, vec3(2.2)) * R_SUN;
+  float ndl = dot(nn, u_sunDir);
+  float wrapped = clamp((ndl + ${T.wrap.glsl()}) / (1.0 + ${T.wrap.glsl()}), 0.0, 1.0);
+  float diffuse = mix(wrapped, max(ndl, 0.0), max(rock, forest));
+  float ao = clamp(1.0 - (1.0 - look.x) * 1.8 * ${T.aoStrength.glsl()}, 0.1, 1.0);
+  float daylight = 0.35 + 0.65 * smoothstep(-0.05, 0.4, u_sunDir.y);
+  vec3 skyLight = R_SKY_AMBIENT * (R_SKY * daylight * (0.55 + 0.45 * nn.y) * ao);
+  vec3 rgb = ground * (sunLin * (diffuse * sunlight) + skyLight);
+  // Sparkle only close up, where a facet is bigger than a pixel.
+  if (metresPerPx < 1.2) {
+    vec2 cell = floor(world.xz / 0.6);
+    float lucky = step(0.97, whiteAt(cell));
+    if (lucky > 0.0) {
+      vec3 V = normalize(u_eye - world);
+      vec3 facet = normalize(n + vec3(whiteAt(cell + vec2(101.0, 37.0)) - 0.5, 0.3, whiteAt(cell + vec2(53.0, 179.0)) - 0.5) * 0.7);
+      float glint = pow(max(dot(reflect(-u_sunDir, facet), V), 0.0), 40.0);
+      rgb += sunLin * (glint * sunlight * (1.0 - rock) * (1.0 - forest) * (1.0 - smoothstep(0.3, 1.2, metresPerPx)) * ${T.sparkle.glsl()} * 4.0);
+    }
+  }
+  vec3 toLand = world - u_eye;
+  vec3 behind = skyColor(normalize(vec3(toLand.x, max(toLand.y, 0.0), toLand.z)), u_sunDir, u_sunColor);
+  float air = 1.0 - exp((-length(toLand) / u_fogFar) * 1.1 * ${T.haze.glsl()});
+  float edgeOf = max(abs(uv.x - 0.5), abs(uv.y - 0.5));
+  float fade = max(air * 0.9, smoothstep(0.5 - EDGE_HAZE, 0.5 - 0.01, edgeOf));
+  color = vec4(toScreen(mix(rgb, behind * 0.95, fade)), 1.0);
+#elif defined(SNOW) && !defined(FANTASY)
   vec4 track = texture(u_tracks, uv);
   vec2 across = vec2(
     texture(u_tracks, uv + vec2(u_trackStep, 0.0)).x - texture(u_tracks, uv - vec2(u_trackStep, 0.0)).x,
@@ -485,6 +654,9 @@ void main() {
 """
 
     val MODEL_FRAGMENT = HEADER + TOON + """
+#ifdef REALISTIC
+${REAL_LIGHT}
+#endif
 uniform vec3 u_sunDir;
 uniform vec3 u_sunColor;
 uniform int u_flat; // 1: the outline or halo, one color
@@ -493,7 +665,11 @@ in vec3 v_normal;
 in vec3 v_color;
 out vec4 color;
 void main() {
+#ifdef REALISTIC
+  color = vec4(realModel(v_color, v_normal, u_sunDir, u_sunColor), 1.0);
+#else
   color = vec4(u_flat == 1 ? u_flatColor : toon(v_normal, v_color, u_sunDir, u_sunColor), 1.0);
+#endif
 }
 """
 
@@ -537,6 +713,43 @@ void main() {
   gl_Position = u_viewProj * vec4(world, 1.0);
   v_normal = turn((m * vec4(a_normal.xyz, 0.0)).xyz, i_one.w);
   v_color = a_color.w > 0.5 ? i_tint.rgb : a_color.rgb;
+}
+"""
+
+    /* ---------- The realistic map's sky, where nothing has been drawn, and its finish ---------- */
+
+    const val SKY_VERTEX = HEADER + """
+out vec2 v_ndc;
+void main() {
+  vec2 p = gl_VertexID == 1 ? vec2(3.0, -1.0) : gl_VertexID == 2 ? vec2(-1.0, 3.0) : vec2(-1.0, -1.0);
+  v_ndc = p;
+  gl_Position = vec4(p, 1.0, 1.0); // on the far plane: drawn only where the land left the depth clear
+}
+"""
+
+    val SKY_FRAGMENT = HEADER + REAL_LIGHT + """
+uniform mat4 u_invViewProj;
+uniform vec3 u_sunDir;
+uniform vec3 u_sunColor;
+in vec2 v_ndc;
+out vec4 color;
+void main() {
+  vec4 a = u_invViewProj * vec4(v_ndc, -1.0, 1.0);
+  vec4 b = u_invViewProj * vec4(v_ndc, 1.0, 1.0);
+  vec3 dir = normalize(b.xyz / b.w - a.xyz / a.w);
+  color = vec4(toScreen(skyColor(dir, u_sunDir, u_sunColor)), 1.0);
+}
+"""
+
+    /** Only a soft vignette, as a lens gives: the tone curve is already in the land, sky and models. */
+    val REAL_FINISH_FRAGMENT = HEADER + """
+uniform sampler2D u_frame;
+out vec4 color;
+void main() {
+  vec2 size = vec2(textureSize(u_frame, 0));
+  vec3 c = texelFetch(u_frame, ivec2(gl_FragCoord.xy), 0).rgb;
+  vec2 round = (gl_FragCoord.xy / size - 0.5) * 2.0 * size / max(size.x, size.y);
+  color = vec4(c * (1.0 - ${T.vignette.glsl()} * smoothstep(0.5, 1.5, dot(round, round))), 1.0);
 }
 """
 

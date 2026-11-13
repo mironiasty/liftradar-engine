@@ -13,6 +13,7 @@ import eu.liftradar.trailrider.core.Ground
 import eu.liftradar.trailrider.core.Scene
 import eu.liftradar.trailrider.core.Sizing
 import eu.liftradar.trailrider.core.World
+import eu.liftradar.trailrider.core.detailTile
 import androidx.compose.ui.graphics.Color
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -25,7 +26,8 @@ import javax.microedition.khronos.opengles.GL10
  * (web/src/animation/scene.ts): the grooves skied so far into a texture over the land, the
  * mountains' shadows into a light map, then the land, the trees and houses, the lifts and their
  * cables, a ride's trail, the chairs and the figures. All of it into a 4× multisampled picture,
- * resolved onto the screen; on the fantasy map through its finish (sepia, grain, burnt edges).
+ * resolved onto the screen; on the fantasy map through its finish (sepia, grain, burnt edges), on
+ * the realistic map through its vignette, its land lit in linear light under a sky of its own.
  *
  * `density` turns the view's pixels into the look's (density-independent) ones.
  */
@@ -35,6 +37,8 @@ class DayRenderer(
     private val onFrame: (Frame) -> Unit,
 ) : GLSurfaceView.Renderer {
     private val fantasy = scene.world() == World.FANTASY
+    /** The realistic map (docs/realistic-plan.md): its land, sky, model light and finish. */
+    private val realistic = scene.world() == World.REALISTIC
     private val snow = scene.ground() == Ground.SNOW
     private val sampleS = scene.sampleS()
     private val runs = scene.runs()
@@ -49,6 +53,7 @@ class DayRenderer(
     private lateinit var model: Program
     private lateinit var figure: Program
     private lateinit var finish: Program
+    private lateinit var skyProgram: Program
 
     private var empty = 0 // a vertex array with nothing in it, for shaders that make their own vertices
     private var heights = 0
@@ -61,6 +66,12 @@ class DayRenderer(
     private var tracks = 0
     private var tracksFb = 0
     private var map = 0
+    private var look = 0
+    private var detail = 0
+    private var detailCells = 1f
+    private var detailGain = 1f
+    private var detailSide = 1f
+    private val invViewProj = FloatArray(16)
     private var points = 0
     private var runData = 0
 
@@ -128,13 +139,19 @@ class DayRenderer(
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         shadow = Program(Shaders.FULL_SCREEN_VERTEX, Shaders.SHADOW_FRAGMENT)
         val ground = if (snow) "SNOW" else "STREET"
-        terrain = Program(Shaders.TERRAIN_VERTEX, Shaders.TERRAIN_FRAGMENT, listOfNotNull(ground, "FANTASY".takeIf { fantasy }))
+        terrain = Program(
+            Shaders.TERRAIN_VERTEX,
+            Shaders.TERRAIN_FRAGMENT,
+            listOfNotNull(ground, "FANTASY".takeIf { fantasy }, "REALISTIC".takeIf { realistic }),
+        )
         groove = Program(Shaders.GROOVE_VERTEX, Shaders.GROOVE_FRAGMENT)
         trail = Program(Shaders.TRAIL_VERTEX, Shaders.TRAIL_FRAGMENT)
         cable = Program(Shaders.CABLE_VERTEX, Shaders.CABLE_FRAGMENT)
-        model = Program(Shaders.MESH_VERTEX, Shaders.MODEL_FRAGMENT)
-        figure = Program(Shaders.FIGURE_VERTEX, Shaders.MODEL_FRAGMENT)
-        finish = Program(Shaders.FULL_SCREEN_VERTEX, Shaders.FINISH_FRAGMENT)
+        val modelDefines = listOfNotNull("REALISTIC".takeIf { realistic })
+        model = Program(Shaders.MESH_VERTEX, Shaders.MODEL_FRAGMENT, modelDefines)
+        figure = Program(Shaders.FIGURE_VERTEX, Shaders.MODEL_FRAGMENT, modelDefines)
+        finish = Program(Shaders.FULL_SCREEN_VERTEX, if (realistic) Shaders.REAL_FINISH_FRAGMENT else Shaders.FINISH_FRAGMENT)
+        skyProgram = Program(Shaders.SKY_VERTEX, Shaders.SKY_FRAGMENT)
         empty = newVertexArray()
 
         // The land, and its light map at twice the grid's resolution.
@@ -151,6 +168,23 @@ class DayRenderer(
         tracks = colorTexture(TRACKS_SIZE, TRACKS_SIZE)
         tracksFb = framebufferFor(tracks)
         map = mapTexture()
+        // The realistic map's: the core's texture over the land, and its repeating detail tile, mipmapped.
+        val lookBytes = scene.terrainLook()
+        look = if (lookBytes != null) colorTexture(n, n, direct(lookBytes)) else colorTexture(1, 1, direct(byteArrayOf(-1, -128, -128, 0)))
+        if (realistic) {
+            val tile = detailTile()
+            val side = tile.side.toInt()
+            detail = colorTexture(side, side, direct(tile.rgba))
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT)
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT)
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR)
+            glGenerateMipmap(GL_TEXTURE_2D)
+            detailCells = tile.cells.toFloat()
+            detailGain = tile.slopeGain.toFloat()
+            detailSide = side.toFloat()
+        } else {
+            detail = colorTexture(1, 1, direct(byteArrayOf(-128, -128, -128, 0)))
+        }
 
         points = dataTexture(scene.points())
         val runBytes = ByteBuffer.allocate(maxOf(1, runs.size) * 16).order(ByteOrder.LITTLE_ENDIAN)
@@ -284,9 +318,28 @@ class DayRenderer(
         terrain.float("u_fogFar", f.fogFar)
         terrain.float("u_trackStep", 1.5f / TRACKS_SIZE)
         terrain.float("u_time", timeS)
+        terrain.texture("u_look", 4, look)
+        terrain.texture("u_detail", 5, detail)
+        terrain.float("u_detailCells", detailCells)
+        terrain.float("u_detailGain", detailGain)
+        terrain.float("u_detailSide", detailSide)
+        terrain.float("u_pisteStep", 3f / (scene.pistes()?.size?.toFloat() ?: Look.Pistes.mapPx.toFloat()))
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, gridIndices)
         if (!perf.skip("terrain")) glDrawElements(GL_TRIANGLES, (n - 1) * (n - 1) * 6, GL_UNSIGNED_INT, 0)
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0)
+        // The realistic map's sky, on the far plane: only where the land left the depth clear.
+        if (realistic) {
+            glDepthFunc(GL_LEQUAL)
+            glDepthMask(false)
+            android.opengl.Matrix.invertM(invViewProj, 0, viewProj, 0)
+            skyProgram.use()
+            skyProgram.mat4("u_invViewProj", invViewProj)
+            skyProgram.vec3("u_sunDir", sunDir)
+            skyProgram.vec3("u_sunColor", sunColor)
+            glBindVertexArray(empty)
+            glDrawArrays(GL_TRIANGLES, 0, 3)
+            glDepthMask(true)
+        }
 
         glDepthFunc(GL_LEQUAL)
         model.use()
@@ -309,7 +362,7 @@ class DayRenderer(
         }
         if (!perf.skip("figures")) drawFigures(f, viewProj, sunDir, sunColor, wDp, hDp)
 
-        // Onto the screen: straight, or through the fantasy map's finish. Always resolved into an
+        // Onto the screen: straight, or through the fantasy or realistic map's finish. Always resolved into an
         // RGBA8 texture first: GLES 3 only blits from a multisampled buffer into one of the same
         // format, and the window's (RGB888 where there's no alpha, as on the emulator) may differ.
         glDisable(GL_DEPTH_TEST)
@@ -317,7 +370,7 @@ class DayRenderer(
         glBindFramebuffer(GL_READ_FRAMEBUFFER, msaaFb)
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, resolvedFb)
         glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST)
-        if (!fantasy) {
+        if (!fantasy && !realistic) {
             glBindFramebuffer(GL_READ_FRAMEBUFFER, resolvedFb)
             glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0)
             glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST)
@@ -455,7 +508,8 @@ class DayRenderer(
         glBindVertexArray(mesh.vao)
         model.float("u_unit", unit)
         glEnable(GL_CULL_FACE)
-        for (pass in 0 until 3) {
+        // On the realistic map, no outline: only the body.
+        for (pass in if (realistic) 1..1 else 0..2) {
             when (pass) {
                 0 -> { glCullFace(GL_FRONT); glDepthMask(false); model.int("u_flat", 1); model.vec3("u_flatColor", HALO); model.float("u_grow", INK_WIDTH + HALO_WIDTH) }
                 1 -> { glCullFace(GL_BACK); glDepthMask(true); model.int("u_flat", 0); model.float("u_grow", 0f) }
@@ -485,7 +539,7 @@ class DayRenderer(
         glEnable(GL_CULL_FACE)
         val inkPx = Look.SkierMesh.inkMinPx.toFloat()
         val haloPx = (Look.SkierMesh.inkMinPx + Look.SkierMesh.haloMinPx).toFloat()
-        for (pass in 0 until 3) {
+        for (pass in if (realistic) 1..1 else 0..2) {
             when (pass) {
                 0 -> { glCullFace(GL_FRONT); glDepthMask(false); figure.int("u_flat", 1); figure.vec3("u_flatColor", HALO); figure.float("u_ink", INK_WIDTH + HALO_WIDTH); figure.float("u_inkPx", haloPx) }
                 1 -> { glCullFace(GL_BACK); glDepthMask(true); figure.int("u_flat", 0); figure.float("u_ink", 0f); figure.float("u_inkPx", 0f) }

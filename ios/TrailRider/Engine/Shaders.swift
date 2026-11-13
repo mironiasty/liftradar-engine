@@ -14,6 +14,8 @@ enum Shaders {
     }
 
     private typealias Shading = Look.Shading
+    private typealias R = Look.Realistic
+    private typealias T = Look.Realistic.Tuning
     private static func v3(_ c: [Double]) -> String { "float3(\(c.map { "\($0)" }.joined(separator: ", ")))" }
     /// The land's light in flat bands (look.json `shading.bandsFrom`, `bandsTo`, `bandsWeight`), of `light`.
     private static var bands: String {
@@ -36,6 +38,12 @@ enum Shaders {
           float4 sunColor;
           float4 fog;   // near, far, time, trackStep
           float4 grid;  // n, spacing, lightSize
+          float4 real;  // the realistic map's detail tile: cells across, slope gain, side; the pistes' edge reach in uv
+        };
+        struct SkyU {
+          float4x4 invViewProj;
+          float4 sunDir;
+          float4 sunColor;
         };
         struct Grooves {
           float4 a;     // time, sampleS, halfSize, halfM
@@ -141,6 +149,7 @@ enum Shaders {
 
         constant bool SNOW [[function_constant(0)]];
         constant bool FANTASY [[function_constant(1)]];
+        constant bool REALISTIC [[function_constant(2)]];
 
         constant float3 CARTOON_SKY = \(v3(Shading.sky));
         constant float3 FANTASY_SKY = \(v(f.sky));
@@ -163,6 +172,148 @@ enum Shaders {
         constant float DEEP_PX = \(Shading.Water.deepPx);
         constant float EDGE_HAZE = \(Shading.edgeHaze);
         constant float GROOVE_STEEP = \(Shading.Groove.steep);
+
+        // ---------- The realistic map (terrainLayer.ts, realistic.ts): linear light, its tone curve, its sky ----------
+
+        constant float3 R_SKY_AMBIENT = \(v3(R.skyAmbient));
+        constant float3 R_ZENITH = \(v3(R.zenith));
+        constant float3 R_HORIZON = \(v3(R.horizon));
+        constant float3 R_DUSK = \(v3(R.dusk));
+        constant float3 R_SNOW = \(v3(R.snow));
+        constant float3 R_ROCK = \(v3(R.rock));
+        constant float3 R_ROCK_PALE = \(v3(R.rockPale));
+        constant float3 R_FOREST = \(v3(R.forestFloor));
+        constant float POLE_M = 25.0;
+
+        float3 aces(float3 x) {
+          float3 a = x * (x * 2.51 + 0.03);
+          float3 b = x * (x * 2.43 + 0.59) + 0.14;
+          return pow(clamp(a / b, 0.0, 1.0), float3(1.0 / 2.2));
+        }
+        float3 agx(float3 x) {
+          float3x3 inset = float3x3(float3(0.842479, 0.0423282, 0.0423757), float3(0.0784336, 0.878469, 0.0784336), float3(0.0792237, 0.0791661, 0.879143));
+          float3x3 outset = float3x3(float3(1.196879, -0.0528969, -0.0529716), float3(-0.0980209, 1.151903, -0.0980435), float3(-0.0990297, -0.0989612, 1.151074));
+          float3 t = (clamp(log2(max(inset * x, float3(1e-10))), -12.47393, 4.026069) + 12.47393) / 16.5;
+          float3 t2 = t * t;
+          float3 t4 = t2 * t2;
+          float3 curve = 15.5 * t4 * t2 - 40.14 * t4 * t + 31.96 * t4 - 6.868 * t2 * t + 0.4298 * t2 + 0.1191 * t - 0.00232;
+          return clamp(outset * curve, 0.0, 1.0);
+        }
+        float3 toScreen(float3 x) {
+          float3 e = x * \(T.exposure);
+          return \(T.tonemap > 0.5 ? "agx(e)" : "aces(e)");
+        }
+        float3 skyColor(float3 dir, float3 sun, float3 sunColor) {
+          float up = max(dir.y, 0.0);
+          float cosSun = max(dot(dir, sun), 0.0);
+          float low = 1.0 - smoothstep(0.02, 0.35, sun.y);
+          float3 horizon = mix(R_HORIZON, R_HORIZON * R_DUSK * 1.6, low * pow(cosSun, 3.0) * 0.8);
+          float3 base = mix(horizon, R_ZENITH, pow(up, 0.45));
+          float3 sunLin = pow(sunColor, float3(2.2));
+          float3 glow = sunLin * (pow(cosSun, 8.0) * 0.25 + pow(cosSun, 90.0) * 0.8);
+          float3 disc = sunLin * (smoothstep(0.99975, 0.9999, cosSun) * 30.0 * \(T.sunDisc));
+          return base + (glow + disc) * smoothstep(-0.05, 0.02, dir.y);
+        }
+        /// A model's sRGB color lit on the realistic map, ready for the screen.
+        float3 realModel(float3 color, float3 normal, float3 sunDir, float3 sunColor) {
+          float3 n = normalize(normal);
+          float3 sun = pow(sunColor, float3(2.2)) * (\(T.sunStrength) * max(dot(n, sunDir), 0.0));
+          float daylight = 0.35 + 0.65 * smoothstep(-0.05, 0.4, sunDir.y);
+          float3 sky = R_SKY_AMBIENT * (\(T.skyStrength) * daylight * (0.55 + 0.45 * n.y));
+          return toScreen(pow(color, float3(2.2)) * (sun + sky));
+        }
+        float pisteMaskAt(texture2d<float> map, sampler s, float2 uv) {
+          float3 c = map.sample(s, uv).xyz;
+          return smoothstep(0.04, 0.15, 1.0 - min(min(c.x, c.y), c.z));
+        }
+        float pisteEdgeAt(texture2d<float> map, sampler s, float2 uv, float step) {
+          float outside = min(min(pisteMaskAt(map, s, uv + float2(step, 0.0)), pisteMaskAt(map, s, uv - float2(step, 0.0))),
+            min(pisteMaskAt(map, s, uv + float2(0.0, step)), pisteMaskAt(map, s, uv - float2(0.0, step))));
+          return pisteMaskAt(map, s, uv) * (1.0 - outside);
+        }
+
+        /// The detail tile at a place in its coarsest cells: smooth noise, and its slope per cell.
+        float3 detailAt(texture2d<float> detail, float2 c, float cells, float gain) {
+          constexpr sampler repeat(filter::linear, mip_filter::linear, address::repeat);
+          float4 t = detail.sample(repeat, c / cells);
+          return float3(t.x, (t.yz - 0.5) / gain);
+        }
+        /// The tile's white noise for a whole-numbered cell.
+        float whiteAt(texture2d<float> detail, float2 c, float side) {
+          float2 w = c - floor(c / side) * side;
+          return detail.read(uint2(w)).w;
+        }
+
+        /// The realistic map's land (terrainLayer.ts realSnowFragment, the same steps).
+        float3 realLand(float3 n, float3 world, float2 uv, float sunlight, constant Land &u,
+            texture2d<float> tracks, texture2d<float> map, texture2d<float> look, texture2d<float> detail) {
+          constexpr sampler linear(filter::linear, address::clamp_to_edge);
+          float cells = u.real.x, gain = u.real.y, side = u.real.z, pisteStep = u.real.w;
+          float3 sunDir = u.sunDir.xyz;
+          float4 lk = look.sample(linear, uv);
+          float4 track = tracks.sample(linear, uv);
+          float metresPerPx = fwidth(world.x) + fwidth(world.z);
+          float fbm = detailAt(detail, world.xz / 7.0, cells, gain).x;
+          float big = detailAt(detail, world.xz / 60.0 + float2(11.0, 5.0), cells, gain).x;
+          float steep = 1.0 - n.y;
+          float flatness = max(length(n.xz), 0.001);
+          float north = (-n.z / flatness) * smoothstep(0.03, 0.15, steep);
+          float hollow = (lk.y - 0.5) * 0.6 + (lk.z - 0.5) * 0.4;
+          float shift = clamp(hollow * \(T.gullySnow) * 0.3 + north * \(T.northSnow) * 0.08 + (fbm - 0.5) * 0.16 * \(T.detail) + (big - 0.5) * 0.06, -0.14, 0.2);
+          float rock = smoothstep(\(T.rockFrom) + shift, \(T.rockTo) + shift, steep);
+          float3 pisteColor = map.sample(linear, uv).xyz;
+          float piste = pisteMaskAt(map, linear, uv);
+          float3 accent = pow(pisteColor, float3(4.0 * 2.2));
+          float line = pisteEdgeAt(map, linear, uv, pisteStep) * smoothstep(5.0, 10.0, metresPerPx) * \(T.pisteAccent) * 0.6;
+          float2 poleCell = floor(world.xz / POLE_M);
+          float2 jitter = (float2(whiteAt(detail, poleCell + float2(5.0, 0.0), side), whiteAt(detail, poleCell + float2(0.0, 9.0), side)) - 0.5) * 0.5;
+          float2 poleAt = (poleCell + jitter + 0.5) * POLE_M;
+          float2 poleUv = poleAt / ((u.grid.x - 1.0) * u.grid.y) + 0.5;
+          float poleR = max(1.2, metresPerPx * 1.1);
+          float pole = step(0.5, pisteEdgeAt(map, linear, poleUv, pisteStep)) * (1.0 - smoothstep(poleR * 0.6, poleR, length(world.xz - poleAt)))
+            * (1.0 - smoothstep(5.0, 9.0, metresPerPx)) * \(T.pistePoles);
+          float3 poleColor = pow(map.sample(linear, poleUv).xyz, float3(4.0 * 2.2));
+          float ragged = smoothstep(0.25, 0.6, lk.w + (fbm - 0.5) * 0.35);
+          float afar = smoothstep(0.5, 3.0, metresPerPx);
+          float forest = ragged * afar * (1.0 - smoothstep(0.35, 0.6, steep)) * (1.0 - piste) * \(T.forest);
+          float2 q = mix(float2(world.x / 1.2, world.z / 6.0), world.xz / 3.0, rock);
+          float2 slope = detailAt(detail, q, cells, gain).yz * 0.8;
+          float near = 1.0 - smoothstep(1.5, 6.0, metresPerPx);
+          float bump = \(T.detail) * near * mix(0.07 * (1.0 - piste * min(\(T.groomed), 1.0)), 0.9, rock);
+          float trackStep = u.fog.w;
+          float2 across = float2(
+            tracks.sample(linear, uv + float2(trackStep, 0.0)).x - tracks.sample(linear, uv - float2(trackStep, 0.0)).x,
+            tracks.sample(linear, uv + float2(0.0, trackStep)).x - tracks.sample(linear, uv - float2(0.0, trackStep)).x);
+          float3 nn = normalize(n + float3(slope.x, 0.0, slope.y) * bump + float3(across.x, 0.0, across.y) * GROOVE_STEEP);
+          float strata = detailAt(detail, float2(world.y / 2.5 + fbm * 3.0, world.x / 300.0), cells, gain).x;
+          float3 rockAlbedo = mix(R_ROCK, R_ROCK_PALE, clamp(strata * fbm * 1.6 * \(T.detail), 0.0, 1.0));
+          float3 snowAlbedo = R_SNOW * (1.0 + piste * 0.04 * \(T.groomed) - (1.0 - piste) * (fbm - 0.5) * 0.06);
+          float3 pressed = snowAlbedo * mix(1.0, 0.86, smoothstep(\(Shading.Groove.floorFrom), \(Shading.Groove.floorTo), track.x));
+          float3 snowy = mix(mix(pressed, accent, line), poleColor, clamp(pole, 0.0, 1.0));
+          float3 ground = mix(mix(snowy, R_FOREST * (0.6 + fbm * 0.8), forest), rockAlbedo, rock);
+          float3 sunLin = pow(u.sunColor.xyz, float3(2.2)) * \(T.sunStrength);
+          float ndl = dot(nn, sunDir);
+          float wrapped = clamp((ndl + \(T.wrap)) / (1.0 + \(T.wrap)), 0.0, 1.0);
+          float diffuse = mix(wrapped, max(ndl, 0.0), max(rock, forest));
+          float ao = clamp(1.0 - (1.0 - lk.x) * 1.8 * \(T.aoStrength), 0.1, 1.0);
+          float daylight = 0.35 + 0.65 * smoothstep(-0.05, 0.4, sunDir.y);
+          float3 skyLight = R_SKY_AMBIENT * (\(T.skyStrength) * daylight * (0.55 + 0.45 * nn.y) * ao);
+          float3 rgb = ground * (sunLin * (diffuse * sunlight) + skyLight);
+          float3 V = normalize(u.eye.xyz - world);
+          float2 cell = floor(world.xz / 0.6);
+          float lucky = step(0.97, whiteAt(detail, cell, side));
+          float3 facet = normalize(n + float3(whiteAt(detail, cell + float2(101.0, 37.0), side) - 0.5, 0.3, whiteAt(detail, cell + float2(53.0, 179.0), side) - 0.5) * 0.7);
+          float glint = pow(max(dot(reflect(-sunDir, facet), V), 0.0), 40.0);
+          float sparkle = lucky * glint * sunlight * (1.0 - rock) * (1.0 - forest) * (1.0 - smoothstep(0.3, 1.2, metresPerPx)) * \(T.sparkle) * 4.0;
+          rgb += sunLin * sparkle;
+          float3 toLand = world - u.eye.xyz;
+          float3 behind = skyColor(normalize(float3(toLand.x, max(toLand.y, 0.0), toLand.z)), sunDir, u.sunColor.xyz);
+          float air = 1.0 - exp((-length(toLand) / u.fog.y) * 1.1 * \(T.haze));
+          float edgeOf = max(abs(uv.x - 0.5), abs(uv.y - 0.5));
+          float fade = max(air * 0.9, smoothstep(0.5 - EDGE_HAZE, 0.5 - 0.01, edgeOf));
+          return toScreen(mix(rgb, behind * 0.95, fade));
+        }
+
 
         float hash2(float2 p) { return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
         float valueNoise(float2 p) {
@@ -194,7 +345,8 @@ enum Shaders {
         }
 
         fragment float4 terrainFragment(LandOut in [[stage_in]], constant Land &u [[buffer(0)]],
-            texture2d<float> light [[texture(0)]], texture2d<float> tracks [[texture(1)]], texture2d<float> map [[texture(2)]]) {
+            texture2d<float> light [[texture(0)]], texture2d<float> tracks [[texture(1)]], texture2d<float> map [[texture(2)]],
+            texture2d<float> look [[texture(3)]], texture2d<float> detail [[texture(4)]]) {
           constexpr sampler linear(filter::linear, address::clamp_to_edge);
           float3 sky = FANTASY ? FANTASY_SKY : CARTOON_SKY;
           float spacing = u.grid.y;
@@ -202,6 +354,7 @@ enum Shaders {
           float3 world = in.world;
           float2 uv = world.xz / ((u.grid.x - 1.0) * spacing) + 0.5;
           float sunlight = light.sample(linear, uv).x;
+          if (REALISTIC) return float4(realLand(n, world, uv, sunlight, u, tracks, map, look, detail), 1.0);
           float3 sunDir = u.sunDir.xyz;
           float fog = smoothstep(u.fog.x, u.fog.y, length(world - u.eye.xyz));
           float edge = max(abs(uv.x - 0.5), abs(uv.y - 0.5));
@@ -418,6 +571,7 @@ enum Shaders {
 
         fragment float4 modelFragment(ModelOut in [[stage_in]], constant Model &u [[buffer(0)]]) {
           if (u.p.z > 0.5) return float4(u.flatColor.xyz, 1.0);
+          if (u.p.w > 0.5) return float4(realModel(in.color, in.normal, u.sunDir.xyz, u.sunColor.xyz), 1.0); // the realistic map
           float sun = dot(normalize(in.normal), u.sunDir.xyz);
           float3 lit = SHADE + u.sunColor.xyz * \(Shading.Models.sunTint);
           float band = smoothstep(\(Shading.Models.bandFrom), \(Shading.Models.bandTo), sun);
@@ -452,6 +606,30 @@ enum Shaders {
           float3 local = posed + outward * max(u.fig.z, u.fig.w * unitsPerPx);
           float3 world = one.xyz + turnYaw(local, one.w) * (unit * grow);
           return { u.viewProj * float4(world, 1.0), turnYaw((m * float4(normal.xyz, 0.0)).xyz, one.w), paint.w > 0.5 ? tint.xyz : paint.xyz };
+        }
+
+        // ---------- The realistic map's sky, where the land left the depth clear, and its finish ----------
+
+        struct SkyOut { float4 pos [[position]]; float2 ndc; };
+
+        vertex SkyOut skyVertex(uint v [[vertex_id]]) {
+          float2 p = v == 1 ? float2(3.0, -1.0) : v == 2 ? float2(-1.0, 3.0) : float2(-1.0, -1.0);
+          return { float4(p, 1.0, 1.0), p };
+        }
+
+        fragment float4 skyFragment(SkyOut in [[stage_in]], constant SkyU &u [[buffer(0)]]) {
+          float4 a = u.invViewProj * float4(in.ndc, 0.0, 1.0);
+          float4 b = u.invViewProj * float4(in.ndc, 1.0, 1.0);
+          float3 dir = normalize(b.xyz / b.w - a.xyz / a.w);
+          return float4(toScreen(skyColor(dir, u.sunDir.xyz, u.sunColor.xyz)), 1.0);
+        }
+
+        /// Only a soft vignette, as a lens gives: the tone curve is already in the land, sky and models.
+        fragment float4 realFinishFragment(Plain in [[stage_in]], texture2d<float> frame [[texture(0)]]) {
+          float2 size = float2(frame.get_width(), frame.get_height());
+          float3 c = frame.read(uint2(in.pos.xy)).rgb;
+          float2 round = (in.pos.xy / size - 0.5) * 2.0 * size / max(size.x, size.y);
+          return float4(c * (1.0 - \(T.vignette) * smoothstep(0.5, 1.5, dot(round, round))), 1.0);
         }
 
         // ---------- The fantasy map's finish over the whole frame (createTargets) ----------
