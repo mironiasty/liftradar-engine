@@ -10,7 +10,7 @@ use trailrider_core::plan::plan_day;
 
 #[macro_use]
 mod common;
-use common::{close_all, day_of, f32s, f64s, fixture_land, json, matches, prepared, shared, within};
+use common::{close_all, day_of, f32s, f64s, fixture_land, json, matches, prepared, shared, with_resort_lifts, within};
 
 cases!(builds_the_lifts_as_the_engine_did: builds {
     hintertux: ("hintertux", "samples/hintertux.gpx", true),
@@ -83,5 +83,43 @@ fn builds(name: &str, file: &str, matched: bool) {
         let place = lifts.rider_place(t, 0).map(|(at, heading)| to_json!({ "at": at, "heading": heading }));
         let got = to_json!({ "t": t, "riderLift": rider.lift.map_or(-1, |l| l as i64), "riderF": rider.f, "place": place });
         matches(&format!("{name}: frame {k}'s rider"), &got, &riders[k as usize]);
+    }
+}
+
+/// The resort's other lifts stand round the ridden ones, cut at the land's edge, and change next to
+/// nothing of those: the same rides, on the same lifts, and the same stations framed, give or take a
+/// middle station shared with one of them.
+#[test]
+fn stands_the_resorts_other_lifts() {
+    let file = "samples/hintertux.gpx";
+    let dir = shared().join("fixtures/lifts/hintertux");
+    let build = |day: &trailrider_core::Day| {
+        let plan = plan_day(day).unwrap();
+        let (grid, px_m) = fixture_land(&dir);
+        (Lifts::build(&day.meta, &plan.samples, &day.altitude, plan.centre, plan.ground_scale, grid, plan.day_start, px_m, 1), plan)
+    };
+    let alone = day_of(file, Activity::Ski);
+    let whole = with_resort_lifts(file, Activity::Ski);
+    let standing = whole.meta.resort_lifts.as_ref().expect("Hintertux has more lifts than were ridden");
+    let ridden = alone.meta.lifts.as_ref().unwrap();
+    assert!(standing.iter().all(|s| ridden.iter().all(|r| r.id != s.id)), "a ridden lift stands again");
+    let (mut few, plan) = build(&alone);
+    let (mut many, _) = build(&whole);
+    assert!(many.stations.len() > few.stations.len(), "{} stations, as many as before", many.stations.len());
+    assert!(many.cable_segments.len() > few.cable_segments.len());
+    let framed = |l: &Lifts| l.stations.iter().filter(|st| st.ridden).map(|st| st.at).collect::<Vec<_>>();
+    // A ridden lift may now share a middle station with one standing beside its top: that one moves a little.
+    let (a, b) = (framed(&few), framed(&many));
+    assert_eq!(a.len(), b.len(), "the stations framed");
+    assert!(a.iter().zip(&b).all(|(p, q)| (p[0] - q[0]).hypot(p[2] - q[2]) < 70.0), "the stations framed: {a:?}, {b:?}");
+    assert!(few.stations.iter().all(|st| st.ridden));
+    let sample_s = f64::from(alone.meta.sample_s);
+    let last = plan.runs.iter().map(|r| r.start_tod + r.count as f64 * sample_s).fold(f64::NEG_INFINITY, f64::max);
+    for k in 0..200 {
+        let t = (last - plan.day_start) * f64::from(k) / 200.0;
+        let (a, b) = (few.rider_at(t, 0), many.rider_at(t, 0));
+        assert_eq!((a.lift, a.f), (b.lift, b.f), "the rider at {t}");
+        let chairs = many.place_chairs(t, 0, 0.0, true, 1.0 / 30.0);
+        assert!(chairs.len() > few.place_chairs(t, 0, 0.0, true, 1.0 / 30.0).len());
     }
 }

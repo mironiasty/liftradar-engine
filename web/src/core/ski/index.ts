@@ -79,6 +79,7 @@ interface Finished {
   lifts: Record<string, SkiLift>;
   runs: Record<string, SkiRun>;
   recognised: RecognisedLift[];
+  resort_lifts: NonNullable<Day['meta']['resort_lifts']>;
   pistes: NonNullable<Day['meta']['pistes']>;
   descents: { stretches: (Omit<DescentStretch, 'run'> & { run: number | null })[]; metres: Descents['metres'] } | null;
   attribution: string | null;
@@ -120,10 +121,16 @@ export async function recognise(day: Day, fetcher: typeof fetch = fetch): Promis
       metres: out.descents.metres,
       stretchAt: found.stretchAt,
     };
-    const { recognised: lifts, pistes } = out;
-    const meta = { ...day.meta, ...(lifts.length ? { lifts } : {}), ...(pistes.length ? { pistes } : {}) };
+    const { recognised: lifts, resort_lifts, pistes } = out;
+    const meta = {
+      ...day.meta,
+      ...(lifts.length ? { lifts } : {}),
+      ...(resort_lifts.length ? { resort_lifts } : {}),
+      ...(pistes.length ? { pistes } : {}),
+    };
+    const samples = lifts.length || pistes.length ? found.samples : day.samples;
     return {
-      day: lifts.length || pistes.length ? { ...day, samples: found.samples, meta } : day,
+      day: lifts.length || pistes.length || resort_lifts.length ? { ...day, samples, meta } : day,
       rides,
       resort: out.resort,
       descents,

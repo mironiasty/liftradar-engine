@@ -164,8 +164,19 @@ pub fn prepared(file: &str, activity: Activity) -> Day {
     prepare(&parse_gpx(&text, file, &tz).unwrap().points, activity, &tz).unwrap()
 }
 
-/// The day as the app hands it to the engine: a ski day with its lifts recognised on the kept tiles.
+/// The day as the app hands it to the engine: a ski day with its lifts recognised on the kept tiles
+/// (but not the resort's other lifts: see `with_resort_lifts`).
 pub fn day_of(file: &str, activity: Activity) -> Day {
+    day_recognised(file, activity, false)
+}
+
+/// As `day_of`, with the resort's other lifts standing too.
+#[allow(dead_code)]
+pub fn with_resort_lifts(file: &str, activity: Activity) -> Day {
+    day_recognised(file, activity, true)
+}
+
+fn day_recognised(file: &str, activity: Activity, standing: bool) -> Day {
     let day = prepared(file, activity);
     let tiles = ski_tiles(&day);
     if activity != Activity::Ski || tiles.is_empty() {
@@ -182,7 +193,8 @@ pub fn day_of(file: &str, activity: Activity) -> Day {
     // As the app hands it to the engine: the samples with the rides' ends on their lifts, and the lifts in the meta.
     let lifts = (!found.lifts.is_empty()).then_some(found.lifts);
     let pistes = (!found.pistes.is_empty()).then_some(found.pistes);
-    Day { samples: found.samples, meta: trailrider_core::DayMeta { lifts, pistes, ..day.meta }, ..day }
+    let resort_lifts = (standing && !found.resort_lifts.is_empty()).then_some(found.resort_lifts);
+    Day { samples: found.samples, meta: trailrider_core::DayMeta { lifts, pistes, resort_lifts, ..day.meta }, ..day }
 }
 
 /// The land a fixture was made over (its input.json's grid and land.f32), and its cartoon unit `pxM`.

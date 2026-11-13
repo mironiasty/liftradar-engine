@@ -16,8 +16,8 @@ pub use lift_match::lift_kind;
 pub use pistes::piste_colour;
 pub use resort::ResortFinding;
 pub use types::{
-    AreaResort, ColourMetres, DescentStretch, Descents, LiftKind, LiftRide, Piste, PisteColour, RecognisedLift, Resort, SkiArea, SkiLift,
-    SkiLiftOut, SkiRun,
+    AreaResort, ColourMetres, DescentStretch, Descents, LiftKind, LiftRide, Piste, PisteColour, RecognisedLift, Resort, ResortLift,
+    SkiArea, SkiLift, SkiLiftOut, SkiRun,
 };
 
 use crate::Day;
@@ -31,6 +31,8 @@ pub struct Recognition {
     pub rides: Vec<LiftRide>,
     /// The engine's view of them: kind and line (meta.lifts).
     pub lifts: Vec<RecognisedLift>,
+    /// The resort's other lifts, standing (meta.resort_lifts).
+    pub resort_lifts: Vec<ResortLift>,
     /// The pistes to paint (meta.pistes).
     pub pistes: Vec<Piste>,
     /// None when there are no pistes around.
@@ -51,7 +53,8 @@ pub fn recognise(day: &Day, data: &SkiData) -> Recognition {
     let resort = resort::resort_of(day, &matched, data);
     let (samples, rides) = lift_match::extend_rides(day, &data.lifts, &matched);
     let recognised = lift_match::recognised_lifts(day, &data.lifts, &rides);
+    let resort_lifts = lift_match::resort_lifts(day, data, &rides, &resort);
     let painted = pistes::pistes_of(day, &data.runs);
     let descents = (!painted.is_empty()).then(|| pistes::match_descents(day, &samples, &data.runs));
-    Recognition { samples, rides, lifts: recognised, pistes: painted, descents, resort }
+    Recognition { samples, rides, lifts: recognised, resort_lifts, pistes: painted, descents, resort }
 }

@@ -38,3 +38,12 @@ export function fixtureLiftradar(log: string[] = []): typeof fetch {
     return path && existsSync(path) ? new Response(readFileSync(path)) : new Response('not found', { status: 404 });
   }) as typeof fetch;
 }
+
+/**
+ * A recognised day as the core's tests hand it to the engine (tests/common day_of): the lifts ridden
+ * only, without the resort's other lifts, which the lifts and props fixtures leave out.
+ */
+export function ridden<D extends { meta: { resort_lifts?: unknown } }>(day: D): D {
+  const { resort_lifts: _, ...meta } = day.meta;
+  return { ...day, meta };
+}

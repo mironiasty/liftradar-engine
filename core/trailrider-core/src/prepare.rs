@@ -265,6 +265,7 @@ pub fn prepare(points: &[TrackPoint], activity: Activity, tz: &TimeZone) -> Resu
         samples: n,
         activities: vec![DayActivity { offset: 0, count: n, start_tod: tod }],
         lifts: None,
+        resort_lifts: None,
         pistes: None,
     };
     Ok(Day { meta, samples: packed, altitude })

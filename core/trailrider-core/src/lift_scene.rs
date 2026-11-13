@@ -20,8 +20,9 @@ const JOIN_TOP_M: f64 = 25.0; // but real neighboring lifts start at about 80 m 
 const JOIN_DEG: f64 = 12.0; // ...and point the same way, within 12 degrees
 const MIDDLE_M: f64 = 200.0; // a lift ending this close to where another starts, going on the same way,
 const MIDDLE_DEG: f64 = 30.0; // ...within 30 degrees, shares a middle station with it
+const MAP_MIDDLE_M: f64 = 70.0; // two lifts on the map share one only when their own stations are this close: further apart they are two
 const LIFT_MPS: f64 = 5.0; // a chairlift's usual speed, for a lift whose rides give no speed
-const QUICK_CHAIR_RATE: f64 = 40.0; // an idle lift's chairs keep this replay speed: any faster and they would strobe
+const QUICK_CHAIR_RATE: f64 = 28.0; // a lift nobody is on runs this many times its speed: calmer than the rides, never strobing
 const QUICK_LIFT_JOIN_S: f64 = 0.15; // a lift you board shifts this fast to bring a chair under you, then runs at your speed
 const QUICK_LIFT_RELEASE_S: f64 = 0.4; // ...and slows back to the idle speed this fast when you get off
 /// Straight pieces per cable, so it can clear the ground in between (the scene's LIFT_PIECES).
@@ -96,6 +97,9 @@ pub struct Station {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub middle: bool,
     pub kind: LiftKind,
+    /// Of a lift ridden that day: the wide view frames it. The resort's other lifts it doesn't.
+    #[serde(skip)]
+    pub ridden: bool,
 }
 
 /// A pylon between the stations, as tall as the cable is above the ground there; `side` is half the
@@ -163,6 +167,8 @@ struct Line {
     middle_top: bool,
     usual_bottom: Point,
     usual_top: Point,
+    /// The lift's own stations on the map, bottom first, when it is on the map.
+    map: Option<[Point; 2]>,
 }
 
 struct Lift {
@@ -250,6 +256,8 @@ impl Lifts {
         let groups = group_rides(&rides, altitude, ground_scale);
         let mut lines: Vec<Line> = groups.into_iter().map(|group| fit_line(&rides, group)).collect();
         let land = Land::of(&ground, centre, ground_scale);
+        let standing = standing_lines(meta, &lines, &land, centre, ground_scale);
+        lines.extend(standing);
         let place = Place { ground: &ground, sizes: &sizes, centre, ground_scale, land };
         let mut stations = place_middle_stations(&mut lines, &place);
         let Rigging { lifts, mut pylons, chairs, segments } = rig_lifts(&lines, &mut rides, &place, &mut stations);
@@ -583,6 +591,48 @@ fn group_rides(rides: &[Ride], altitude: &[f32], ground_scale: f64) -> Vec<Vec<u
     groups.into_iter().map(|(_, group)| group).collect()
 }
 
+/// The resort's lifts nobody rode (meta.resort_lifts), between their own stations on the map: no
+/// group, so no rides. Those wholly off the land are left out, and any running alongside a lift
+/// ridden (one the map didn't know it was) too.
+fn standing_lines(meta: &DayMeta, ridden: &[Line], land: &Land, centre: Point, ground_scale: f64) -> Vec<Line> {
+    let world = |p: Point| [(p[0] - centre[0]) * ground_scale, 0.0, (p[1] - centre[1]) * ground_scale];
+    let alongside = |bottom: Point, top: Point| {
+        let axis = unit(sub(top, bottom));
+        ridden.iter().any(|line| {
+            let len = hypot(sub(line.top, line.bottom));
+            let along = [bottom, top].map(|p| dot(sub(p, line.bottom), line.axis));
+            let across = [bottom, top].map(|p| cross(line.axis, sub(p, line.bottom)).abs() * ground_scale);
+            dot(axis, line.axis) >= cos_deg(JOIN_DEG)
+                && across[0].max(across[1]) < JOIN_M
+                && along[0].min(along[1]) < len
+                && along[0].max(along[1]) > 0.0
+        })
+    };
+    let Some(lifts) = &meta.resort_lifts else { return Vec::new() };
+    lifts
+        .iter()
+        .filter(|lift| {
+            let [bottom, top] = lift.line;
+            hypot(sub(top, bottom)) > 0.0 && land.clip(world(bottom), world(top)).is_some() && !alongside(bottom, top)
+        })
+        .map(|lift| {
+            let [bottom, top] = lift.line;
+            Line {
+                group: Vec::new(),
+                kind: lift.kind,
+                axis: unit(sub(top, bottom)),
+                bottom,
+                top,
+                middle_bottom: false,
+                middle_top: false,
+                usual_bottom: bottom,
+                usual_top: top,
+                map: Some(lift.line),
+            }
+        })
+        .collect()
+}
+
 /// A group's lift line. A lift found on the map runs between its own stations. (Should rides on
 /// different lifts have been joined through one that wasn't found, the lift most of them were on.)
 fn fit_line(rides: &[Ride], group: Vec<usize>) -> Line {
@@ -619,6 +669,7 @@ fn matched_line(rides: &[Ride], group: Vec<usize>, m: &RecognisedLift) -> Line {
         middle_top: false,
         usual_bottom: on_line(bottoms[bottoms.len() >> 1]),
         usual_top: on_line(tops[tops.len() >> 1]),
+        map: Some(m.line),
         group,
     }
 }
@@ -648,6 +699,7 @@ fn fitted_line(rides: &[Ride], group: Vec<usize>) -> Line {
         top: add(base, scale(axis, highest)),
         middle_bottom: false,
         middle_top: false,
+        map: None,
         group,
     }
 }
@@ -661,7 +713,10 @@ fn place_middle_stations(lines: &mut [Line], place: &Place) -> Vec<Station> {
             l != lower
                 && !lines[l].middle_bottom
                 && dot(lines[l].axis, lines[lower].axis) > cos_deg(MIDDLE_DEG)
-                && hypot(sub(lines[l].usual_bottom, lines[lower].usual_top)) * ground_scale < MIDDLE_M
+                && match (lines[lower].map, lines[l].map) {
+                    (Some([_, top]), Some([bottom, _])) => hypot(sub(bottom, top)) * ground_scale < MAP_MIDDLE_M,
+                    _ => hypot(sub(lines[l].usual_bottom, lines[lower].usual_top)) * ground_scale < MIDDLE_M,
+                }
         });
         let Some(upper) = upper else { continue };
         let middle = scale(add(lines[lower].usual_top, lines[upper].usual_bottom), 0.5);
@@ -677,6 +732,7 @@ fn place_middle_stations(lines: &mut [Line], place: &Place) -> Vec<Station> {
             pitch: Some((high - low).atan2(sizes.middle_gap)),
             middle: true,
             kind: lines[lower].kind,
+            ridden: !lines[lower].group.is_empty() || !lines[upper].group.is_empty(),
         });
     }
     stations
@@ -709,6 +765,7 @@ fn rig_lifts(lines: &[Line], rides: &mut [Ride], place: &Place, stations: &mut V
                 pitch: None,
                 middle: false,
                 kind: line.kind,
+                ridden: !line.group.is_empty(),
             });
         }
         if !line.middle_top {
@@ -718,6 +775,7 @@ fn rig_lifts(lines: &[Line], rides: &mut [Ride], place: &Place, stations: &mut V
                 pitch: None,
                 middle: false,
                 kind: line.kind,
+                ridden: !line.group.is_empty(),
             });
         }
         // Chairs evenly spaced round the loop.

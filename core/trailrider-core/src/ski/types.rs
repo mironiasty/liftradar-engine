@@ -42,6 +42,9 @@ pub(super) struct TileLift {
     pub osm: Option<String>,
     #[serde(default)]
     pub lr: Option<String>,
+    /// operating, disused or abandoned (the tiles leave out the ones not built yet).
+    #[serde(default)]
+    pub status: Option<String>,
     #[serde(default)]
     pub areas: Vec<usize>,
     /// Bottom station first: [lon, lat] or [lon, lat, elevation].
@@ -57,6 +60,8 @@ pub struct SkiLift {
     pub osm: Option<String>,
     /// The liftradar resort, <country>/<id>.
     pub lr: Option<String>,
+    /// operating, disused or abandoned.
+    pub status: Option<String>,
     pub areas: Vec<usize>,
     pub c: Vec<Vec<f64>>,
 }
@@ -194,6 +199,15 @@ pub struct Piste {
 pub struct RecognisedLift {
     pub from: usize,
     pub to: usize,
+    pub kind: LiftKind,
+    pub id: String,
+    pub line: [Point2; 2],
+}
+
+/// A lift of the day's resort that no ride went up, drawn standing there with its chairs going
+/// round, so the resort looks whole: its kind and line, bottom station first, in the samples' units.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ResortLift {
     pub kind: LiftKind,
     pub id: String,
     pub line: [Point2; 2],

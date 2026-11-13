@@ -338,10 +338,10 @@ fn pick_highlights(points: &[f32], packed: &[PackedRun]) -> Vec<usize> {
     chosen
 }
 
-/// Everywhere the route goes, for the wide view to fit: the lifts' stations, the runs, and the
+/// Everywhere the route goes, for the wide view to fit: the ridden lifts' stations, the runs, and the
 /// stretches between them.
 fn framed_places(lifts: &Lifts, points: &[f32], ground: &Ground, track: &Track, sample_s: f64, duration: f64) -> Vec<Vec3> {
-    let mut framed: Vec<Vec3> = lifts.stations.iter().map(|st| st.at).collect();
+    let mut framed: Vec<Vec3> = lifts.stations.iter().filter(|st| st.ridden).map(|st| st.at).collect();
     for i in (0..points.len() / POINT_FLOATS).step_by(FIT_POINTS) {
         let [x, y, z, _] = points.point(i);
         framed.push([x, y, z]);

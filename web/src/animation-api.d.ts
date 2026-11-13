@@ -30,6 +30,8 @@ export interface DayMeta {
   activities: { offset: number; count: number; start_tod: number }[];
   /** The lifts recognised on the map (src/core/ski/). Rides without one are chairlifts along the route. */
   lifts?: RecognisedLift[];
+  /** The resort's other lifts, nobody rode (src/core/ski/): standing where the map has them, cut at the land's edge. */
+  resort_lifts?: ResortLift[];
   /** The resort's downhill pistes around the route (src/core/ski/), painted on the snow. */
   pistes?: Piste[];
 }
@@ -51,6 +53,14 @@ export interface Piste {
 
 /** The kinds of lift the engine has models for. */
 export type LiftKind = 'chair' | 'gondola' | 'tbar';
+
+/** A lift of the day's resort that no ride went up: its kind, id and line, as RecognisedLift's. */
+export interface ResortLift {
+  kind: LiftKind;
+  id: string;
+  /** Bottom station first, in the samples' units. */
+  line: [[number, number], [number, number]];
+}
 
 /** A ride on a lift found on the map: its samples, the lift's kind, and the lift itself. */
 export interface RecognisedLift {

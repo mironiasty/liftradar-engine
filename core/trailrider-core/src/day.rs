@@ -77,6 +77,9 @@ pub struct DayMeta {
     /// The lifts recognised on the map (ski::recognise), when the day has been through it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lifts: Option<Vec<crate::ski::RecognisedLift>>,
+    /// The resort's lifts nobody rode (ski::recognise), standing where the map has them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resort_lifts: Option<Vec<crate::ski::ResortLift>>,
     /// The pistes painted on the snow (ski::recognise), when the day has been through it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pistes: Option<Vec<crate::ski::Piste>>,

@@ -9,7 +9,7 @@ process.env.TZ = 'Europe/Warsaw';
 import { readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { describe, it } from 'vitest';
-import { bytes, fixtureLiftradar, json, keep, SHARED } from '../core/fixtureFiles';
+import { bytes, fixtureLiftradar, json, keep, ridden, SHARED } from '../core/fixtureFiles';
 import { parseGpx } from '../core/gpx';
 import { prepare } from '../core/prepare';
 import { recognise } from '../core/ski';
@@ -52,7 +52,7 @@ describe('lift fixtures', () => {
     it(`builds the lifts of ${name}`, async () => {
       const prepared = prepare(parseGpx(readFileSync(join(SHARED, file), 'utf8'), basename(file)).points, 'ski');
       let day: Day = prepared;
-      if (matched) day = (await recognise(prepared, fixtureLiftradar())).day;
+      if (matched) day = ridden((await recognise(prepared, fixtureLiftradar())).day);
       const plan = planDay(day)!;
       const [cx, cy] = plan.centre;
       const grid = land(cx, cy, plan.halfM / plan.groundScale);

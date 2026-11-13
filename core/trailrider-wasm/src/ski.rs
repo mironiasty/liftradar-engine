@@ -3,7 +3,7 @@
 use crate::boundary::{day_of, to_json};
 use serde::Serialize;
 use serde_json::{Map, Value};
-use trailrider_core::ski::{self, Descents, LiftRide, Piste, RecognisedLift, Resort, SkiArea, SkiData, SkiLiftOut, SkiRun};
+use trailrider_core::ski::{self, Descents, LiftRide, Piste, RecognisedLift, Resort, ResortLift, SkiArea, SkiData, SkiLiftOut, SkiRun};
 use wasm_bindgen::prelude::*;
 
 fn flat(tiles: Vec<[u32; 2]>) -> Vec<u32> {
@@ -158,6 +158,7 @@ struct Finished<'a> {
     lifts: &'a Map<String, Value>,
     runs: &'a Map<String, Value>,
     recognised: &'a [RecognisedLift],
+    resort_lifts: &'a [ResortLift],
     pistes: &'a [Piste],
     descents: Option<&'a Descents>,
     attribution: Option<&'a str>,
@@ -176,6 +177,7 @@ impl SkiRecognition {
             lifts: &self.lifts,
             runs: &self.runs,
             recognised: &found.lifts,
+            resort_lifts: &found.resort_lifts,
             pistes: &found.pistes,
             descents: found.descents.as_ref(),
             attribution: found.credits(resort.as_ref()).then_some(self.attribution.as_str()),

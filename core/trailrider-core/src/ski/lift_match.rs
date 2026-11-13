@@ -1,8 +1,10 @@
 //! Which lift each ride went up: matched to the lifts on the map, and drawn where they really are
 //! (web/src/core/ski/lifts.ts). Lifts are their index in the merged data.
 
+use super::data::SkiData;
 use super::geo::{Frame, Polyline, bounds, median};
-use super::types::{LiftKind, LiftRide, Point2, RecognisedLift, SkiLift};
+use super::resort::ResortFinding;
+use super::types::{LiftKind, LiftRide, Point2, RecognisedLift, ResortLift, SkiLift};
 use crate::Day;
 use crate::samples::{Samples, State, lift_stretches};
 use std::collections::HashMap;
@@ -14,6 +16,10 @@ const CLOSE_M: f64 = 20.0; // ...or, this close, at least CLOSE_ALONG_M of it: a
 const CLOSE_ALONG_M: f64 = 150.0; // middle station, or a flatter stretch split it in two) is still on that lift
 const EXTEND_M: f64 = 25.0; // samples next to a ride this close to its lift's line, still going up it, are on it too
 const TWIN_M: f64 = 30.0; // lifts of a kind whose stations are both this close are one lift in the animation
+/// Lifts the animation has no look for, left off the resort: they would go up as chairlifts.
+const NOT_DRAWN: [&str; 3] = ["magic_carpet", "funicular", "railway"];
+/// Lifts no longer running, left off it too.
+const GONE: [&str; 2] = ["disused", "abandoned"];
 
 /// OpenSkiData's lift types as the engine's three kinds of lift; the others go up as chairlifts.
 pub fn lift_kind(kind: Option<&str>) -> LiftKind {
@@ -167,4 +173,46 @@ pub(super) fn recognised_lifts(day: &Day, lifts: &[SkiLift], rides: &[LiftRide])
             RecognisedLift { from: ride.from, to: ride.to, kind: lift_kind(lifts[ride.lift].kind.as_deref()), id, line: [mean(0), mean(1)] }
         })
         .collect()
+}
+
+/// The rest of the day's resort's lifts, each once: liftradar's resort's, or else those of the
+/// OpenSkiData areas of its name. Not the ones ridden, nor their twins; none the animation has no
+/// look for, nor any no longer running. The scene cuts them at the land's edge, as the ridden ones.
+pub(super) fn resort_lifts(day: &Day, data: &SkiData, rides: &[LiftRide], resort: &ResortFinding) -> Vec<ResortLift> {
+    let lifts = &data.lifts;
+    let of_resort: Box<dyn Fn(&SkiLift) -> bool> = match resort {
+        ResortFinding::LookUp { lr, .. } | ResortFinding::Found(Some(super::Resort { lr: Some(lr), .. })) => {
+            let lr = lr.clone();
+            Box::new(move |lift| lift.lr.as_deref() == Some(lr.as_str()))
+        }
+        ResortFinding::Found(Some(super::Resort { name, .. })) => {
+            let areas: Vec<usize> =
+                (0..data.areas.len()).filter(|&a| data.areas[a].lr.is_none() && data.areas[a].name.as_deref() == Some(name)).collect();
+            Box::new(move |lift| lift.areas.iter().any(|a| areas.contains(a)))
+        }
+        ResortFinding::Found(None) => return Vec::new(),
+    };
+    let frame = Frame::of(day);
+    let ends = |k: usize| {
+        let (b, t) = (lifts[k].bottom(), lifts[k].top());
+        [frame.local(b[0], b[1]), frame.local(t[0], t[1])]
+    };
+    let apart = |a: Point2, b: Point2| (a[0] - b[0]).hypot(a[1] - b[1]) * frame.ground;
+    let twins = |a: usize, b: usize| {
+        let ([a0, a1], [b0, b1]) = (ends(a), ends(b));
+        lift_kind(lifts[a].kind.as_deref()) == lift_kind(lifts[b].kind.as_deref()) && apart(a0, b0) <= TWIN_M && apart(a1, b1) <= TWIN_M
+    };
+    let mut taken: Vec<usize> = rides.iter().map(|r| r.lift).collect();
+    let mut out = Vec::new();
+    for (k, lift) in lifts.iter().enumerate() {
+        let drawn = !lift.kind.as_deref().is_some_and(|kind| NOT_DRAWN.contains(&kind));
+        let running = !lift.status.as_deref().is_some_and(|status| GONE.contains(&status));
+        if !drawn || !running || lift.c.len() < 2 || !of_resort(lift) || taken.iter().any(|&t| t == k || twins(k, t)) {
+            continue;
+        }
+        taken.push(k);
+        let id = lift.osm.clone().unwrap_or_else(|| format!("resort-lift-{k}"));
+        out.push(ResortLift { kind: lift_kind(lift.kind.as_deref()), id, line: ends(k) });
+    }
+    out
 }

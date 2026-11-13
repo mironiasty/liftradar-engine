@@ -162,6 +162,7 @@ impl DayLoader {
             day.meta.lifts = (!found.lifts.is_empty()).then_some(found.lifts);
             day.meta.pistes = (!found.pistes.is_empty()).then_some(found.pistes);
         }
+        state.day.meta.resort_lifts = (!found.resort_lifts.is_empty()).then_some(found.resort_lifts);
         resort.map(|r| r.name)
     }
 

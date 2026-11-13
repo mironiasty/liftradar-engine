@@ -8,7 +8,7 @@ process.env.TZ = 'Europe/Warsaw';
 import { readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { describe, it } from 'vitest';
-import { bytes, fixtureLiftradar, json, keep, SHARED } from '../core/fixtureFiles';
+import { bytes, fixtureLiftradar, json, keep, ridden, SHARED } from '../core/fixtureFiles';
 import { parseGpx } from '../core/gpx';
 import type { Activity } from '../core/model';
 import { prepare } from '../core/prepare';
@@ -43,7 +43,7 @@ describe('plan fixtures', () => {
 
     it(`plans ${name}`, async () => {
       const prepared = prepare(parseGpx(readFileSync(join(SHARED, file), 'utf8'), basename(file)).points, activity);
-      const { day } = activity === 'ski' ? await recognise(prepared, fixtureLiftradar()) : { day: prepared };
+      const day = activity === 'ski' ? ridden((await recognise(prepared, fixtureLiftradar())).day) : prepared;
       const plan = planDay(day);
       if (!plan) {
         keep(dir, 'plan.json', json(null));
