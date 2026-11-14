@@ -4,6 +4,7 @@ import android.opengl.GLSurfaceView
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -32,23 +33,31 @@ data class Playhead(
  * is on the main thread, up to PLAYHEAD_HZ times a second while it moves.
  */
 @Composable
-fun LivePreview(scene: Scene, modifier: Modifier = Modifier, onPlayhead: (Playhead) -> Unit) {
+fun LivePreview(
+    scene: Scene,
+    modifier: Modifier = Modifier,
+    /** Hears a picture of the day once its panorama is on, for Biblioteka's card, on the GL thread. */
+    onPicture: ((android.graphics.Bitmap) -> Unit)? = null,
+    onPlayhead: (Playhead) -> Unit,
+) {
     val density = LocalDensity.current.density
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val view = remember(scene) { arrayOfNulls<GLSurfaceView>(1) }
-    AndroidView(
-        modifier = modifier,
-        factory = { context ->
-            GLSurfaceView(context).apply {
-                setEGLContextClientVersion(3)
-                preserveEGLContextOnPause = true
-                val surface = this
-                // The controls redraw the whole screen around the preview, so they hear of it
-                // only when it changed, and moving, at most PLAYHEAD_HZ times a second.
-                var told: Playhead? = null
-                var toldAt = 0L
-                setRenderer(
-                    DayRenderer(scene, density) { frame: Frame ->
+    // A view of its own for each scene: the renderer is made with the view, so a day made again
+    // (another map or sport, picked on Gotowe) would otherwise go on playing the one before.
+    key(scene) {
+        AndroidView(
+            modifier = modifier,
+            factory = { context ->
+                GLSurfaceView(context).apply {
+                    setEGLContextClientVersion(3)
+                    preserveEGLContextOnPause = true
+                    val surface = this
+                    // The controls redraw the whole screen around the preview, so they hear of it
+                    // only when it changed, and moving, at most PLAYHEAD_HZ times a second.
+                    var told: Playhead? = null
+                    var toldAt = 0L
+                    val renderer = DayRenderer(scene, density) { frame: Frame ->
                         val head = Playhead(frame.clipS, frame.totalS, frame.doneFraction, frame.playing, frame.whereabout)
                         val now = System.nanoTime()
                         val last = told
@@ -60,13 +69,15 @@ fun LivePreview(scene: Scene, modifier: Modifier = Modifier, onPlayhead: (Playhe
                             toldAt = now
                             surface.post { onPlayhead(head) }
                         }
-                    },
-                )
-                renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
-                view[0] = this
-            }
-        },
-    )
+                    }
+                    renderer.onPicture = onPicture
+                    setRenderer(renderer)
+                    renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+                    view[0] = this
+                }
+            },
+        )
+    }
     DisposableEffect(lifecycle, scene) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {

@@ -43,11 +43,11 @@ enum LoadError: Error {
     case tiles
 }
 
-/// A day ready to play, the resort it was at, if any, and the credit its maps need, if any.
+/// A day ready to play, the resort it was at, if any, and the credit its maps need.
 struct LoadedDay {
     let scene: Scene
     let resort: String?
-    /// The lifts' and pistes' OpenSkiData, or the ride's OpenStreetMap tiles: shown over the day.
+    /// The terrain's, with the lifts' and pistes' OpenSkiData or the ride's OpenStreetMap tiles: shown over the day.
     var credit: String? = nil
     var loader: DayLoader? = nil
     var world: World = .cartoon
@@ -82,7 +82,7 @@ enum DayLoading {
         let streetMap = await fetchStreetMap(loader) { progress(0.75 + 0.2 * $0) }
         guard let scene = try? loader.scene(world: world) else { throw LoadError.unreadable }
         progress(1)
-        let credit = streetMap ? L10n.mapCredit : skiData ? L10n.skiCredit : nil
+        let credit = streetMap ? L10n.mapCredit : skiData ? L10n.skiCredit : L10n.terrainCredit
         return LoadedDay(scene: scene, resort: resort, credit: credit, loader: loader, world: world)
     }
 

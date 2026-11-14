@@ -37,6 +37,10 @@ class DayRenderer(
     private val onFrame: (Frame) -> Unit,
 ) : GLSurfaceView.Renderer {
     private val fantasy = scene.world() == World.FANTASY
+
+    /** Hears a picture of the day once the panorama is on ([PICTURE_AT_S] in), for Biblioteka's card; then let go. */
+    @Volatile
+    var onPicture: ((Bitmap) -> Unit)? = null
     /** The realistic map (docs/realistic-plan.md): its land, sky, model light and finish. */
     private val realistic = scene.world() == World.REALISTIC
     private val snow = scene.ground() == Ground.SNOW
@@ -251,7 +255,29 @@ class DayRenderer(
         perf.coreEnd()
         onFrame(f)
         draw(f, (now / 1e9 % 10_000).toFloat())
+        onPicture?.let { hear ->
+            if (f.clipS >= PICTURE_AT_S && width > 0 && height > 0) {
+                onPicture = null
+                hear(picture())
+            }
+        }
         perf.end(width, height)
+    }
+
+    /** The frame just drawn on the screen, in the card's shape, from its middle, small (web preview.ts keepPicture). */
+    private fun picture(): Bitmap {
+        val pixels = ByteBuffer.allocateDirect(width * height * 4).order(ByteOrder.nativeOrder())
+        glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels)
+        val frame = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply { copyPixelsFromBuffer(pixels.rewind()) }
+        // GL's rows go up from the bottom: the middle cut out in the card's shape, turned the right way up.
+        val scale = minOf(width.toFloat() / PICTURE_W, height.toFloat() / PICTURE_H)
+        val (w, h) = (PICTURE_W * scale).toInt() to (PICTURE_H * scale).toInt()
+        val flip = android.graphics.Matrix().apply {
+            postScale(PICTURE_W.toFloat() / w, -PICTURE_H.toFloat() / h)
+        }
+        val picture = Bitmap.createBitmap(frame, (width - w) / 2, (height - h) / 2, w, h, flip, true)
+        frame.recycle()
+        return picture
     }
 
     /**
@@ -712,6 +738,11 @@ class DayRenderer(
     }
 
     private companion object {
+        /** When the card's picture is taken: the opening panorama, once its first frames are drawn (web preview.ts). */
+        const val PICTURE_AT_S = 0.5
+        /** The card's picture, in its card's shape (web preview.ts PICTURE_W, PICTURE_H). */
+        const val PICTURE_W = 480
+        const val PICTURE_H = 270
         const val SAMPLES = 4
         const val SHADOW_STRIPS = 8
         val SUN_JUMP = kotlin.math.cos(Math.toRadians(1.0)).toFloat() // further than this, all strips at once

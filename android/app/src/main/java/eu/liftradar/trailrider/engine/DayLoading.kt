@@ -35,8 +35,8 @@ sealed class LoadError(message: String) : Exception(message) {
 }
 
 /**
- * A day ready to play, the resort it was at, if any, and the credit its maps need, if any: the
- * lifts' and pistes' OpenSkiData, or the ride's OpenStreetMap tiles, shown over the day.
+ * A day ready to play, the resort it was at, if any, and the credit its maps need, shown over the
+ * day: the terrain's, with the lifts' and pistes' OpenSkiData or the ride's OpenStreetMap tiles.
  */
 class LoadedDay(
     val scene: Scene,
@@ -80,7 +80,7 @@ object DayLoading {
                 throw LoadError.Unreadable(e.toString())
             }
             progress(1.0)
-            LoadedDay(scene, resort, if (streetMap) R.string.map_credit else if (skiData) R.string.ski_credit else null, loader, world)
+            LoadedDay(scene, resort, if (streetMap) R.string.map_credit else if (skiData) R.string.ski_credit else R.string.terrain_credit, loader, world)
         }
 
     /**

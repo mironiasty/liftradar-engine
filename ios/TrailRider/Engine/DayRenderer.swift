@@ -1,5 +1,6 @@
 import CoreGraphics
 import MetalKit
+import UIKit
 import SwiftUI
 
 /// Where the replay is, as the controls around the preview show it.
@@ -64,6 +65,12 @@ private struct ModelUniforms {
 final class DayRenderer: NSObject, MTKViewDelegate {
     private let scene: Scene
     private let onFrame: (Frame) -> Void
+    /// Hears a picture of the day once the panorama is on (`pictureAtS` in), for Biblioteka's card; then let go.
+    var onPicture: ((UIImage) -> Void)?
+    /// When the card's picture is taken: the opening panorama, once its first frames are drawn (web preview.ts).
+    private static let pictureAtS: Float = 0.5
+    /// The card's picture, in its card's shape, from the middle of the frame (web preview.ts PICTURE_W, PICTURE_H).
+    private static let pictureSize = (w: 480, h: 270)
     private let device: MTLDevice
     let queue: MTLCommandQueue
     private let fantasy: Bool
@@ -300,8 +307,39 @@ final class DayRenderer: NSObject, MTKViewDelegate {
         let f = scene.frame(dt: dt, width: Double(points.width), height: Double(points.height))
         onFrame(f)
         encode(f, into: drawable.texture, commands, points: points, time: now)
+        if let onPicture, Float(f.clipS) >= Self.pictureAtS {
+            self.onPicture = nil
+            picture(f, commands, points: points, time: now, then: onPicture)
+        }
         commands.present(drawable)
         commands.commit()
+    }
+
+    /// Draws `f` once more, small, into a texture the CPU can read, and hands it over as a picture
+    /// in the card's shape when the GPU is done.
+    private func picture(_ f: Frame, _ commands: MTLCommandBuffer, points: CGSize, time: Double, then: @escaping (UIImage) -> Void) {
+        let (pw, ph) = Self.pictureSize
+        // The frame's own shape, as wide as the picture at least, so the middle can be cut out.
+        let scale = max(Double(pw) / points.width, Double(ph) / points.height)
+        let (w, h) = (Int((points.width * scale).rounded()), Int((points.height * scale).rounded()))
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Self.colorFormat, width: w, height: h, mipmapped: false)
+        d.usage = [.renderTarget, .shaderRead]
+        d.storageMode = .shared
+        guard let texture = device.makeTexture(descriptor: d) else { return }
+        encode(f, into: texture, commands, points: points, time: time)
+        commands.addCompletedHandler { _ in
+            var bytes = [UInt8](repeating: 0, count: w * h * 4)
+            texture.getBytes(&bytes, bytesPerRow: w * 4, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
+            let info = CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+            guard let provider = CGDataProvider(data: Data(bytes) as CFData),
+                let image = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4,
+                                    space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: info, provider: provider,
+                                    decode: nil, shouldInterpolate: true, intent: .defaultIntent),
+                let middle = image.cropping(to: CGRect(x: (w - pw) / 2, y: (h - ph) / 2, width: pw, height: ph))
+            else { return }
+            let picture = UIImage(cgImage: middle)
+            DispatchQueue.main.async { then(picture) }
+        }
     }
 
     /// Draws a frame into `target`: the screen's drawable, or a video's picture (VideoRecorder).
@@ -705,6 +743,8 @@ final class DayRenderer: NSObject, MTKViewDelegate {
 /// is on the main thread, up to `playheadHz` times a second while it moves.
 struct LivePreview: UIViewRepresentable {
     let scene: Scene
+    /// Hears a picture of the day once its panorama is on, for Biblioteka's card.
+    var onPicture: ((UIImage) -> Void)?
     let onPlayhead: (Playhead) -> Void
 
     /// The controls redraw the whole screen around the preview, so they hear of it only when it
@@ -740,6 +780,7 @@ struct LivePreview: UIViewRepresentable {
                 DispatchQueue.main.async { onPlayhead(head) }
             }
         }
+        coordinator.renderer?.onPicture = onPicture
         view.delegate = context.coordinator.renderer
         return view
     }

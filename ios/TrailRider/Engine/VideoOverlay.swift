@@ -34,6 +34,9 @@ final class VideoOverlay {
     private static let previewPx: CGFloat = 420
     /// A 9:16 video is narrow for its size: its chips are this much smaller, as the preview's.
     private static let tallChips: CGFloat = 0.75
+    /// Our logo and name, and the maps' credit, in preview pixels (web/src/preview/overlay.ts: BRAND, CREDIT).
+    private enum Brand { static let icon: CGFloat = 18, font: CGFloat = 9, pad: CGFloat = 3, padLeft: CGFloat = 6, margin: CGFloat = 10 }
+    private enum Credit { static let font: CGFloat = 8, line: CGFloat = 10, padX: CGFloat = 4, padY: CGFloat = 1.5, margin: CGFloat = 8, gap: CGFloat = 8 }
     private static let chipBg = UIColor(red: 15 / 255, green: 30 / 255, blue: 43 / 255, alpha: 0.85)
     private static let accentOnDark = UIColor(red: 0x5F / 255, green: 0xE0 / 255, blue: 0xD2 / 255, alpha: 1)
     private static let dots: [String: UIColor] = [
@@ -52,8 +55,8 @@ final class VideoOverlay {
         cu = height > width ? u * Self.tallChips : u
         margin = 16 * u
         chipFont = UIFont(name: "Barlow-SemiBold", size: 14 * cu) ?? .boldSystemFont(ofSize: 14 * cu)
-        brandFont = UIFont(name: "Unbounded-Bold", size: 13 * u) ?? .boldSystemFont(ofSize: 13 * u)
-        creditFont = UIFont(name: "Barlow-Regular", size: 11 * u) ?? .systemFont(ofSize: 11 * u)
+        brandFont = UIFont(name: "Unbounded-Bold", size: Brand.font * cu) ?? .boldSystemFont(ofSize: Brand.font * cu)
+        creditFont = UIFont(name: "Barlow-Regular", size: Credit.font * u) ?? .systemFont(ofSize: Credit.font * u)
         let font = chipFont
         digitW = (0...9).map { ("\($0)" as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
     }
@@ -73,8 +76,8 @@ final class VideoOverlay {
         UIGraphicsPushContext(context)
         defer { UIGraphicsPopContext() }
         drawChips(chips)
-        drawBrand()
-        if let credit { drawCredit(credit) }
+        let brandEnd = drawBrand()
+        if let credit { drawCredit(credit, after: brandEnd) }
     }
 
     private func width(_ text: String, _ font: UIFont) -> CGFloat { (text as NSString).size(withAttributes: [.font: font]).width }
@@ -152,30 +155,38 @@ final class VideoOverlay {
         }
     }
 
-    /// Our logo and name, bottom left.
-    private func drawBrand() {
-        let size = 26 * u
+    /// Our logo and name, bottom left: as small as the chips on a narrow video. Returns where it ends on the right.
+    private func drawBrand() -> CGFloat {
+        let (size, pad) = (Brand.icon * cu, Brand.pad * cu)
         let (trail, rider) = (width("TRAIL", brandFont), width("RIDER", brandFont))
-        let brandH = size + 8 * u
-        let brandW = 4 * u + size + 8 * u + trail + rider + 12 * u
-        let by = height - margin - brandH
-        pill(CGRect(x: margin, y: by, width: brandW, height: brandH))
-        logo?.draw(in: CGRect(x: margin + 4 * u, y: by + 4 * u, width: size, height: size))
-        let tx = margin + 4 * u + size + 8 * u
-        let y = middle(brandFont, by + brandH / 2 + u)
+        let brandH = size + 2 * pad
+        let padLeft = Brand.padLeft * cu // keeps the icon clear of the pill's round end
+        let brandW = padLeft + size + 2 * pad + trail + rider + 3 * pad
+        let (bx, by) = (Brand.margin * cu, height - Brand.margin * cu - brandH)
+        pill(CGRect(x: bx, y: by, width: brandW, height: brandH))
+        logo?.draw(in: CGRect(x: bx + padLeft, y: by + pad, width: size, height: size))
+        let tx = bx + padLeft + size + 2 * pad
+        let y = middle(brandFont, by + brandH / 2 + 0.6 * cu)
         ("TRAIL" as NSString).draw(at: CGPoint(x: tx, y: y), withAttributes: [.font: brandFont, .foregroundColor: UIColor.white])
         ("RIDER" as NSString).draw(at: CGPoint(x: tx + trail, y: y), withAttributes: [.font: brandFont, .foregroundColor: Self.accentOnDark])
+        return bx + brandW
     }
 
-    /// The maps' credit, bottom right.
-    private func drawCredit(_ text: String) {
-        let w = width(text, creditFont) + 12 * u
-        let ch = 18 * u
-        let r = CGRect(x: width - 10 * u - w, y: height - 8 * u - ch, width: w, height: ch)
+    /// The maps' credit, bottom right, beside the logo: over two lines, broken between its sources, when one is too long.
+    private func drawCredit(_ text: String, after brandEnd: CGFloat) {
+        let (pad, lineH, right) = (Credit.padX * u, Credit.line * u, Credit.margin * u)
+        let room = width - right - (brandEnd + Credit.gap * u) - 2 * pad
+        let lines = creditLines(text) { width($0, creditFont) <= room }
+        let w = (lines.map { width($0, creditFont) }.max() ?? 0) + 2 * pad
+        let ch = CGFloat(lines.count) * lineH + 2 * Credit.padY * u
+        let r = CGRect(x: width - right - w, y: height - right - ch, width: w, height: ch)
         UIColor(white: 1, alpha: 0.85).setFill()
-        UIBezierPath(roundedRect: r, cornerRadius: 4 * u).fill()
+        UIBezierPath(roundedRect: r, cornerRadius: 3 * u).fill()
         let color = UIColor(red: 0x33 / 255, green: 0x33 / 255, blue: 0x33 / 255, alpha: 1)
-        (text as NSString).draw(at: CGPoint(x: r.minX + 6 * u, y: middle(creditFont, r.midY + 0.5 * u)), withAttributes: [.font: creditFont, .foregroundColor: color])
+        for (i, line) in lines.enumerated() {
+            let y = middle(creditFont, r.minY + Credit.padY * u + (CGFloat(i) + 0.5) * lineH + 0.4 * u)
+            (line as NSString).draw(at: CGPoint(x: r.maxX - pad - width(line, creditFont), y: y), withAttributes: [.font: creditFont, .foregroundColor: color])
+        }
     }
 
     private func pill(_ r: CGRect) {
@@ -185,4 +196,21 @@ final class VideoOverlay {
 
     /// Where a line's top goes for the line to sit centred on `y`, as canvas's `textBaseline = 'middle'`.
     private func middle(_ font: UIFont, _ y: CGFloat) -> CGFloat { y - font.lineHeight / 2 }
+}
+
+/// The credit's lines: all on one when it fits, else broken between its sources (at " · "), as
+/// many on each line as fit (web/src/preview/credit.ts).
+func creditLines(_ text: String, fits: (String) -> Bool) -> [String] {
+    var lines: [String] = []
+    var line = ""
+    for part in text.components(separatedBy: " · ") {
+        let longer = line.isEmpty ? part : "\(line) · \(part)"
+        if line.isEmpty || fits(longer) {
+            line = longer
+        } else {
+            lines.append(line)
+            line = part
+        }
+    }
+    return lines + [line]
 }
