@@ -6,10 +6,17 @@
 import * as core from '../core/wasm/core.js';
 import type { DayMeta } from './common.ts';
 import type { HeightGrid } from './heights.ts';
-import type { LiftParts } from './meshes.ts';
+import { type LiftParts, partKey } from './meshes.ts';
 import type { LiftType, Pylon, Stage, Station, Vec3 } from './stage.ts';
 
-const KINDS: LiftType[] = ['chair', 'gondola', 'tbar'];
+const KINDS: LiftType[] = ['chair', 'gondola', 'tbar', 'platter', 'jbar', 'ropetow', 'carpet', 'tram', 'funicular']; // the core's numbers
+
+/**
+ * How the lifts are rigged where it isn't a day's (the core's LiftStyle): a resort on its own, its
+ * cables `followGround` from pylon to pylon `pylonM` metres apart, chairs at `idleRate` times their speed;
+ * `allKinds`: every kind as itself (the realistic map), else only the first three (the cartoon and fantasy maps).
+ */
+export type LiftStyle = { followGround?: boolean; pylonM?: number; idleRate?: number; allKinds?: boolean };
 
 /**
  * The lifts ridden that day, over `grid`'s land, sized as look.json's `lift3d` with a cartoon unit
@@ -27,6 +34,7 @@ export function buildLifts(
   dayStart: number,
   pxM: number,
   people: number,
+  style: LiftStyle = {},
 ) {
   const lifts = core.buildLifts(
     JSON.stringify(meta),
@@ -40,17 +48,19 @@ export function buildLifts(
       people,
       pxM,
       grid: [grid.n, grid.x0, grid.y0, grid.step],
+      ...style,
     }),
   );
   const { stations, pylons, kinds } = JSON.parse(lifts.json()) as {
     stations: (Station & { kind: LiftType })[];
-    pylons: (Pylon & { kind: LiftType })[];
-    kinds: [LiftType, number][];
+    pylons: (Pylon & { kind: LiftType; variant?: number })[];
+    kinds: [LiftType, number, number][];
   };
-  // Each kind of lift's models, for createLiftsStage.
-  const parts: Partial<Record<LiftType, LiftParts>> = {};
-  for (const [kind, chairs] of kinds) {
-    parts[kind] = { pylons: pylons.filter((p) => p.kind === kind), stations: stations.filter((st) => st.kind === kind), chairs };
+  // Each kind of lift's models, each variant on its own (partKey), for createLiftsStage.
+  const parts: Record<string, LiftParts> = {};
+  for (const [kind, variant, chairs] of kinds) {
+    const of = (x: { kind: LiftType; variant?: number }) => x.kind === kind && (x.variant ?? 0) === variant;
+    parts[partKey(kind, variant)] = { kind, variant, pylons: pylons.filter(of), stations: stations.filter(of), chairs };
   }
   const flat = lifts.paths();
   const paths = Array.from({ length: flat.length / 3 }, (_, k): Vec3 => [flat[k * 3]!, flat[k * 3 + 1]!, flat[k * 3 + 2]!]);
@@ -58,14 +68,15 @@ export function buildLifts(
   /** The chairs at replay time t. They are all empty, except yours while you are going up. */
   const placeChairs = (stage: Stage, t: number, watched: number, swayTime: number, skied: boolean, dt: number) => {
     const chairs = lifts.placeChairs(t, watched, swayTime, skied, dt);
-    for (let k = 0; k < chairs.length; k += 8) {
-      const [x, y, z, yaw, pitch, occupied, kind, stretch] = chairs.subarray(k, k + 8);
+    for (let k = 0; k < chairs.length; k += 9) {
+      const [x, y, z, yaw, pitch, occupied, kind, stretch, variant] = chairs.subarray(k, k + 9);
       stage.chair({
         at: [x!, y!, z!],
         yaw: yaw!,
         pitch: pitch!,
         occupied: occupied === 1,
         kind: KINDS[kind!],
+        ...(variant ? { variant } : {}),
         ...(Number.isNaN(stretch) ? {} : { stretch: stretch! }),
       });
     }

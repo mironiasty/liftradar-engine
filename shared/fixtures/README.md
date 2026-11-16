@@ -133,7 +133,7 @@ unrecorded.
 | `lifts.json` | The `stations` (`kind` 0 chair, 1 gondola, 2 T-bar) and each kind's `parts`: pylons, stations and how many chairs |
 | `cables.f32` | The cables, as `buildLifts` gives them to the scene: two points a piece, `x, y, z, 0` each |
 | `paths.f64` | Every lift's line, sampled, `x, y, z` each, for trees to keep clear of |
-| `chairs.f64` | Each frame's chairs: how many, then `x, y, z, yaw, pitch, occupied, kind, stretch` (NaN for none) each |
+| `chairs.f64` | Each frame's chairs: how many, then `x, y, z, yaw, pitch, occupied, kind, stretch` (NaN for none), `variant` (which of its kind's carriers, 0 on a map with three kinds) each |
 | `riders.json` | Each frame's replay time, the lift you ride (-1 for none) and how far up it, and where you are on it |
 
 The frames are `lifts.test.ts`'s: replay time across the day, real seconds since the frame before

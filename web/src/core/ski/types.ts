@@ -28,6 +28,14 @@ export interface SkiLift {
   areas: SkiArea[];
   /** Bottom station first: [lon, lat, elevation]. */
   c: Position[];
+  /** Seats a chair, places a cabin. */
+  occupancy?: number;
+  /** People an hour. */
+  capacity?: number;
+  /** The ride, in seconds. */
+  duration?: number;
+  bubble?: boolean;
+  tunnel?: boolean;
 }
 
 /** A piste or trail as a tile has it: a line, or an area's rings. */
@@ -40,6 +48,8 @@ export interface SkiRun {
   /** Its number on the signs. */
   ref?: string;
   osm?: string;
+  /** The liftradar resort, <country>/<id>. */
+  lr?: string;
   c?: [number, number][];
   poly?: [number, number][][];
 }

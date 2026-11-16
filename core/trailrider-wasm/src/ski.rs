@@ -64,6 +64,11 @@ fn lift_out<'a>(data: &'a SkiData, k: usize) -> SkiLiftOut<'a> {
         lr: &lift.lr,
         areas: lift.areas.iter().map(|&a| &data.areas[a]).collect(),
         c: &lift.c,
+        occupancy: &lift.occupancy,
+        capacity: &lift.capacity,
+        duration: &lift.duration,
+        bubble: &lift.bubble,
+        tunnel: &lift.tunnel,
     }
 }
 
@@ -101,6 +106,14 @@ impl SkiTiles {
             runs: &data.runs,
             attribution: &data.attribution,
         })
+    }
+
+    /// A liftradar resort's lifts (`lr`, <country>/<id>) with no day, as JSON (ResortLift in
+    /// animation-api.d.ts): in the units of `origin` and `unit_m`, as a day's meta has them, at latitude `lat`.
+    #[wasm_bindgen(js_name = resortLifts)]
+    pub fn resort_lifts(&self, lr: &str, origin: &[f64], unit_m: f64, lat: f64) -> Result<String, JsError> {
+        let [x, y] = origin else { return Err(JsError::new("origin is x, y")) };
+        Ok(to_json(&ski::lifts_of_resort(&self.data, lr, [*x, *y], unit_m, lat)))
     }
 
     /// What the day is recognised as on these tiles.

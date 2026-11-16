@@ -27,6 +27,11 @@ impl Frame {
         Frame { ground: (lat * PI / 180.0).cos(), origin: day.meta.origin, unit_m }
     }
 
+    /// A frame of its own, not a day's: `origin` and `unit_m` as a day's meta has them, at latitude `lat`.
+    pub(super) fn at(origin: Point2, unit_m: f64, lat: f64) -> Frame {
+        Frame { ground: (lat * PI / 180.0).cos(), origin, unit_m }
+    }
+
     /// A [lon, lat] in the samples' units.
     pub(super) fn local(&self, lon: f64, lat: f64) -> Point2 {
         let [mx, my] = mercator(lon, lat);

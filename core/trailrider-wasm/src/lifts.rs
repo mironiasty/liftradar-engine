@@ -2,7 +2,7 @@
 
 use crate::boundary::{day_of, from_json, grid_of, place_out, to_json};
 use serde::{Deserialize, Serialize};
-use trailrider_core::lift_scene::{Pylon, Station};
+use trailrider_core::lift_scene::{LiftStyle, Pylon, Station};
 use wasm_bindgen::prelude::*;
 
 #[derive(Deserialize)]
@@ -16,6 +16,17 @@ struct LiftSettings {
     px_m: f64,
     /// The land's n, x0, y0, step.
     grid: [f64; 4],
+    /// A resort on its own (LiftStyle): the cable along the ground, pylons this many metres apart,
+    /// chairs at this many times their speed. A day's when left out.
+    #[serde(default)]
+    follow_ground: bool,
+    #[serde(default)]
+    pylon_m: Option<f64>,
+    #[serde(default)]
+    idle_rate: Option<f64>,
+    /// Every kind of lift as itself (the realistic map); the first three only when left out.
+    #[serde(default)]
+    all_kinds: bool,
 }
 
 /// The day's lifts, and their cables as they run. Free it when the scene goes.
@@ -24,12 +35,12 @@ pub struct Lifts {
     pub(crate) lifts: trailrider_core::lift_scene::Lifts,
 }
 
-/// What `json` writes: each kind with its chair count as `[name, chairs]`.
+/// What `json` writes: each kind and variant with its chair count as `[name, variant, chairs]`.
 #[derive(Serialize)]
 struct LiftsOut<'a> {
     stations: &'a [Station],
     pylons: &'a [Pylon],
-    kinds: Vec<(&'static str, usize)>,
+    kinds: Vec<(&'static str, u8, usize)>,
 }
 
 /// The lifts of a day: its meta, its plan's samples, its heights, the land's heights (row by row),
@@ -38,7 +49,8 @@ struct LiftsOut<'a> {
 pub fn build_lifts(meta: &str, samples: &[f32], altitude: &[f32], land: Vec<f32>, settings: &str) -> Result<Lifts, JsError> {
     let day = day_of(meta, samples, altitude)?;
     let s: LiftSettings = from_json("lift settings", settings)?;
-    let lifts = trailrider_core::lift_scene::Lifts::build(
+    let style = LiftStyle { follow_ground: s.follow_ground, pylon_m: s.pylon_m, idle_rate: s.idle_rate, all_kinds: s.all_kinds };
+    let lifts = trailrider_core::lift_scene::Lifts::build_styled(
         &day.meta,
         &day.samples,
         &day.altitude,
@@ -48,6 +60,7 @@ pub fn build_lifts(meta: &str, samples: &[f32], altitude: &[f32], land: Vec<f32>
         s.day_start,
         s.px_m,
         s.people,
+        style,
     );
     Ok(Lifts { lifts })
 }
@@ -59,7 +72,7 @@ impl Lifts {
         to_json(&LiftsOut {
             stations: &self.lifts.stations,
             pylons: &self.lifts.pylons,
-            kinds: self.lifts.kinds().into_iter().map(|k| (k.kind.as_str(), k.chairs)).collect(),
+            kinds: self.lifts.kinds().into_iter().map(|k| (k.kind.as_str(), k.variant, k.chairs)).collect(),
         })
     }
 

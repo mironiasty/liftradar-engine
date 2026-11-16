@@ -49,6 +49,20 @@ pub(super) struct TileLift {
     pub areas: Vec<usize>,
     /// Bottom station first: [lon, lat] or [lon, lat, elevation].
     pub c: Vec<Vec<f64>>,
+    /// Seats a chair, places a cabin (OpenSkiData's occupancy).
+    #[serde(default)]
+    pub occupancy: Option<u32>,
+    /// People an hour.
+    #[serde(default)]
+    pub capacity: Option<f64>,
+    /// The ride from station to station, in seconds.
+    #[serde(default)]
+    pub duration: Option<f64>,
+    #[serde(default)]
+    pub bubble: Option<bool>,
+    /// Underground, or (a magic carpet) under a gallery.
+    #[serde(default)]
+    pub tunnel: Option<bool>,
 }
 
 /// A lift with its areas, as indices into the merged data's areas.
@@ -64,6 +78,11 @@ pub struct SkiLift {
     pub status: Option<String>,
     pub areas: Vec<usize>,
     pub c: Vec<Vec<f64>>,
+    pub occupancy: Option<u32>,
+    pub capacity: Option<f64>,
+    pub duration: Option<f64>,
+    pub bubble: Option<bool>,
+    pub tunnel: Option<bool>,
 }
 
 impl SkiLift {
@@ -92,6 +111,16 @@ pub struct SkiLiftOut<'a> {
     pub lr: &'a Option<String>,
     pub areas: Vec<&'a SkiArea>,
     pub c: &'a Vec<Vec<f64>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub occupancy: &'a Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub capacity: &'a Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub duration: &'a Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bubble: &'a Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tunnel: &'a Option<bool>,
 }
 
 /// A piste or trail as a tile has it: a line, or an area's rings.
@@ -111,6 +140,9 @@ pub struct SkiRun {
     pub reference: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub osm: Option<String>,
+    /// The liftradar resort it belongs to, <country>/<id>.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lr: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub c: Option<Vec<Point2>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -158,7 +190,8 @@ impl PisteColour {
 }
 
 /// The kinds of lift the engine has models for. As a number (`kind as u8`), as the web's flat
-/// arrays and the lifts fixtures have it: 0 chair, 1 gondola, 2 T-bar.
+/// arrays and the lifts fixtures have it: 0 chair, 1 gondola, 2 T-bar, 3 platter, 4 J-bar, 5 rope tow, 6 magic carpet, 7 aerial
+/// tramway, 8 funicular (and railway).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 #[repr(u8)]
@@ -166,10 +199,32 @@ pub enum LiftKind {
     Chair = 0,
     Gondola = 1,
     Tbar = 2,
+    /// A button lift: one pole with a disc between your legs.
+    Platter = 3,
+    /// A T-bar with its bar to one side only.
+    Jbar = 4,
+    /// A rope you hold, low over the snow on short posts.
+    Ropetow = 5,
+    /// A conveyor belt on the snow.
+    Carpet = 6,
+    /// An aerial tramway (OpenSkiData's cable_car): two big cabins shuttling on their own ropes.
+    Tram = 7,
+    /// A funicular or a railway: cars shuttling on a track on the ground, along the map's line.
+    Funicular = 8,
 }
 
 impl LiftKind {
-    pub const ALL: [LiftKind; 3] = [LiftKind::Chair, LiftKind::Gondola, LiftKind::Tbar];
+    pub const ALL: [LiftKind; 9] = [
+        LiftKind::Chair,
+        LiftKind::Gondola,
+        LiftKind::Tbar,
+        LiftKind::Platter,
+        LiftKind::Jbar,
+        LiftKind::Ropetow,
+        LiftKind::Carpet,
+        LiftKind::Tram,
+        LiftKind::Funicular,
+    ];
 
     /// Its name, as serde writes it.
     pub fn as_str(self) -> &'static str {
@@ -177,6 +232,39 @@ impl LiftKind {
             LiftKind::Chair => "chair",
             LiftKind::Gondola => "gondola",
             LiftKind::Tbar => "tbar",
+            LiftKind::Platter => "platter",
+            LiftKind::Jbar => "jbar",
+            LiftKind::Ropetow => "ropetow",
+            LiftKind::Carpet => "carpet",
+            LiftKind::Tram => "tram",
+            LiftKind::Funicular => "funicular",
+        }
+    }
+
+    /// Pulled along on the snow, standing, by a strap that pays out to it: a T-bar, J-bar or platter.
+    pub fn drags(self) -> bool {
+        matches!(self, LiftKind::Tbar | LiftKind::Jbar | LiftKind::Platter)
+    }
+
+    /// On the ground rather than hanging from a cable over it.
+    pub fn on_ground(self) -> bool {
+        matches!(self, LiftKind::Ropetow | LiftKind::Carpet | LiftKind::Funicular)
+    }
+
+    /// Its cars go up and come back down the same way, stopping at each end, rather than round a loop.
+    pub fn shuttles(self) -> bool {
+        matches!(self, LiftKind::Tram | LiftKind::Funicular)
+    }
+
+    /// What a world with only the first three kinds draws it as (the cartoon and fantasy maps): a
+    /// T-bar for every lift on the snow, a gondola for a tramway and a funicular. None for a magic
+    /// carpet or a funicular nobody rode, left off as they always were.
+    pub fn in_three_kinds(self, ridden: bool) -> Option<LiftKind> {
+        match self {
+            LiftKind::Chair | LiftKind::Gondola | LiftKind::Tbar => Some(self),
+            LiftKind::Carpet | LiftKind::Funicular if !ridden => None,
+            LiftKind::Tram | LiftKind::Funicular => Some(LiftKind::Gondola),
+            _ => Some(LiftKind::Tbar),
         }
     }
 }
@@ -194,6 +282,27 @@ pub struct Piste {
     pub also: Option<PisteColour>,
 }
 
+/// What the map says a lift is, beyond the kind the engine draws it as: OpenSkiData's type, its
+/// seats, whether it has a bubble or runs in a tunnel, and its speed. Unset where the map doesn't say.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct LiftFacts {
+    /// chair_lift, gondola, cable_car, platter, magic_carpet, funicular…
+    #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
+    pub lift_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seats: Option<u32>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bubble: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tunnel: bool,
+    /// Metres a second along it: its length (with the climb) over the map's ride time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speed: Option<f64>,
+    /// People an hour.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capacity: Option<f64>,
+}
+
 /// A lift the engine draws: a ride's kind and line, in the samples' units.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RecognisedLift {
@@ -202,6 +311,11 @@ pub struct RecognisedLift {
     pub kind: LiftKind,
     pub id: String,
     pub line: [Point2; 2],
+    /// The whole line, bottom first, where it bends: a funicular's or railway's track (none for the others).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub path: Vec<Point2>,
+    #[serde(flatten)]
+    pub facts: LiftFacts,
 }
 
 /// A lift of the day's resort that no ride went up, drawn standing there with its chairs going
@@ -211,6 +325,11 @@ pub struct ResortLift {
     pub kind: LiftKind,
     pub id: String,
     pub line: [Point2; 2],
+    /// The whole line, bottom first, where it bends: a funicular's or railway's track (none for the others).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub path: Vec<Point2>,
+    #[serde(flatten)]
+    pub facts: LiftFacts,
 }
 
 /// Where the day was: liftradar's resort when there is one, or OpenSkiData's area.
@@ -293,6 +412,6 @@ mod tests {
 
     #[test]
     fn numbers_lift_kinds_as_the_web_does() {
-        assert_eq!(LiftKind::ALL.map(|k| k as u8), [0, 1, 2]);
+        assert_eq!(LiftKind::ALL.map(|k| k as u8), [0, 1, 2, 3, 4, 5, 6, 7, 8]);
     }
 }

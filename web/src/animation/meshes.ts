@@ -248,12 +248,70 @@ const REAL_GONDOLA_LIFT: LiftKit = {
   riddenChair: 'riddenRealGondola',
 };
 const REAL_T_BAR_LIFT: LiftKit = { ...REAL_CHAIR_LIFT, pylon: 'realTBarPylon', chair: 'realTBar', riddenChair: 'riddenRealTBar' };
+const REAL_PLATTER_LIFT: LiftKit = { ...REAL_T_BAR_LIFT, chair: 'realPlatter', riddenChair: 'riddenRealPlatter' };
+const REAL_J_BAR_LIFT: LiftKit = { ...REAL_T_BAR_LIFT, chair: 'realJBar', riddenChair: 'riddenRealJBar' };
+/** A rope tow carries no chairs, only you: its `chair` is never drawn. A magic carpet's are the ribs on its belt. */
+const REAL_ROPE_TOW: LiftKit = {
+  pylon: 'realRopePost',
+  station: 'realRopeStation',
+  middleStation: 'realRopeMiddleStation',
+  chair: 'realTBar',
+  riddenChair: 'riddenRealRopeTow',
+  rope: false,
+};
+const REAL_CARPET: LiftKit = {
+  pylon: 'realCarpet',
+  station: 'realCarpetStation',
+  middleStation: 'realCarpetMiddleStation',
+  chair: 'realCarpetRib',
+  riddenChair: 'riddenRealCarpet',
+  rope: false,
+};
+/** A tramway's and a funicular's cars carry you unseen: their ridden car is the empty one. */
+const REAL_TRAM: LiftKit = {
+  pylon: 'realTramTower',
+  station: 'realTramStation',
+  middleStation: 'realTramStation',
+  chair: 'realTramCabin',
+  riddenChair: 'realTramCabin',
+  rope: false,
+};
+const REAL_FUNICULAR: LiftKit = {
+  pylon: 'realTrack',
+  station: 'realRailStation',
+  middleStation: 'realRailStation',
+  chair: 'realFunicularCar',
+  riddenChair: 'realFunicularCar',
+  rope: false,
+};
+/**
+ * The cartoon and fantasy maps draw only the first three kinds (the core turns the others into T-bars
+ * there, and a tramway and a funicular into gondolas).
+ */
+const asTBars = (tbar: LiftKit, gondola: LiftKit) => ({
+  platter: tbar,
+  jbar: tbar,
+  ropetow: tbar,
+  carpet: tbar,
+  tram: gondola,
+  funicular: gondola,
+});
 
 export type LiftWorld = 'cartoon' | 'fantasy' | 'realistic';
 export const LIFT_KITS: Record<LiftWorld, Record<LiftType, LiftKit>> = {
-  cartoon: { chair: STEEL_LIFT, gondola: GONDOLA_LIFT, tbar: T_BAR_LIFT },
-  fantasy: { chair: ROPE_CHAIR_LIFT, gondola: ROPE_GONDOLA_LIFT, tbar: ROPE_T_BAR_LIFT },
-  realistic: { chair: REAL_CHAIR_LIFT, gondola: REAL_GONDOLA_LIFT, tbar: REAL_T_BAR_LIFT },
+  cartoon: { chair: STEEL_LIFT, gondola: GONDOLA_LIFT, tbar: T_BAR_LIFT, ...asTBars(T_BAR_LIFT, GONDOLA_LIFT) },
+  fantasy: { chair: ROPE_CHAIR_LIFT, gondola: ROPE_GONDOLA_LIFT, tbar: ROPE_T_BAR_LIFT, ...asTBars(ROPE_T_BAR_LIFT, ROPE_GONDOLA_LIFT) },
+  realistic: {
+    chair: REAL_CHAIR_LIFT,
+    gondola: REAL_GONDOLA_LIFT,
+    tbar: REAL_T_BAR_LIFT,
+    platter: REAL_PLATTER_LIFT,
+    jbar: REAL_J_BAR_LIFT,
+    ropetow: REAL_ROPE_TOW,
+    carpet: REAL_CARPET,
+    tram: REAL_TRAM,
+    funicular: REAL_FUNICULAR,
+  },
 };
 
 /** The lift as solid models, `unit` world metres per model unit. Skiers are not part of it. */
@@ -283,8 +341,8 @@ export function createLiftStage(
       const stationLayer = createMeshLayer(root, model(kit.station), stations.length, unit, depthFormat);
       const middleLayer = createMeshLayer(root, model(kit.middleStation), stations.length, unit, depthFormat);
       const fixed = [pylonLayer, stationLayer, middleLayer];
-      pylons.forEach(({ foot, top, yaw }) => {
-        pylonLayer.add({ at: top, yaw, stretch: (top[1] - foot[1]) / unit - LOOK.lift3d.cableHeight });
+      pylons.forEach(({ foot, top, yaw, pitch }) => {
+        pylonLayer.add({ at: top, yaw, pitch, stretch: (top[1] - foot[1]) / unit - LOOK.lift3d.cableHeight });
       });
       stations.forEach(({ at, yaw, pitch, middle }) => {
         (middle ? middleLayer : stationLayer).add({ at, yaw, pitch });
@@ -323,20 +381,58 @@ export function createLiftStage(
   };
 }
 
-/** One kind of lift's pylons, stations and how many chairs go round it, for createLiftsStage. */
-export type LiftParts = { pylons: Pylon[]; stations: Station[]; chairs: number };
+/**
+ * One kind of lift's pylons, stations and how many chairs go round it, for createLiftsStage: of a
+ * `variant` of it (the core's variant_of), 0 its first.
+ */
+export type LiftParts = { kind?: LiftType; variant?: number; pylons: Pylon[]; stations: Station[]; chairs: number };
+
+/** Where a kind's variant is among a day's LiftParts: its kind's name, and `:variant` after it but for the first. */
+export const partKey = (kind: LiftType, variant = 0) => (variant ? `${kind}:${variant}` : kind);
 
 /**
- * A day's lifts, each kind with its own models from the world's LIFT_KITS: a chair goes to its
- * `kind`'s lift, a chairlift when unset. With no lifts at all it is an empty chairlift.
+ * The realistic map's variants of a kind (the core's variant_of, as the FFI's lift_look): chairs by
+ * their seats and bubble, gondolas by their cabin, wider pylons and stations for six- and eight-seat
+ * chairs and a mixed lift.
  */
-export function createLiftsStage(parts: Partial<Record<LiftType, LiftParts>>, unit: number, world: LiftWorld, riders = 1): Stage {
-  const kinds = (Object.keys(parts) as LiftType[]).filter((kind) => parts[kind]);
-  if (kinds.length === 0) kinds.push('chair');
+const WIDE: Partial<LiftKit> = { pylon: 'realPylonWide', station: 'realStationWide', middleStation: 'realMiddleStationWide' };
+const REAL_VARIANTS: Partial<Record<LiftType, Record<number, Partial<LiftKit>>>> = {
+  chair: {
+    1: { chair: 'realChair2', riddenChair: 'riddenRealChair2' },
+    2: { chair: 'realChair3', riddenChair: 'riddenRealChair3' },
+    3: { chair: 'realChair4', riddenChair: 'riddenRealChair4' },
+    4: { ...WIDE, chair: 'realChair6', riddenChair: 'riddenRealChair6' },
+    5: { ...WIDE, chair: 'realChair6Bubble', riddenChair: 'riddenRealChair6Bubble' },
+    6: { ...WIDE, chair: 'realChair8', riddenChair: 'riddenRealChair8' },
+    7: { ...WIDE, chair: 'realChair8Bubble', riddenChair: 'riddenRealChair8Bubble' },
+  },
+  gondola: {
+    1: { chair: 'realGondolaSmall', riddenChair: 'riddenRealGondolaSmall' },
+    2: { chair: 'realGondolaBig', riddenChair: 'riddenRealGondolaBig' },
+    3: { chair: 'realGondolaLarge', riddenChair: 'riddenRealGondolaLarge' },
+    4: WIDE,
+  },
+  funicular: { 1: { chair: 'realTrain', riddenChair: 'realTrain' } },
+  carpet: { 1: { pylon: 'realCarpetGallery' } },
+};
+
+/** A kind's models in a world, as its variant has them: only the realistic map has variants. */
+export const liftKit = (world: LiftWorld, kind: LiftType, variant = 0): LiftKit => ({
+  ...LIFT_KITS[world][kind],
+  ...(world === 'realistic' ? REAL_VARIANTS[kind]?.[variant] : undefined),
+});
+
+/**
+ * A day's lifts, each kind (and variant) with its own models from the world's LIFT_KITS: a chair goes
+ * to its `kind`'s and `variant`'s lift, a chairlift when unset. With no lifts at all it is an empty chairlift.
+ */
+export function createLiftsStage(parts: Record<string, LiftParts>, unit: number, world: LiftWorld, riders = 1): Stage {
+  const keys = Object.keys(parts).filter((key) => parts[key]);
+  if (keys.length === 0) keys.push('chair');
   const stages = new Map(
-    kinds.map((kind) => {
-      const { pylons, stations, chairs } = parts[kind] ?? { pylons: [], stations: [], chairs: 0 };
-      return [kind, createLiftStage(pylons, stations, chairs, unit, [], riders, LIFT_KITS[world][kind])] as const;
+    keys.map((key) => {
+      const { kind = key as LiftType, variant = 0, pylons, stations, chairs } = parts[key] ?? { pylons: [], stations: [], chairs: 0 };
+      return [key, createLiftStage(pylons, stations, chairs, unit, [], riders, liftKit(world, kind, variant))] as const;
     }),
   );
   const all = [...stages.values()];
@@ -347,7 +443,7 @@ export function createLiftsStage(parts: Partial<Record<LiftType, LiftParts>>, un
       });
     },
     chair(place) {
-      (stages.get(place.kind ?? 'chair') ?? all[0]!).chair(place);
+      (stages.get(partKey(place.kind ?? 'chair', place.variant)) ?? all[0]!).chair(place);
     },
     skier() {},
     layers(root, depthFormat) {

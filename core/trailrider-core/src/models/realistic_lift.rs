@@ -5,12 +5,15 @@
 //! so the same placing, the same riders and the same cables fit them.
 
 use super::lift::{
-    CABIN, Seat, TBAR_EMPTY, TBAR_RIDDEN, TBAR_STRETCH_BELOW, TBarColors, build_ridden, cable_gap, cable_height, draw_bullwheel_in,
-    draw_deck, draw_t_bar,
+    CABIN, Cabin, DragEnd, Hold, Seat, TBAR_EMPTY, TBAR_RIDDEN, TBAR_STRETCH_BELOW, TBAR_X, TBarColors, build_ridden, build_standing,
+    cable_gap, cable_height, draw_bullwheel_r, draw_deck_wide, draw_drag, draw_t_bar,
 };
 use super::parts::REAL;
 use super::shapes::{Mesh, Shapes, build, build_with};
+use crate::lift_scene::WIDE_GAP;
+use crate::lift_scene::{CARPET_HEIGHT, CARPET_PIECE, RAIL_HEIGHT, ROPE_TOW_GAP, ROPE_TOW_HEIGHT, TRACK_PIECE, TRAM_GAP, TRAM_HEIGHT};
 use crate::look::look;
+use std::f64::consts::PI;
 
 use super::lift::SEAT_Y;
 
@@ -26,32 +29,50 @@ fn draw_grip(s: Shapes) {
 /// A detachable four-seat chair: a curved hanger down behind the backrest, padded seats, a safety
 /// bar with footrests, and a tinted bubble raised over the back.
 fn draw_chair(s: Shapes) {
+    draw_chair_of(s, 4, CHAIR_HALF, true);
+}
+
+/// Half a chair's width for `seats`: four fit between the cable's lines, six and eight need them
+/// WIDE_GAP apart, two and three are narrower.
+fn chair_half(seats: u32) -> f64 {
+    match seats {
+        4 => CHAIR_HALF,
+        n if n > 4 => 1.8 * f64::from(n),
+        n => 1.85 * f64::from(n) + 0.4,
+    }
+}
+
+/// A chair with `seats` places, `half` wide each side, with or without the bubble.
+fn draw_chair_of(s: Shapes, seats: u32, half: f64, bubble: bool) {
     draw_grip(s);
     s.pipe(
         &[[0.0, -2.0, 0.0], [0.0, -5.0, -1.6], [0.0, -9.0, -5.6], [0.0, -15.6, -6.0], [0.0, -19.6, -4.0], [0.0, -19.8, 0.4]],
         0.62,
         "liftSteel",
     );
-    // The frame under the seats, and four places, each cushion and back its own.
-    s.bx([-CHAIR_HALF, SEAT_Y - 1.8, -3.4], [CHAIR_HALF, SEAT_Y - 0.9, 3.2], "liftSteel", 0.3);
-    for k in 0..4 {
-        let x0 = -CHAIR_HALF + 0.2 + f64::from(k) * (2.0 * CHAIR_HALF - 0.4) / 4.0;
-        let x1 = x0 + (2.0 * CHAIR_HALF - 0.4) / 4.0 - 0.25;
+    // The frame under the seats, and the places, each cushion and back its own.
+    s.bx([-half, SEAT_Y - 1.8, -3.4], [half, SEAT_Y - 0.9, 3.2], "liftSteel", 0.3);
+    let n = f64::from(seats);
+    for k in 0..seats {
+        let x0 = -half + 0.2 + f64::from(k) * (2.0 * half - 0.4) / n;
+        let x1 = x0 + (2.0 * half - 0.4) / n - 0.25;
         s.bx([x0, SEAT_Y - 1.1, -3.2], [x1, SEAT_Y, 3.4], "liftSeat", 0.6);
         s.bx_tilt([x0, SEAT_Y, -4.4], [x1, SEAT_Y + 6.4, -3.1], "liftSeat", 0.5, 0.14);
     }
     // The bubble, raised: a tinted shell arching back over the seat.
-    s.pipe(&[[-CHAIR_HALF, SEAT_Y + 6.0, -4.6], [-CHAIR_HALF, SEAT_Y + 9.0, -2.6], [-CHAIR_HALF, SEAT_Y + 9.6, 0.4]], 0.35, "liftSteel");
-    s.pipe(&[[CHAIR_HALF, SEAT_Y + 6.0, -4.6], [CHAIR_HALF, SEAT_Y + 9.0, -2.6], [CHAIR_HALF, SEAT_Y + 9.6, 0.4]], 0.35, "liftSteel");
-    s.bx_tilt([-CHAIR_HALF + 0.2, SEAT_Y + 7.2, -5.2], [CHAIR_HALF - 0.2, SEAT_Y + 9.4, -0.6], "liftBubble", 0.8, -0.45);
+    if bubble {
+        s.pipe(&[[-half, SEAT_Y + 6.0, -4.6], [-half, SEAT_Y + 9.0, -2.6], [-half, SEAT_Y + 9.6, 0.4]], 0.35, "liftSteel");
+        s.pipe(&[[half, SEAT_Y + 6.0, -4.6], [half, SEAT_Y + 9.0, -2.6], [half, SEAT_Y + 9.6, 0.4]], 0.35, "liftSteel");
+        s.bx_tilt([-half + 0.2, SEAT_Y + 7.2, -5.2], [half - 0.2, SEAT_Y + 9.4, -0.6], "liftBubble", 0.8, -0.45);
+    }
     // The safety bar down in front, its footrests below.
     for side in [-1.0, 1.0] {
         s.pipe(
-            &[[side * (CHAIR_HALF + 0.2), SEAT_Y + 2.2, -3.6], [side * (CHAIR_HALF + 0.2), SEAT_Y + 3.0, 3.6], [0.0, SEAT_Y + 3.0, 3.6]],
+            &[[side * (half + 0.2), SEAT_Y + 2.2, -3.6], [side * (half + 0.2), SEAT_Y + 3.0, 3.6], [0.0, SEAT_Y + 3.0, 3.6]],
             0.36,
             "liftSteel",
         );
-        s.pipe(&[[0.0, SEAT_Y - 4.8, 4.0], [side * (CHAIR_HALF - 1.6), SEAT_Y - 4.8, 4.0]], 0.36, "liftSteel");
+        s.pipe(&[[0.0, SEAT_Y - 4.8, 4.0], [side * (half - 1.6), SEAT_Y - 4.8, 4.0]], 0.36, "liftSteel");
     }
     s.rod([0.0, SEAT_Y + 3.0, 3.6], [0.0, SEAT_Y - 4.8, 4.0], 0.36, "liftSteel");
 }
@@ -59,9 +80,19 @@ fn draw_chair(s: Shapes) {
 /// A modern gondola: a rounded cabin, glass most of the way down on every side, a silver body with
 /// a red band, a curved hanger to a roof yoke, benches facing each other inside, and a ski rack.
 fn draw_gondola(s: Shapes, skis: bool) {
-    let w = CABIN.half;
-    let d = CABIN.depth;
-    let (floor, roof) = (CABIN.floor, CABIN.roof);
+    draw_gondola_of(s, skis, &CABIN);
+}
+
+/// Cabins smaller and bigger than CABIN (eight places): for four to six, ten to twelve, fifteen and more.
+const SMALL_CABIN: Cabin = Cabin { half: 4.6, depth: 4.8, floor: -19.2, sill: 0.0, roof: -7.0 };
+const BIG_CABIN: Cabin = Cabin { half: 6.6, depth: 6.8, floor: -22.6, sill: 0.0, roof: -6.4 };
+const LARGE_CABIN: Cabin = Cabin { half: 7.2, depth: 7.8, floor: -23.6, sill: 0.0, roof: -6.5 }; // the hanger bends at -3.6: the roof keeps below it
+
+/// The gondola in a `cabin` of its size (its sill is the gondola's own, low).
+fn draw_gondola_of(s: Shapes, skis: bool, cabin: &Cabin) {
+    let w = cabin.half;
+    let d = cabin.depth;
+    let (floor, roof) = (cabin.floor, cabin.roof);
     let sill = floor + 3.6; // low: most of the side is glass
     draw_grip(s);
     s.pipe(&[[0.0, -2.0, 0.0], [0.0, -3.6, 0.6], [0.0, roof + 2.6, 0.6]], 0.6, "liftSteel");
@@ -110,7 +141,12 @@ const T_BAR: TBarColors = TBarColors {
 /// A pylon: a tapered steel tube on a concrete foot, a crossarm, and a train of wheels under each
 /// line of the cable. `wheels` per train, `thick` how heavy the tube is.
 fn draw_pylon(s: Shapes, wheels: usize, thick: f64) {
-    let (foot, gap) = (-cable_height(), cable_gap());
+    draw_pylon_of(s, wheels, thick, cable_gap());
+}
+
+/// The pylon with its trains `gap` each side of the middle.
+fn draw_pylon_of(s: Shapes, wheels: usize, thick: f64, gap: f64) {
+    let foot = -cable_height();
     s.lathe([0.0, foot - 1.0, 0.0], [0.0, 1.0, 0.0], &[[0.0, 0.0], [3.6 * thick, 0.0], [3.6 * thick, 1.6], [0.0, 1.6]], "liftConcrete", 12);
     s.rod_n([0.0, foot, 0.0], [0.0, -5.0, 0.0], 1.7 * thick, "liftSteel", 1.1 * thick, 14);
     s.bx([-gap - 1.6, -6.0, -1.2], [gap + 1.6, -4.4, 1.2], "liftSteel", 0.3);
@@ -135,10 +171,16 @@ fn draw_pylon(s: Shapes, wheels: usize, thick: f64) {
 /// A terminal: the deck, the bullwheel under a flat metal canopy on two columns behind it, and a
 /// glass operator's booth beside the deck.
 fn draw_terminal(s: Shapes, z0: f64, z1: f64, wheels: &[f64]) {
-    let (y, gap) = (cable_height(), cable_gap());
-    draw_deck(s, z0, z1, "liftConcrete", "liftConcrete", "liftSteel");
+    draw_terminal_of(s, z0, z1, wheels, cable_gap());
+}
+
+/// The terminal for cable lines `gap` each side of the middle: deck, wheels, canopy and booth wider.
+fn draw_terminal_of(s: Shapes, z0: f64, z1: f64, wheels: &[f64], gap: f64) {
+    let y = cable_height();
+    let more = gap - cable_gap();
+    draw_deck_wide(s, z0, z1, more, "liftConcrete", "liftConcrete", "liftSteel");
     for &z in wheels {
-        draw_bullwheel_in(s, z, "liftDark", "liftSteel", "liftSteel");
+        draw_bullwheel_r(s, z, gap, "liftDark", "liftSteel", "liftSteel");
     }
     let (back, front) = (wheels[0] - gap - 4.0, wheels[wheels.len() - 1] + gap + 4.0);
     let half = gap + 3.0;
@@ -150,7 +192,7 @@ fn draw_terminal(s: Shapes, z0: f64, z1: f64, wheels: &[f64]) {
     s.bx([-half - 1.2, y + 3.6, front - 0.6], [half + 1.2, y + 4.4, front + 0.4], "liftDark", 0.2);
     s.bx([-half + 1.0, y + 6.0, back + 2.0], [half - 1.0, y + 6.7, front - 2.0], "snow", 0.5);
     // The operator's booth, glazed on three sides.
-    let (bx0, bx1) = (16.0, 24.0);
+    let (bx0, bx1) = (16.0 + more, 24.0 + more);
     let (bz0, bz1) = (z0 + 2.0, z0 + 10.0);
     s.bx([bx0 - 0.5, -3.0, bz0 - 0.5], [bx1 + 0.5, 0.2, bz1 + 0.5], "liftConcrete", 0.6);
     s.bx([bx0, 0.0, bz0], [bx1, 3.2, bz1], "liftCanopy", 0.4);
@@ -195,4 +237,402 @@ pub fn station() -> Mesh {
 pub fn middle_station() -> Mesh {
     let half = look().lift3d.middle_gap / 2.0;
     build(|s| draw_terminal(s, -half - 12.0, half + 12.0, &[-half, half]))
+}
+
+pub fn platter() -> Mesh {
+    build(|s| draw_drag(s, TBAR_EMPTY, &T_BAR, DragEnd::Platter))
+}
+/// You astride the disc, both hands on the pole.
+pub fn ridden_platter() -> Mesh {
+    build_standing(|s| draw_drag(s, TBAR_RIDDEN, &T_BAR, DragEnd::Platter), &REAL, TBAR_STRETCH_BELOW, 0.0, -cable_height(), Hold::Pole)
+}
+pub fn j_bar() -> Mesh {
+    build(|s| draw_drag(s, TBAR_EMPTY, &T_BAR, DragEnd::JBar))
+}
+pub fn ridden_j_bar() -> Mesh {
+    build_standing(|s| draw_drag(s, TBAR_RIDDEN, &T_BAR, DragEnd::JBar), &REAL, TBAR_STRETCH_BELOW, TBAR_X, -cable_height(), Hold::Stem)
+}
+
+/// A rope tow's post: a short steel post on a small foot, a crossarm with a pulley under each line of
+/// the rope, the rope ROPE_TOW_HEIGHT over the snow. Built, as every pylon, with its foot cableHeight
+/// below the cable: the lift's stretch brings it up to the snow.
+fn draw_rope_post(s: Shapes) {
+    let foot = -cable_height();
+    s.lathe([0.0, foot - 0.6, 0.0], [0.0, 1.0, 0.0], &[[0.0, 0.0], [1.6, 0.0], [1.6, 0.9], [0.0, 0.9]], "liftConcrete", 10);
+    s.rod_n([0.0, foot, 0.0], [0.0, -0.4, 0.0], 0.45, "liftSteel", 0.4, 8);
+    s.bx([-ROPE_TOW_GAP - 0.5, -1.4, -0.3], [ROPE_TOW_GAP + 0.5, -0.9, 0.3], "liftSteel", 0.1);
+    for side in [-1.0, 1.0] {
+        s.wheel([side * ROPE_TOW_GAP, -0.5, 0.0], [1.0, 0.0, 0.0], 0.55, 0.22, "liftDark");
+    }
+    // A yellow band, as such posts have, to be seen in the snow.
+    s.rod_n([0.0, -ROPE_TOW_HEIGHT + 2.0, 0.0], [0.0, -ROPE_TOW_HEIGHT + 3.2, 0.0], 0.5, "liftAccent", 0.5, 8);
+}
+pub fn rope_post() -> Mesh {
+    build_with(-cable_height() + 1.0, 1.0, draw_rope_post)
+}
+
+/// A rope tow's end, standing on the snow: the wheel the rope turns round, flat at ROPE_TOW_HEIGHT on a
+/// post, and at the bottom a small hut for the motor.
+fn draw_rope_end(s: Shapes, motor: bool) {
+    let y = ROPE_TOW_HEIGHT;
+    s.rod_n([0.0, 0.0, -0.6], [0.0, y - 0.4, -0.6], 0.5, "liftSteel", 0.45, 8);
+    s.lathe(
+        [0.0, y, 0.0],
+        [0.0, 1.0, 0.0],
+        &[
+            [ROPE_TOW_GAP - 0.5, -0.4],
+            [ROPE_TOW_GAP + 0.2, -0.4],
+            [ROPE_TOW_GAP, 0.0],
+            [ROPE_TOW_GAP + 0.2, 0.4],
+            [ROPE_TOW_GAP - 0.5, 0.4],
+        ],
+        "liftDark",
+        20,
+    );
+    s.lathe([0.0, y - 0.6, 0.0], [0.0, 1.0, 0.0], &[[0.0, 0.0], [0.8, 0.0], [0.8, 0.9], [0.0, 0.9]], "liftSteel", 10);
+    if motor {
+        s.bx([-3.0, 0.0, -9.0], [3.0, 5.0, -4.0], "liftCanopy", 0.3);
+        s.bx_tilt([-3.4, 5.0, -9.4], [3.4, 5.8, -3.6], "liftDark", 0.2, 0.08);
+        s.bx([-3.0, 5.6, -9.0], [3.0, 6.0, -4.0], "snow", 0.2);
+    }
+}
+pub fn rope_station() -> Mesh {
+    build(|s| draw_rope_end(s, true))
+}
+pub fn rope_middle_station() -> Mesh {
+    build(|s| draw_rope_end(s, false))
+}
+/// You beside the rope, holding it: the origin is where your hands are on it.
+pub fn ridden_rope_tow() -> Mesh {
+    build_standing(|_| {}, &REAL, f64::NEG_INFINITY, 2.6, -ROPE_TOW_HEIGHT, Hold::Rope)
+}
+
+/// A piece of a magic carpet, CARPET_PIECE long (a little more, to overlap the next): the belt, its top
+/// at the origin, CARPET_HEIGHT over the snow, between low side rails.
+fn draw_carpet_piece(s: Shapes) {
+    let (half, len) = (2.6, CARPET_PIECE / 2.0 + 0.3);
+    s.bx([-half, -CARPET_HEIGHT - 0.2, -len], [half, 0.0, len], "liftDark", 0.1);
+    for side in [-1.0, 1.0] {
+        s.bx([side * half, -CARPET_HEIGHT - 0.2, -len], [side * (half + 0.6), 0.6, len], "liftSteel", 0.15);
+        s.bx([side * (half + 0.05), 0.5, -len], [side * (half + 0.55), 0.8, len], "liftAccent", 0.1);
+    }
+}
+pub fn carpet_piece() -> Mesh {
+    build(draw_carpet_piece)
+}
+
+/// The piece under a gallery, as a magic carpet the map says is in a tunnel has: a half-round roof
+/// of tinted panels on steel hoops over the belt.
+fn draw_carpet_gallery(s: Shapes) {
+    draw_carpet_piece(s);
+    let len = CARPET_PIECE / 2.0 + 0.3;
+    let (r0, r1, steps) = (4.4, 4.8, 8);
+    let ring = |a: f64, r: f64| [r * a.cos(), r * a.sin() - CARPET_HEIGHT - 0.2];
+    for k in 0..steps {
+        let (a0, a1) = (PI * f64::from(k) / f64::from(steps), PI * f64::from(k + 1) / f64::from(steps));
+        s.prism(&[ring(a0, r0), ring(a0, r1), ring(a1, r1), ring(a1, r0)], -len, len, "liftBubble");
+    }
+    for z in [-len + 0.4, 0.0, len - 0.4] {
+        let hoop: Vec<[f64; 3]> = (0..=steps)
+            .map(|k| {
+                let [x, y] = ring(PI * f64::from(k) / f64::from(steps), r1 + 0.1);
+                [x, y, z]
+            })
+            .collect();
+        s.pipe(&hoop, 0.22, "liftSteel");
+    }
+}
+pub fn carpet_gallery() -> Mesh {
+    build(draw_carpet_gallery)
+}
+
+/// A rib across a magic carpet's belt, its top at the origin: the belt's ribs move with it.
+fn draw_carpet_rib(s: Shapes) {
+    s.bx([-2.3, -0.12, -0.18], [2.3, 0.06, 0.18], "liftSteel", 0.02);
+}
+pub fn carpet_rib() -> Mesh {
+    build(draw_carpet_rib)
+}
+
+/// A magic carpet's end, on the snow at the origin: a ramp up to the belt behind it (-z), and at the
+/// bottom a post with the controls.
+fn draw_carpet_end(s: Shapes, controls: bool) {
+    let half = 3.2;
+    s.prism(&[[-half, 0.0], [half, 0.0], [half, 0.05], [-half, 0.05]], -6.0, 0.0, "liftSteel");
+    s.bx_tilt([-half, 0.0, -6.0], [half, CARPET_HEIGHT, 0.4], "liftSteel", 0.1, -CARPET_HEIGHT.atan2(6.0));
+    s.bx([-half + 0.4, CARPET_HEIGHT - 0.1, -1.0], [half - 0.4, CARPET_HEIGHT + 0.05, 0.4], "liftAccent", 0.05);
+    if controls {
+        s.rod_n([half + 1.6, 0.0, -2.0], [half + 1.6, 6.0, -2.0], 0.35, "liftSteel", 0.35, 8);
+        s.bx([half + 0.9, 5.0, -2.6], [half + 2.3, 7.2, -1.4], "liftAccent", 0.2);
+    }
+}
+pub fn carpet_station() -> Mesh {
+    build(|s| draw_carpet_end(s, true))
+}
+pub fn carpet_middle_station() -> Mesh {
+    build(|s| draw_carpet_end(s, false))
+}
+/// You standing on the belt, the poles in your hands: the origin is the belt's top under your feet.
+pub fn ridden_carpet() -> Mesh {
+    build_standing(|_| {}, &REAL, f64::NEG_INFINITY, 0.0, 0.0, Hold::Poles)
+}
+
+/// A chair with `seats` places, with a bubble or without: realChair2 … realChair8Bubble.
+fn chair_with(seats: u32, bubble: bool) -> Mesh {
+    build(|s| draw_chair_of(s, seats, chair_half(seats), bubble))
+}
+fn ridden_chair_with(seats: u32, bubble: bool) -> Mesh {
+    build_ridden(|s| draw_chair_of(s, seats, chair_half(seats), bubble), Seat::Chair, &REAL, f64::NEG_INFINITY)
+}
+pub fn chair2() -> Mesh {
+    chair_with(2, false)
+}
+pub fn ridden_chair2() -> Mesh {
+    ridden_chair_with(2, false)
+}
+pub fn chair3() -> Mesh {
+    chair_with(3, false)
+}
+pub fn ridden_chair3() -> Mesh {
+    ridden_chair_with(3, false)
+}
+pub fn chair4() -> Mesh {
+    chair_with(4, false)
+}
+pub fn ridden_chair4() -> Mesh {
+    ridden_chair_with(4, false)
+}
+pub fn chair6() -> Mesh {
+    chair_with(6, false)
+}
+pub fn ridden_chair6() -> Mesh {
+    ridden_chair_with(6, false)
+}
+pub fn chair6_bubble() -> Mesh {
+    chair_with(6, true)
+}
+pub fn ridden_chair6_bubble() -> Mesh {
+    ridden_chair_with(6, true)
+}
+pub fn chair8() -> Mesh {
+    chair_with(8, false)
+}
+pub fn ridden_chair8() -> Mesh {
+    ridden_chair_with(8, false)
+}
+pub fn chair8_bubble() -> Mesh {
+    chair_with(8, true)
+}
+pub fn ridden_chair8_bubble() -> Mesh {
+    ridden_chair_with(8, true)
+}
+
+pub fn gondola_small() -> Mesh {
+    build(|s| draw_gondola_of(s, false, &SMALL_CABIN))
+}
+pub fn ridden_gondola_small() -> Mesh {
+    build_ridden(|s| draw_gondola_of(s, true, &SMALL_CABIN), Seat::Cabin, &REAL, f64::NEG_INFINITY)
+}
+pub fn gondola_big() -> Mesh {
+    build(|s| draw_gondola_of(s, false, &BIG_CABIN))
+}
+pub fn ridden_gondola_big() -> Mesh {
+    build_ridden(|s| draw_gondola_of(s, true, &BIG_CABIN), Seat::Cabin, &REAL, f64::NEG_INFINITY)
+}
+pub fn gondola_large() -> Mesh {
+    build(|s| draw_gondola_of(s, false, &LARGE_CABIN))
+}
+pub fn ridden_gondola_large() -> Mesh {
+    build_ridden(|s| draw_gondola_of(s, true, &LARGE_CABIN), Seat::Cabin, &REAL, f64::NEG_INFINITY)
+}
+
+/// The pylons and terminals of a lift whose lines run WIDE_GAP apart: six- and eight-seat chairs, a mixed lift.
+pub fn pylon_wide() -> Mesh {
+    build_with(-cable_height() + 3.5, 1.0, |s| draw_pylon_of(s, 6, 1.15, cable_gap() * WIDE_GAP))
+}
+pub fn station_wide() -> Mesh {
+    build(|s| draw_terminal_of(s, -10.0, 20.0, &[0.0], cable_gap() * WIDE_GAP))
+}
+pub fn middle_station_wide() -> Mesh {
+    let half = look().lift3d.middle_gap / 2.0;
+    build(|s| draw_terminal_of(s, -half - 12.0, half + 12.0, &[-half, half], cable_gap() * WIDE_GAP))
+}
+
+/// An aerial tramway's cabin for sixty to a hundred and twenty standing: a carriage running on the
+/// rope at the origin, a long hanger down to a wide cabin with glass all round, a red body and a
+/// railed roof. You are in it, unseen, when you ride it: it is its own ridden carrier.
+fn draw_tram_cabin(s: Shapes) {
+    let (w, d) = (9.0, 12.0);
+    let (roof, sill, floor) = (-14.0, -27.0, -33.0);
+    // The carriage on the rope, its wheels in a row, and the hanger in two arms to the roof.
+    s.bx([-1.8, -1.6, -8.5], [1.8, 1.0, 8.5], "liftDark", 0.4);
+    for k in 0..6 {
+        s.wheel([0.0, 0.2, -6.25 + 2.5 * f64::from(k)], [1.0, 0.0, 0.0], 1.1, 0.9, "liftSteel");
+    }
+    for z in [-5.0, 5.0] {
+        s.rod([0.0, -1.4, z], [0.0, roof + 2.0, z * 0.5], 0.8, "liftSteel");
+    }
+    s.bx([-2.0, roof + 1.2, -4.0], [2.0, roof + 2.4, 4.0], "liftSteel", 0.4);
+    // The roof with a railing round it, the glass, the red body and its silver skirt.
+    s.bx([-w - 0.3, roof - 0.8, -d - 0.3], [w + 0.3, roof + 1.2, d + 0.3], "liftCabin", 1.6);
+    for x in [-w + 0.4, w - 0.4] {
+        s.bx([x - 0.15, roof + 1.2, -d + 0.4], [x + 0.15, roof + 2.6, d - 0.4], "liftSteel", 0.05);
+    }
+    s.bx([-w + 0.1, sill, -d + 0.1], [w - 0.1, roof - 0.6, d - 0.1], "liftGlass", 1.0);
+    for x in [-w + 0.4, w - 0.4] {
+        for z in [-d + 0.4, -d / 3.0, d / 3.0, d - 0.4] {
+            s.bx([x - 0.35, sill, z - 0.35], [x + 0.35, roof, z + 0.35], "liftCabin", 0.15);
+        }
+    }
+    s.bx([-w, floor, -d], [w, sill, d], "liftAccent", 1.4);
+    s.bx([-w - 0.1, floor - 0.8, -d - 0.1], [w + 0.1, floor + 1.0, d + 0.1], "liftCabin", 0.4);
+    // The doors' seams on both long sides.
+    for x in [-w - 0.1, w + 0.1] {
+        s.bx([x - 0.1, floor + 0.4, -2.2], [x + 0.1, roof - 1.0, 2.2], "liftDark", 0.05);
+    }
+}
+pub fn tram_cabin() -> Mesh {
+    build(draw_tram_cabin)
+}
+
+/// An aerial tramway's tower: a head with a shoe for each rope TRAM_GAP out, on four steel legs braced
+/// under it and at the foot, whatever its height (its foot stretches down, as every pylon's).
+fn draw_tram_tower(s: Shapes) {
+    let foot = -cable_height();
+    let gap = cable_gap() * TRAM_GAP;
+    let (lx, lz) = (5.0, 3.6);
+    // The head: a beam out to each rope, the shoes the ropes run over, a walkway.
+    s.bx([-gap - 3.0, -4.6, -2.0], [gap + 3.0, -2.2, 2.0], "liftSteel", 0.3);
+    s.bx([-gap - 3.2, -5.0, 2.0], [gap + 3.2, -4.6, 3.6], "liftDark", 0.1);
+    for side in [-1.0, 1.0] {
+        let x = side * gap;
+        s.bx([x - 1.0, -2.2, -6.0], [x + 1.0, -0.6, 6.0], "liftDark", 0.4);
+        s.rod([side * lx, -11.0, 0.0], [x, -4.4, 0.0], 0.5, "liftSteel");
+    }
+    for x in [-lx, lx] {
+        for z in [-lz, lz] {
+            s.rod_n([x, -3.0, z], [x * 1.25, foot, z * 1.25], 0.55, "liftSteel", 0.7, 8);
+        }
+    }
+    // Bracing under the head: rings and crosses, and a ring at the foot on its concrete pads.
+    for y in [-6.0, -12.0, -18.0] {
+        for (a, b) in [([-lx, -lz], [lx, -lz]), ([-lx, lz], [lx, lz]), ([-lx, -lz], [-lx, lz]), ([lx, -lz], [lx, lz])] {
+            s.rod([a[0], y, a[1]], [b[0], y, b[1]], 0.28, "liftSteel");
+        }
+    }
+    for (y0, y1) in [(-6.0, -12.0), (-12.0, -18.0)] {
+        for z in [-lz, lz] {
+            s.rod([-lx, y0, z], [lx, y1, z], 0.25, "liftSteel");
+            s.rod([lx, y0, z], [-lx, y1, z], 0.25, "liftSteel");
+        }
+    }
+    for x in [-lx * 1.25, lx * 1.25] {
+        for z in [-lz * 1.25, lz * 1.25] {
+            s.bx([x - 1.4, foot - 1.0, z - 1.4], [x + 1.4, foot + 0.8, z + 1.4], "liftConcrete", 0.3);
+        }
+    }
+    s.rod([-lx * 1.25, foot + 1.6, -lz * 1.25], [lx * 1.25, foot + 1.6, -lz * 1.25], 0.3, "liftSteel");
+    s.rod([-lx * 1.25, foot + 1.6, lz * 1.25], [lx * 1.25, foot + 1.6, lz * 1.25], 0.3, "liftSteel");
+}
+pub fn tram_tower() -> Mesh {
+    build_with(-cable_height() + 3.5, 1.0, draw_tram_tower)
+}
+
+/// An aerial tramway's station: a massive concrete hall behind (-z) a roofed bay the cabins stop in,
+/// the ropes entering TRAM_HEIGHT times cableHeight up, TRAM_GAP each side of the middle.
+fn draw_tram_station(s: Shapes) {
+    let y = cable_height() * TRAM_HEIGHT;
+    let gap = cable_gap() * TRAM_GAP;
+    let half = gap + 12.0;
+    s.bx([-half, -3.0, -44.0], [half, y + 12.0, -14.0], "liftConcrete", 0.8);
+    s.bx([-half + 3.0, y - 6.0, -44.4], [half - 3.0, y + 4.0, -43.8], "liftGlass", 0.2);
+    for x in [-half - 0.2, half + 0.2] {
+        s.bx([x - 0.3, y - 2.0, -40.0], [x + 0.3, y + 6.0, -18.0], "liftGlass", 0.2);
+    }
+    // The bay: side walls, a floor at the cabins' doors, the roof over it all, snow on it.
+    for side in [-1.0, 1.0] {
+        s.bx([side * half - 1.2, -3.0, -14.0], [side * half + 1.2, y + 10.0, 14.0], "liftConcrete", 0.5);
+    }
+    s.bx([-half, -3.0, -14.0], [half, y - 33.4, 12.0], "liftConcrete", 0.4);
+    s.bx([-half - 1.5, y + 10.0, -46.0], [half + 1.5, y + 13.0, 16.0], "liftCanopy", 0.6);
+    s.bx([-half, y + 13.0, -44.0], [half, y + 14.0, 14.0], "snow", 0.6);
+    // The ropes' anchors at the back of the bay.
+    for side in [-1.0, 1.0] {
+        s.bx([side * gap - 2.0, y - 3.0, -15.0], [side * gap + 2.0, y + 2.0, -13.0], "liftDark", 0.3);
+    }
+}
+pub fn tram_station() -> Mesh {
+    build(draw_tram_station)
+}
+
+/// A funicular's car (or, `half` long, a railway's train), its rails' top at the origin, along +z,
+/// tipped with the track: two bogies, a long body with glass, a red band, a grey roof.
+fn draw_rail_car(s: Shapes, half: f64, body: &'static str, band: &'static str) {
+    let w = 4.4;
+    for z in [-half * 0.65, half * 0.65] {
+        s.bx([-3.0, 0.0, z - 3.0], [3.0, 1.8, z + 3.0], "liftDark", 0.3);
+        for dz in [-1.6, 1.6] {
+            s.wheel([0.0, 0.8, z + dz], [1.0, 0.0, 0.0], 0.8, 2.8, "liftDark");
+        }
+    }
+    s.bx([-w, 1.8, -half], [w, 5.0, half], body, 0.8);
+    s.bx([-w - 0.1, 4.2, -half - 0.1], [w + 0.1, 5.0, half + 0.1], band, 0.2);
+    s.bx([-w + 0.1, 5.0, -half + 0.1], [w - 0.1, 9.4, half - 0.1], "liftGlass", 0.6);
+    let posts = (half / 3.0).round().max(2.0) as usize;
+    for k in 0..=posts {
+        let z = -half + 0.4 + (2.0 * half - 0.8) * k as f64 / posts as f64;
+        for x in [-w + 0.3, w - 0.3] {
+            s.bx([x - 0.3, 5.0, z - 0.3], [x + 0.3, 9.6, z + 0.3], body, 0.1);
+        }
+    }
+    s.bx([-w - 0.2, 9.4, -half - 0.2], [w + 0.2, 10.6, half + 0.2], "liftCanopy", 0.8);
+    // The windscreens at both ends, and a light.
+    for side in [-1.0, 1.0] {
+        s.bx([-w + 0.6, 5.4, side * half - 0.2], [w - 0.6, 9.0, side * (half + 0.15)], "liftGlass", 0.3);
+        s.ball([0.0, 3.4, side * (half + 0.1)], 0.6, "liftCabin");
+    }
+}
+pub fn funicular_car() -> Mesh {
+    build(|s| draw_rail_car(s, 11.0, "liftCabin", "liftAccent"))
+}
+pub fn train() -> Mesh {
+    build(|s| draw_rail_car(s, 20.0, "liftAccent", "liftCabin"))
+}
+
+/// A piece of a funicular's track, TRACK_PIECE long (a little more, to overlap the next), the rails'
+/// top at the origin, RAIL_HEIGHT over the snow: ballast, sleepers and two rails.
+fn draw_track_piece(s: Shapes) {
+    let len = TRACK_PIECE / 2.0 + 0.3;
+    s.bx([-3.6, -RAIL_HEIGHT - 0.6, -len], [3.6, -0.75, len], "liftConcrete", 0.3);
+    for k in 0..6 {
+        let z = -len + 1.2 + f64::from(k) * (2.0 * len - 2.4) / 5.0;
+        s.bx([-3.0, -0.8, z - 0.5], [3.0, -0.45, z + 0.5], "spruceBark", 0.05);
+    }
+    for x in [-2.0, 2.0] {
+        s.bx([x - 0.3, -0.5, -len], [x + 0.3, 0.0, len], "liftSteel", 0.05);
+    }
+}
+pub fn track_piece() -> Mesh {
+    build(draw_track_piece)
+}
+
+/// A funicular's station, on the ground at the origin: a platform beside the track, a long roofed
+/// hall over the car stopped there (along +z), and a building behind; at a tunnel's end, its portal.
+fn draw_rail_station(s: Shapes) {
+    s.bx([-12.0, -2.0, -40.0], [12.0, 1.4, 16.0], "liftConcrete", 0.3);
+    s.bx([-13.0, -2.0, -46.0], [13.0, 20.0, -22.0], "liftConcrete", 0.8);
+    s.bx([-10.0, 9.0, -46.4], [10.0, 16.0, -45.8], "liftGlass", 0.2);
+    for x in [-11.0, 11.0] {
+        for z in [-20.0, -6.0, 8.0] {
+            s.bx([x - 0.6, 1.4, z - 0.6], [x + 0.6, 16.0, z + 0.6], "liftSteel", 0.2);
+        }
+    }
+    s.bx([10.4, 1.4, -21.0], [10.8, 15.0, 15.0], "liftGlass", 0.2);
+    s.bx_tilt([-13.0, 16.0, -24.0], [13.0, 17.6, 17.0], "liftCanopy", 0.5, 0.03);
+    s.bx([-12.0, 17.4, -23.0], [12.0, 18.2, 16.0], "snow", 0.4);
+    s.bx([-14.0, 20.0, -47.0], [14.0, 21.6, -21.0], "liftCanopy", 0.5);
+    s.bx([-13.0, 21.6, -46.0], [13.0, 22.4, -22.0], "snow", 0.4);
+}
+pub fn rail_station() -> Mesh {
+    build(draw_rail_station)
 }

@@ -36,7 +36,7 @@ fn builds(name: &str, file: &str, matched: bool) {
         })
         .collect();
     let mut parts = serde_json::Map::new();
-    for KindChairs { kind, chairs } in lifts.kinds() {
+    for KindChairs { kind, chairs, .. } in lifts.kinds() {
         let pylons: Vec<_> = lifts.pylons.iter().filter(|p| p.kind == kind).collect();
         let stations: Vec<Value> = lifts
             .stations

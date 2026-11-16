@@ -4,7 +4,7 @@
 use super::data::SkiData;
 use super::geo::{Frame, Polyline, bounds, median};
 use super::resort::ResortFinding;
-use super::types::{LiftKind, LiftRide, Point2, RecognisedLift, ResortLift, SkiLift};
+use super::types::{LiftFacts, LiftKind, LiftRide, Point2, RecognisedLift, ResortLift, SkiLift};
 use crate::Day;
 use crate::samples::{Samples, State, lift_stretches};
 use std::collections::HashMap;
@@ -16,16 +16,24 @@ const CLOSE_M: f64 = 20.0; // ...or, this close, at least CLOSE_ALONG_M of it: a
 const CLOSE_ALONG_M: f64 = 150.0; // middle station, or a flatter stretch split it in two) is still on that lift
 const EXTEND_M: f64 = 25.0; // samples next to a ride this close to its lift's line, still going up it, are on it too
 const TWIN_M: f64 = 30.0; // lifts of a kind whose stations are both this close are one lift in the animation
-/// Lifts the animation has no look for, left off the resort: they would go up as chairlifts.
-const NOT_DRAWN: [&str; 3] = ["magic_carpet", "funicular", "railway"];
+const PIECE_M: f64 = 15.0; // a funicular's pieces on the map, one ending this close to where the next starts, are one track
 /// Lifts no longer running, left off it too.
 const GONE: [&str; 2] = ["disused", "abandoned"];
+/// A speed from the map's ride time is believed between these, in m/s (a magic carpet to a funicular).
+const SPEEDS: [f64; 2] = [0.2, 15.0];
 
-/// OpenSkiData's lift types as the engine's three kinds of lift; the others go up as chairlifts.
+/// OpenSkiData's lift types as the engine's kinds of lift; the others go up as chairlifts. A world
+/// with fewer kinds draws some as others (LiftKind::in_three_kinds).
 pub fn lift_kind(kind: Option<&str>) -> LiftKind {
     match kind {
-        Some("gondola" | "cable_car" | "mixed_lift") => LiftKind::Gondola,
-        Some("t-bar" | "j-bar" | "platter" | "drag_lift" | "rope_tow") => LiftKind::Tbar,
+        Some("gondola" | "mixed_lift") => LiftKind::Gondola,
+        Some("cable_car") => LiftKind::Tram,
+        Some("funicular" | "railway") => LiftKind::Funicular,
+        Some("t-bar" | "drag_lift") => LiftKind::Tbar,
+        Some("platter") => LiftKind::Platter,
+        Some("j-bar") => LiftKind::Jbar,
+        Some("rope_tow") => LiftKind::Ropetow,
+        Some("magic_carpet") => LiftKind::Carpet,
         _ => LiftKind::Chair,
     }
 }
@@ -37,6 +45,62 @@ pub(super) fn rides_of(day: &Day) -> Vec<(usize, usize)> {
 
 fn line_of(frame: &Frame, lift: &SkiLift) -> Vec<Point2> {
     lift.c.iter().map(|c| frame.ground_at(c[0], c[1])).collect()
+}
+
+/// The whole line of a lift that runs on a track, where it bends, in the samples' units: none for
+/// the others (their line is straight from station to station), nor for a straight one.
+fn path_of(frame: &Frame, lift: &SkiLift) -> Vec<Point2> {
+    track_of(frame, &lift.c, lift)
+}
+
+/// The line `c` of a lift that runs on a track (path_of).
+fn track_of(frame: &Frame, c: &[Vec<f64>], lift: &SkiLift) -> Vec<Point2> {
+    if lift_kind(lift.kind.as_deref()) != LiftKind::Funicular || c.len() < 3 {
+        return Vec::new();
+    }
+    c.iter().map(|c| frame.local(c[0], c[1])).collect()
+}
+
+/// A funicular's whole line, where the map has it in pieces (of its type and resort, each starting
+/// where the last ended, none `taken`): lift `k`'s with the pieces joined to it, and which they are.
+fn whole_track(
+    data: &SkiData,
+    frame: &Frame,
+    k: usize,
+    of_resort: &dyn Fn(&SkiLift) -> bool,
+    taken: &[usize],
+) -> (Vec<Vec<f64>>, Vec<usize>) {
+    let lifts = &data.lifts;
+    let mut c = lifts[k].c.clone();
+    let mut pieces = Vec::new();
+    if lift_kind(lifts[k].kind.as_deref()) != LiftKind::Funicular {
+        return (c, pieces);
+    }
+    let near = |a: &[f64], b: &[f64]| {
+        let (p, q) = (frame.ground_at(a[0], a[1]), frame.ground_at(b[0], b[1]));
+        (p[0] - q[0]).hypot(p[1] - q[1]) <= PIECE_M
+    };
+    loop {
+        let next = (0..lifts.len()).find(|&j| {
+            let l = &lifts[j];
+            j != k
+                && !pieces.contains(&j)
+                && !taken.contains(&j)
+                && l.c.len() >= 2
+                && l.kind == lifts[k].kind
+                && of_resort(l)
+                && (near(&l.c[0], &c[c.len() - 1]) || near(&l.c[l.c.len() - 1], &c[0]))
+        });
+        let Some(j) = next else { break };
+        let piece = &lifts[j].c;
+        if near(&piece[0], &c[c.len() - 1]) {
+            c.extend(piece.iter().skip(1).cloned());
+        } else {
+            c = piece.iter().cloned().chain(c.into_iter().skip(1)).collect();
+        }
+        pieces.push(j);
+    }
+    (c, pieces)
 }
 
 fn ground_sample(frame: &Frame, samples: &[f32], i: usize) -> Point2 {
@@ -170,16 +234,24 @@ pub(super) fn recognised_lifts(day: &Day, lifts: &[SkiLift], rides: &[LiftRide])
                 let count = points.len() as f64;
                 [points.iter().map(|p| p[0]).sum::<f64>() / count, points.iter().map(|p| p[1]).sum::<f64>() / count]
             };
-            RecognisedLift { from: ride.from, to: ride.to, kind: lift_kind(lifts[ride.lift].kind.as_deref()), id, line: [mean(0), mean(1)] }
+            let lift = &lifts[ride.lift];
+            RecognisedLift {
+                from: ride.from,
+                to: ride.to,
+                kind: lift_kind(lift.kind.as_deref()),
+                id,
+                line: [mean(0), mean(1)],
+                path: path_of(&frame, lift),
+                facts: facts_of(lift, &frame),
+            }
         })
         .collect()
 }
 
 /// The rest of the day's resort's lifts, each once: liftradar's resort's, or else those of the
-/// OpenSkiData areas of its name. Not the ones ridden, nor their twins; none the animation has no
-/// look for, nor any no longer running. The scene cuts them at the land's edge, as the ridden ones.
+/// OpenSkiData areas of its name. Not the ones ridden, nor their twins, nor any no longer running.
+/// The scene cuts them at the land's edge, as the ridden ones.
 pub(super) fn resort_lifts(day: &Day, data: &SkiData, rides: &[LiftRide], resort: &ResortFinding) -> Vec<ResortLift> {
-    let lifts = &data.lifts;
     let of_resort: Box<dyn Fn(&SkiLift) -> bool> = match resort {
         ResortFinding::LookUp { lr, .. } | ResortFinding::Found(Some(super::Resort { lr: Some(lr), .. })) => {
             let lr = lr.clone();
@@ -192,7 +264,19 @@ pub(super) fn resort_lifts(day: &Day, data: &SkiData, rides: &[LiftRide], resort
         }
         ResortFinding::Found(None) => return Vec::new(),
     };
-    let frame = Frame::of(day);
+    standing(data, &Frame::of(day), rides.iter().map(|r| r.lift).collect(), of_resort)
+}
+
+/// A liftradar resort's lifts (`lr`, <country>/<id>), seen on its own with no day: every one still
+/// running, each once, in the units of `origin` and `unit_m`
+/// (as a day's meta has them) at latitude `lat`.
+pub fn lifts_of_resort(data: &SkiData, lr: &str, origin: Point2, unit_m: f64, lat: f64) -> Vec<ResortLift> {
+    standing(data, &Frame::at(origin, unit_m, lat), Vec::new(), Box::new(|lift: &SkiLift| lift.lr.as_deref() == Some(lr)))
+}
+
+/// The lifts `of_resort`, but not those `taken` nor their twins.
+fn standing(data: &SkiData, frame: &Frame, mut taken: Vec<usize>, of_resort: Box<dyn Fn(&SkiLift) -> bool + '_>) -> Vec<ResortLift> {
+    let lifts = &data.lifts;
     let ends = |k: usize| {
         let (b, t) = (lifts[k].bottom(), lifts[k].top());
         [frame.local(b[0], b[1]), frame.local(t[0], t[1])]
@@ -202,17 +286,50 @@ pub(super) fn resort_lifts(day: &Day, data: &SkiData, rides: &[LiftRide], resort
         let ([a0, a1], [b0, b1]) = (ends(a), ends(b));
         lift_kind(lifts[a].kind.as_deref()) == lift_kind(lifts[b].kind.as_deref()) && apart(a0, b0) <= TWIN_M && apart(a1, b1) <= TWIN_M
     };
-    let mut taken: Vec<usize> = rides.iter().map(|r| r.lift).collect();
     let mut out = Vec::new();
     for (k, lift) in lifts.iter().enumerate() {
-        let drawn = !lift.kind.as_deref().is_some_and(|kind| NOT_DRAWN.contains(&kind));
         let running = !lift.status.as_deref().is_some_and(|status| GONE.contains(&status));
-        if !drawn || !running || lift.c.len() < 2 || !of_resort(lift) || taken.iter().any(|&t| t == k || twins(k, t)) {
+        if !running || lift.c.len() < 2 || !of_resort(lift) || taken.iter().any(|&t| t == k || twins(k, t)) {
             continue;
         }
         taken.push(k);
+        let (c, pieces) = whole_track(data, frame, k, &*of_resort, &taken);
+        taken.extend(pieces);
         let id = lift.osm.clone().unwrap_or_else(|| format!("resort-lift-{k}"));
-        out.push(ResortLift { kind: lift_kind(lift.kind.as_deref()), id, line: ends(k) });
+        let line = [frame.local(c[0][0], c[0][1]), frame.local(c[c.len() - 1][0], c[c.len() - 1][1])];
+        out.push(ResortLift {
+            kind: lift_kind(lift.kind.as_deref()),
+            id,
+            line,
+            path: track_of(frame, &c, lift),
+            facts: facts_of(lift, frame),
+        });
     }
     out
+}
+
+/// What the map says of a lift: its type, seats, bubble, tunnel, and its speed from the ride time,
+/// over its whole line and climb (a speed out of SPEEDS is left out, as a mistake on the map).
+fn facts_of(lift: &SkiLift, frame: &Frame) -> LiftFacts {
+    let length: f64 = lift
+        .c
+        .windows(2)
+        .map(|w| {
+            let ([ax, ay], [bx, by]) = (frame.ground_at(w[0][0], w[0][1]), frame.ground_at(w[1][0], w[1][1]));
+            let climb = match (w[0].get(2), w[1].get(2)) {
+                (Some(a), Some(b)) => b - a,
+                _ => 0.0,
+            };
+            (bx - ax).hypot(by - ay).hypot(climb)
+        })
+        .sum();
+    let speed = lift.duration.filter(|&d| d > 0.0).map(|d| length / d).filter(|v| (SPEEDS[0]..=SPEEDS[1]).contains(v));
+    LiftFacts {
+        lift_type: lift.kind.clone(),
+        seats: lift.occupancy.filter(|&n| n > 0),
+        bubble: lift.bubble.unwrap_or(false),
+        tunnel: lift.tunnel.unwrap_or(false),
+        speed,
+        capacity: lift.capacity.filter(|&c| c > 0.0),
+    }
 }

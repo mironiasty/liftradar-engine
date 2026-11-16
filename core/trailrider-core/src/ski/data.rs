@@ -142,6 +142,11 @@ impl SkiData {
                     status: lift.status,
                     areas: lift.areas.iter().filter_map(|&i| own.get(i).copied()).collect(),
                     c: lift.c,
+                    occupancy: lift.occupancy,
+                    capacity: lift.capacity,
+                    duration: lift.duration,
+                    bubble: lift.bubble,
+                    tunnel: lift.tunnel,
                 });
             }
             // OpenSkiData cuts one way into several runs where it is shared with another piste, all

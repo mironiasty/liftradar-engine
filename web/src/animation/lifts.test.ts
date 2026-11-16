@@ -78,19 +78,19 @@ describe('lift fixtures', () => {
       keep(dir, 'cables.f32', bytes(lifts.cables));
       keep(dir, 'paths.f64', bytes(Float64Array.from(lifts.paths.flat())));
 
-      // The chairs, frame by frame: x, y, z, yaw, pitch, occupied, kind, stretch (NaN for none), after a count.
+      // The chairs, frame by frame: x, y, z, yaw, pitch, occupied, kind, stretch (NaN for none), variant, after a count.
       const duration = Math.max(...plan.runs.map((r) => r.start_tod + r.count * day.meta.sample_s)) - plan.dayStart + 60;
       const placed: number[] = [];
       const riders: unknown[] = [];
       for (const [t, dt, sway, skied] of frames(duration)) {
         const chairs: number[] = [];
         const stage = {
-          chair: ({ at, yaw, pitch, occupied, kind: k, stretch }) => {
-            chairs.push(...at, yaw, pitch, occupied ? 1 : 0, kind(k ?? 'chair'), stretch ?? Number.NaN);
+          chair: ({ at, yaw, pitch, occupied, kind: k, stretch, variant }) => {
+            chairs.push(...at, yaw, pitch, occupied ? 1 : 0, kind(k ?? 'chair'), stretch ?? Number.NaN, variant ?? 0);
           },
         } as Pick<Stage, 'chair'> as Stage;
         lifts.placeChairs(stage, t, 0, sway, skied, dt);
-        placed.push(chairs.length / 8, ...chairs);
+        placed.push(chairs.length / 9, ...chairs);
         riders.push({ t, ...lifts.riderAt(t, 0), place: lifts.riderPlace(t, 0) });
       }
       keep(dir, 'chairs.f64', bytes(Float64Array.from(placed)));

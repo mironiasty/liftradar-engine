@@ -52,18 +52,36 @@ export interface Piste {
 }
 
 /** The kinds of lift the engine has models for. */
-export type LiftKind = 'chair' | 'gondola' | 'tbar';
+/**
+ * As the core numbers them: a platter is a button lift, a J-bar half a T-bar, a carpet a conveyor belt,
+ * a tram an aerial tramway (two cabins shuttling), a funicular one (or a railway) on a track.
+ */
+export type LiftKind = 'chair' | 'gondola' | 'tbar' | 'platter' | 'jbar' | 'ropetow' | 'carpet' | 'tram' | 'funicular';
+
+/**
+ * What the map says a lift is, beyond the kind it's drawn as (the core's LiftFacts): OpenSkiData's
+ * type, its seats, a bubble, a tunnel, and its speed in m/s from the map's ride time. Unset where the map doesn't say.
+ */
+export interface LiftFacts {
+  type?: string;
+  seats?: number;
+  bubble?: boolean;
+  tunnel?: boolean;
+  speed?: number;
+}
 
 /** A lift of the day's resort that no ride went up: its kind, id and line, as RecognisedLift's. */
-export interface ResortLift {
+export interface ResortLift extends LiftFacts {
   kind: LiftKind;
   id: string;
   /** Bottom station first, in the samples' units. */
   line: [[number, number], [number, number]];
+  /** A funicular's or railway's whole line, bottom first, where it bends. */
+  path?: [number, number][];
 }
 
 /** A ride on a lift found on the map: its samples, the lift's kind, and the lift itself. */
-export interface RecognisedLift {
+export interface RecognisedLift extends LiftFacts {
   /** The ride's first and last sample. */
   from: number;
   to: number;
@@ -75,6 +93,8 @@ export interface RecognisedLift {
    * `origin`). The lift runs along it, between where its rides begin and end.
    */
   line: [[number, number], [number, number]];
+  /** A funicular's or railway's whole line, bottom first, where it bends. */
+  path?: [number, number][];
 }
 
 export interface Day {

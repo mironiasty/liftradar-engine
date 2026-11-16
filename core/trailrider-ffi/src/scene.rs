@@ -2,7 +2,7 @@
 //! stand, the runs), and each frame's camera, sun, chairs and figures. Put together as
 //! web/src/animation/player.ts does; the drawing itself is the phone's.
 
-use crate::kits::{figure_for, lift_kit, prop_kit, roof_of};
+use crate::kits::{figure_for, lift_look, prop_kit, roof_of};
 use crate::look;
 use crate::whereabouts::{Hold, Whereabout, Whereabouts};
 use std::collections::BTreeMap;
@@ -10,7 +10,7 @@ use std::f64::consts::PI;
 use std::sync::Mutex;
 use trailrider_core::camera::{FOLLOW_PITCH, FOVY, Rig, View, WIDE_PITCH, fit_distance, view_projection};
 use trailrider_core::heights::{HeightGrid, raise_flat_land};
-use trailrider_core::lift_scene::Lifts;
+use trailrider_core::lift_scene::{LiftStyle, Lifts};
 use trailrider_core::look::{cartoon_unit, model_palette, rgb};
 use trailrider_core::models::{self, FigurePose, PROP_SIZE};
 use trailrider_core::motion::{CYCLE_RATE, HOLD_S, Motion, Pace, Shot, ShotTuning};
@@ -250,7 +250,19 @@ impl Scene {
         }
         let n = grid.n;
         let terrain = Terrain { n: n as u32, spacing: ((2.0 * plan.half_m) / (n as f64 - 1.0)) as f32, heights: bytes(&grid.heights) };
-        let lifts = Lifts::build(meta, &plan.samples, &day.altitude, plan.centre, plan.ground_scale, grid.clone(), plan.day_start, px_m, 1);
+        let style = LiftStyle { all_kinds: world == World::Realistic, ..LiftStyle::default() };
+        let lifts = Lifts::build_styled(
+            meta,
+            &plan.samples,
+            &day.altitude,
+            plan.centre,
+            plan.ground_scale,
+            grid.clone(),
+            plan.day_start,
+            px_m,
+            1,
+            style,
+        );
         let motion = Motion::build(meta, plan, grid.clone(), &lifts, px_m);
 
         // A ski day's pines, clear of the pistes; a ride's trees and houses where its street map has
@@ -278,10 +290,10 @@ impl Scene {
             let cable_height = look::number(&["lift3d", "cableHeight"]);
             for pylon in &lifts.pylons {
                 let stretch = (pylon.top[1] - pylon.foot[1]) / px_m - cable_height;
-                put(lift_kit(pylon.kind, world).pylon, false, instance(pylon.top, pylon.yaw, 0.0, stretch, 1.0));
+                put(lift_look(pylon.kind, pylon.variant, world).pylon, false, instance(pylon.top, pylon.yaw, pylon.pitch, stretch, 1.0));
             }
             for station in &lifts.stations {
-                let kit = lift_kit(station.kind, world);
+                let kit = lift_look(station.kind, station.variant, world);
                 let mesh = if station.middle { kit.middle_station } else { kit.station };
                 put(mesh, false, instance(station.at, station.yaw, station.pitch.unwrap_or(0.0), 0.0, 1.0));
             }
@@ -488,7 +500,7 @@ impl Scene {
         let live = self.live();
         let mut names: Vec<String> = Vec::new();
         for kind in live.lifts.kinds() {
-            let kit = lift_kit(kind.kind, self.world);
+            let kit = lift_look(kind.kind, kind.variant, self.world);
             names.extend([kit.chair.to_owned(), kit.ridden_chair.to_owned()]);
         }
         names
@@ -654,7 +666,7 @@ impl Scene {
         let mut chairs: BTreeMap<&'static str, Vec<f32>> = BTreeMap::new();
         if self.ground == Ground::Snow {
             for chair in live.lifts.place_chairs(t, 0, sway, true, if live.playing { dt } else { 0.0 }) {
-                let kit = lift_kit(chair.kind, self.world);
+                let kit = lift_look(chair.kind, chair.variant, self.world);
                 let mesh = if chair.occupied { kit.ridden_chair } else { kit.chair };
                 chairs.entry(mesh).or_default().extend(instance(chair.at, chair.yaw, chair.pitch, chair.stretch.unwrap_or(0.0), 1.0));
             }

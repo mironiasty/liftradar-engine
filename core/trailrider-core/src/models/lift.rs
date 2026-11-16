@@ -107,7 +107,7 @@ struct TBar {
 }
 const TBAR: TBar = TBar { z: -0.6, half: 6.2, stem: 8.4, drum_y: -4.4 };
 /// The middle of the skier on the right of the bar.
-const TBAR_X: f64 = 3.6;
+pub const TBAR_X: f64 = 3.6;
 /// How much strap is paid out, with you on it and empty.
 pub const TBAR_RIDDEN: f64 = 4.6;
 pub const TBAR_EMPTY: f64 = 0.6;
@@ -126,8 +126,24 @@ pub struct TBarColors {
     pub pad: Color,
 }
 
+/// What hangs from a drag lift's strap: a T-bar's crossbar for two, a J-bar's half of one, or a
+/// platter's disc on the end of its pole.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DragEnd {
+    TBar,
+    JBar,
+    Platter,
+}
+
 /// A T-bar with `out` of its strap paid out, in the colors `c`.
 pub fn draw_t_bar(s: Shapes, out: f64, c: &TBarColors) {
+    draw_drag(s, out, c, DragEnd::TBar);
+}
+
+/// A drag lift's carrier, `carrier` on its stem, with `out` of its strap paid out, in the colors `c`. The
+/// J-bar's half reaches to the right, where its skier stands; the platter's disc is where a T-bar's
+/// crossbar is, between its skier's legs.
+pub fn draw_drag(s: Shapes, out: f64, c: &TBarColors, carrier: DragEnd) {
     let TBar { z, half, stem, drum_y: y } = TBAR;
     s.bx([-1.1, -1.4, -2.2], [1.1, 1.4, 2.2], c.grip, 0.6);
     // The spring box: a spool on an axle across the cable, the strap wound on it, held in two cheeks.
@@ -152,20 +168,52 @@ pub fn draw_t_bar(s: Shapes, out: f64, c: &TBarColors) {
     s.ball([0.0, end, z], 0.65, c.hub);
     s.rod_n([0.0, end, z], [0.0, bar, z], 0.5, c.stem, 0.5, 8);
     s.rod_n([0.0, end - 2.2, z], [0.0, end - 5.6, z], 0.68, c.sleeve, 0.68, 8);
-    // The crossbar, padded where the skiers lean on it.
-    s.rod_n([-half, bar, z], [half, bar, z], 0.55, c.bar, 0.55, 10);
-    s.ball([0.0, bar, z], 0.85, c.bar);
-    for side in [-1.0, 1.0] {
-        s.rod_n([side * 1.3, bar, z], [side * (half - 0.4), bar, z], 0.9, c.pad, 0.9, 10);
-        s.ball([side * half, bar, z], 0.75, c.pad);
+    match carrier {
+        // The crossbar, padded where the skiers lean on it.
+        DragEnd::TBar => {
+            s.rod_n([-half, bar, z], [half, bar, z], 0.55, c.bar, 0.55, 10);
+            s.ball([0.0, bar, z], 0.85, c.bar);
+            for side in [-1.0, 1.0] {
+                s.rod_n([side * 1.3, bar, z], [side * (half - 0.4), bar, z], 0.9, c.pad, 0.9, 10);
+                s.ball([side * half, bar, z], 0.75, c.pad);
+            }
+        }
+        // Its right half, bent a little up at the end so the skier doesn't slide off.
+        DragEnd::JBar => {
+            s.rod_n([0.0, bar, z], [half, bar, z], 0.55, c.bar, 0.55, 10);
+            s.ball([0.0, bar, z], 0.85, c.bar);
+            s.rod_n([1.3, bar, z], [half - 0.4, bar, z], 0.9, c.pad, 0.9, 10);
+            s.rod_n([half, bar, z], [half + 0.4, bar + 1.6, z], 0.55, c.bar, 0.55, 8);
+            s.ball([half + 0.4, bar + 1.6, z], 0.6, c.pad);
+        }
+        // The pole goes on down to the disc, which sits facing along the way up.
+        DragEnd::Platter => {
+            s.rod_n([0.0, bar, z], [0.0, bar - 1.2, z], 0.5, c.stem, 0.5, 8);
+            s.lathe([0.0, bar - 0.9, z - 0.3], [0.0, 0.0, 1.0], &[[0.0, 0.0], [1.4, 0.0], [1.6, 0.25], [1.4, 0.6], [0.0, 0.6]], c.pad, 16);
+        }
     }
+}
+
+/// What a standing rider holds: a T-bar's stem with the inner hand (poles in the outer), a platter's
+/// pole with both hands, a rope tow's rope, or nothing but the poles (on a magic carpet).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Hold {
+    Stem,
+    Pole,
+    Rope,
+    Poles,
 }
 
 /// You, standing on the snow on the right of the T-bar, the bar behind your seat, the inner hand on
 /// the stem and the outer holding both poles off the snow behind. Drawn like the sitting rider.
 fn draw_standing_rider<'a>(at: &dyn Fn(Vec3) -> Shapes<'a>, c: &Dress) {
-    let x = TBAR_X;
-    let g = -cable_height();
+    draw_standing_as(at, c, TBAR_X, -cable_height(), Hold::Stem);
+}
+
+/// You standing at `x`, on snow `g` below the carrier's origin, holding `hold`. Drawn like the
+/// sitting rider, brought down to scale about `[x, g, 0]`: what you hold is placed where it is before
+/// that, so the hands meet it.
+pub fn draw_standing_as<'a>(at: &dyn Fn(Vec3) -> Shapes<'a>, c: &Dress, x: f64, g: f64, hold: Hold) {
     let z = 3.0;
     let hip = g + 12.0;
     let s = at([0.0, 0.0, 0.0]);
@@ -177,25 +225,72 @@ fn draw_standing_rider<'a>(at: &dyn Fn(Vec3) -> Shapes<'a>, c: &Dress) {
         s.rod_n([leg, g + 0.3, z + 9.4], [leg, g + 1.7, z + 11.2], 0.55, c.ski, 0.3, 6);
     }
     body(at([x, hip, z]), at([x, hip + TORSO, z]), c);
-    // Where the stem is (x 0, TBAR.z) before the rider is brought down to scale about [x, g, 0].
-    let on_stem: Vec3 = [x - x / rider_scale(), hip + 3.5, TBAR.z / rider_scale()];
-    s.pipe(&[[x - 2.7, hip + 5.0, z], [x - 3.6, hip + 2.8, z - 1.4], on_stem], 1.0, "torso");
-    s.ball(on_stem, 1.15, c.glove);
-    let hand: Vec3 = [x + 3.8, hip - 0.8, z + 1.4];
-    s.pipe(&[[x + 2.7, hip + 5.0, z], [x + 3.7, hip + 1.8, z - 0.2], hand], 1.0, "torso");
-    s.ball(hand, 1.15, c.glove);
-    let back = unit([0.15, -0.6, -0.78]);
-    for dx in [-0.35, 0.35] {
-        let grip = add(hand, [dx, 1.2, 0.0]);
-        let tip = add(grip, times(back, look().skier_mesh.pole_length));
-        s.rod(grip, tip, 0.42, c.pole);
-        s.rod_n(add(tip, times(back, -1.6)), add(tip, times(back, -1.3)), 1.0, c.basket, 1.0, 8);
+    // A place on the carrier, as drawn before the rider is brought down to scale about [x, g, 0].
+    let unscaled = |p: Vec3| -> Vec3 { [x + (p[0] - x) / rider_scale(), g + (p[1] - g) / rider_scale(), p[2] / rider_scale()] };
+    let poles = |hand: Vec3| {
+        let back = unit([0.15, -0.6, -0.78]);
+        for dx in [-0.35, 0.35] {
+            let grip = add(hand, [dx, 1.2, 0.0]);
+            let tip = add(grip, times(back, look().skier_mesh.pole_length));
+            s.rod(grip, tip, 0.42, c.pole);
+            s.rod_n(add(tip, times(back, -1.6)), add(tip, times(back, -1.3)), 1.0, c.basket, 1.0, 8);
+        }
+    };
+    let arm = |shoulder: f64, elbow: Vec3, hand: Vec3| {
+        s.pipe(&[[x + shoulder, hip + 5.0, z], elbow, hand], 1.0, "torso");
+        s.ball(hand, 1.15, c.glove);
+    };
+    match hold {
+        Hold::Stem => {
+            // Where the stem is (x 0, TBAR.z) before the rider is brought down to scale about [x, g, 0].
+            let on_stem: Vec3 = [x - x / rider_scale(), hip + 3.5, TBAR.z / rider_scale()];
+            s.pipe(&[[x - 2.7, hip + 5.0, z], [x - 3.6, hip + 2.8, z - 1.4], on_stem], 1.0, "torso");
+            s.ball(on_stem, 1.15, c.glove);
+            let hand: Vec3 = [x + 3.8, hip - 0.8, z + 1.4];
+            s.pipe(&[[x + 2.7, hip + 5.0, z], [x + 3.7, hip + 1.8, z - 0.2], hand], 1.0, "torso");
+            s.ball(hand, 1.15, c.glove);
+            poles(hand);
+        }
+        // Both hands on the pole in front of you, one above the other, the poles in the left.
+        Hold::Pole => {
+            let low: Vec3 = [x, hip + 3.0, TBAR.z / rider_scale() + 4.2];
+            let high: Vec3 = [x, hip + 6.5, TBAR.z / rider_scale() + 4.2];
+            arm(-2.7, [x - 2.6, hip + 2.4, z + 2.6], low);
+            arm(2.7, [x + 2.6, hip + 4.6, z + 2.6], high);
+            poles(low);
+        }
+        // Both hands on the rope beside you, the front one reaching ahead.
+        Hold::Rope => {
+            let near = unscaled([0.0, 0.0, 1.5]);
+            let far = unscaled([0.0, 0.0, 5.0]);
+            arm(-2.7, [x - 3.2, hip + 2.6, z + 1.6], near);
+            arm(-2.7, [x - 3.0, hip + 3.4, z + 3.4], far);
+            poles([x + 3.8, hip - 0.8, z + 1.4]);
+        }
+        // The hands down by your sides, the poles in them.
+        Hold::Poles => {
+            for side in [-1.0, 1.0] {
+                let hand: Vec3 = [x + side * 3.8, hip - 0.8, z + 1.4];
+                arm(side * 2.7, [x + side * 3.7, hip + 1.8, z - 0.2], hand);
+                poles(hand);
+            }
+        }
     }
 }
 
 /// One mesh with a carrier and you on it, so the rider's outline doesn't cross the seat. A carrier
 /// has its grip on the cable at the origin and a seat whose top is SEAT_Y, with room at SEAT_X; a
 /// T-bar (`Standing`) has its bar where TBAR puts it, with the snow `cableHeight` below the cable.
+/// A carrier and you standing at it, at `x`, on snow `g` below its origin, holding `hold`, as
+/// build_ridden draws you at a T-bar.
+pub fn build_standing(draw_carrier: impl FnOnce(Shapes), dress: &Dress, stretch_below: f64, x: f64, g: f64, hold: Hold) -> Mesh {
+    build_with(stretch_below, 1.0, |s| {
+        draw_carrier(s);
+        let at = |offset: Vec3| s.scaled(offset, [x, g, 0.0], rider_scale());
+        draw_standing_as(&at, dress, x, g, hold);
+    })
+}
+
 pub fn build_ridden(draw_carrier: impl FnOnce(Shapes), seat: Seat, dress: &Dress, stretch_below: f64) -> Mesh {
     build_with(stretch_below, 1.0, |s| {
         draw_carrier(s);
@@ -364,17 +459,22 @@ pub fn pylon() -> Mesh {
 
 /// A loading deck from z0 to z1, with a rail along each side.
 pub fn draw_deck(s: Shapes, z0: f64, z1: f64, base: Color, top: Color, rail: Color) {
-    s.bx([-15.5, -3.0, z0 - 1.0], [15.5, 0.2, z1 + 1.0], base, 1.0);
-    s.bx([-14.8, 0.0, z0], [14.8, 1.4, z1], top, 0.6);
+    draw_deck_wide(s, z0, z1, 0.0, base, top, rail);
+}
+
+/// The deck, `more` wider each side, for a lift whose lines run further apart.
+pub fn draw_deck_wide(s: Shapes, z0: f64, z1: f64, more: f64, base: Color, top: Color, rail: Color) {
+    s.bx([-15.5 - more, -3.0, z0 - 1.0], [15.5 + more, 0.2, z1 + 1.0], base, 1.0);
+    s.bx([-14.8 - more, 0.0, z0], [14.8 + more, 1.4, z1], top, 0.6);
     let posts = ((z1 - z0 - 4.0) / 6.5 + 0.5).floor();
     for side in [-1.0, 1.0] {
         let mut k = 0.0;
         while k <= posts {
             let z = z0 + 2.0 + ((z1 - z0 - 4.0) * k) / posts;
-            s.rod_n([side * 14.2, 1.4, z], [side * 14.2, 5.0, z], 0.35, rail, 0.35, 6);
+            s.rod_n([side * (14.2 + more), 1.4, z], [side * (14.2 + more), 5.0, z], 0.35, rail, 0.35, 6);
             k += 1.0;
         }
-        s.pipe(&[[side * 14.2, 5.0, z0 + 2.0], [side * 14.2, 5.0, z1 - 2.0]], 0.4, rail);
+        s.pipe(&[[side * (14.2 + more), 5.0, z0 + 2.0], [side * (14.2 + more), 5.0, z1 - 2.0]], 0.4, rail);
     }
 }
 
@@ -385,7 +485,12 @@ fn draw_bullwheel(s: Shapes, z: f64) {
 
 /// The bullwheel in other colors: its rim, its spokes, and the hub under it.
 pub(super) fn draw_bullwheel_in(s: Shapes, z: f64, rim: Color, spoke: Color, hub: Color) {
-    let (y, r) = (cable_height(), cable_gap());
+    draw_bullwheel_r(s, z, cable_gap(), rim, spoke, hub);
+}
+
+/// The bullwheel, `r` across to the cable: a wide lift's.
+pub(super) fn draw_bullwheel_r(s: Shapes, z: f64, r: f64, rim: Color, spoke: Color, hub: Color) {
+    let y = cable_height();
     s.lathe(
         [0.0, y, z],
         [0.0, 1.0, 0.0],

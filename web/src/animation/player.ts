@@ -268,7 +268,11 @@ async function start(canvas: HTMLCanvasElement, day: Day, options: PlayerOptions
   if (control.destroyed()) return;
   // A ski day's pistes, painted on the snow; the trees keep off them.
   const pisteMap = ride ? null : paintPistes(meta, cx, cy, halfM / groundScale, groundScale, LOOK.pistes.mapPx);
-  const lifts = buildLifts(meta, s, altitudes, cx, cy, groundScale, grid, dayStart, pxM, 1);
+  // The realistic map is for snow only (docs/realistic-plan.md): a ride on it is drawn as cartoon.
+  const asked = options.map ?? 'cartoon';
+  const map: MapStyle = asked === 'realistic' && ride ? 'cartoon' : asked;
+  // Every kind of lift as itself on the realistic map; the cartoon and fantasy maps have three.
+  const lifts = buildLifts(meta, s, altitudes, cx, cy, groundScale, grid, dayStart, pxM, 1, { allKinds: map === 'realistic' });
   control.onCleanup(lifts.free);
   const motion = createMotion(day, grid, lifts, pxM);
   control.onCleanup(motion.free);
@@ -289,9 +293,6 @@ async function start(canvas: HTMLCanvasElement, day: Day, options: PlayerOptions
       );
   // Solid figures among the trees and houses; on the snow, the lift too. The fantasy map swaps each
   // for its counterpart: the hooded figure or the horse, firs and cottages, the rope lift.
-  // The realistic map is for snow only (docs/realistic-plan.md): a ride on it is drawn as cartoon.
-  const asked = options.map ?? 'cartoon';
-  const map: MapStyle = asked === 'realistic' && ride ? 'cartoon' : asked;
   const fantasy = map === 'fantasy';
   const cartoonFigure = figureFor(options.activity, ride);
   const counterpart = fantasy ? FANTASY_FIGURE : map === 'realistic' ? REAL_FIGURE : null;

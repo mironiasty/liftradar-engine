@@ -74,9 +74,16 @@ function kasprowyDay(): TrackPoint[] {
 
 describe('liftKind', () => {
   it('gives each OpenSkiData lift type a model', () => {
-    expect(['chair_lift', 'gondola', 'cable_car', 'mixed_lift'].map(liftKind)).toEqual(['chair', 'gondola', 'gondola', 'gondola']);
-    expect(['t-bar', 'j-bar', 'platter', 'drag_lift', 'rope_tow'].map(liftKind)).toEqual(['tbar', 'tbar', 'tbar', 'tbar', 'tbar']);
-    expect(['magic_carpet', 'funicular', 'railway', undefined].map(liftKind)).toEqual(['chair', 'chair', 'chair', 'chair']);
+    expect(['chair_lift', 'gondola', 'cable_car', 'mixed_lift'].map(liftKind)).toEqual(['chair', 'gondola', 'tram', 'gondola']);
+    expect(['t-bar', 'drag_lift', 'j-bar', 'platter', 'rope_tow', 'magic_carpet'].map(liftKind)).toEqual([
+      'tbar',
+      'tbar',
+      'jbar',
+      'platter',
+      'ropetow',
+      'carpet',
+    ]);
+    expect(['funicular', 'railway', undefined].map(liftKind)).toEqual(['funicular', 'funicular', 'chair']);
   });
 });
 

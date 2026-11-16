@@ -142,6 +142,36 @@ Głębia: `less-equal`.
 `max(inkWidth + haloWidth, (inkMinPx + haloMinPx) · jednostki na piksel)`, więc tusz ma zawsze co
 najmniej `inkMinPx`, a obwódka `haloMinPx`.
 
+### 5.1 Wyciągi
+
+Gdzie co stoi i jak się rusza, liczy rdzeń (`lift_scene.rs`); silnik dostaje gotowe instancje
+(`x, y, z, yaw, pitch, stretch, size`) dla podpór, stacji i pojazdów oraz odcinki lin, i dobiera
+modele z zestawów (`kits.rs`, w webie `LIFT_KITS` i `REAL_VARIANTS` w `meshes.ts`) po rodzaju
+i wariancie. Nie trzeba więc pisać ruchu wyciągów w Metalu ani w GLSL. Trzeba za to umieć to, co
+opisane niżej.
+
+- **Obrót instancji:** najpierw `pitch` wokół osi x modelu (`y' = y·cos p + z·sin p`,
+  `z' = z·cos p − y·sin p`, więc dodatni podnosi przód, +z), potem `yaw` wokół pionu. Pochylone są
+  kawałki taśmy i toru (ze stokiem), wagony kolejek i żeberka taśmy (jak tor) i kołyszące się
+  krzesełka i kabiny.
+- **Rozciągnięcie:** wierzchołki z flagą rozciągnięcia schodzą o `stretch` jednostek modelu. Dla
+  podpory to `(top.y − foot.y) / jednostka − lift3d.cableHeight`, więc stopa trafia w ziemię przy każdej
+  wysokości, także kratowej podpory kolei wahadłowej. Kawałki taśmy i toru nie mają takich wierzchołków.
+- **Liny** to odcinki rysowane jako linie o stałej grubości na ekranie, z prawdziwą głębią (sekcja
+  „Tylko w webie” nie dotyczy). Z nich są też: zwis liny kolei wahadłowej (rdzeń dzieli przęsło na
+  `LIFT_PIECES` kawałków), linia wzdłuż toru kolejki i przerywana linia nad tunelem (`DASHES_M`).
+- **Ruch:** krzesełka, gondole i orczyki jadą w pętli, kabiny kolei wahadłowej i wagony kolejek
+  wahadłowo (dwa naprzeciw siebie, czekają na stacjach), żeberka taśmy jadą po pasie w górę (wracają
+  pod nim, niewidoczne). Wszystko to są pojazdy z `placeChairs`, z rdzenia co klatkę.
+- **Jeździec niewidoczny:** w kabinie kolei wahadłowej, w wagonie kolejki i w tunelu. Zestaw podaje
+  wtedy pusty pojazd jako `riddenChair`.
+
+Modele świata realistycznego (`realistic_lift.rs`): krzesełka 2, 3, 4, 6, 8 miejsc, z osłoną i bez,
+gondole w czterech wielkościach, orczyk, talerzyk, kotwica, wyciąg linowy, taśma (`realCarpet`, pod
+galerią `realCarpetGallery`, żeberko `realCarpetRib`), kolej wahadłowa (`realTramCabin`,
+`realTramTower`, `realTramStation`), kolejka (`realFunicularCar`, pociąg `realTrain`, tor
+`realTrack`, stacja `realRailStation`).
+
 ## 6. Obrazek tras (dzień narciarski)
 
 Liczony raz, na płótnie: obraz `pistes.mapPx × pistes.mapPx` nad kwadratem terenu, z północą u góry

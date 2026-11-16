@@ -5,14 +5,23 @@
 // and dev/figures-fantasy.html (<body data-world="fantasy">), where every model is swapped for its
 // fantasy one: the rope lift for the steel one (LIFT_KITS), each figure for FANTASY_FIGURE's, the
 // solid props for FANTASY_PROPS. The flat props have no fantasy counterpart, so that row is empty.
-// ?lift= picks the kind of lift (LIFT_KITS): chair, gondola or tbar.
+// ?lift= picks the kind of lift (LIFT_KITS): chair, gondola, tbar, platter, jbar, ropetow, carpet, tram or funicular (the last six ?world=realistic only).
 
 import tgpu from 'typegpu';
 import * as d from 'typegpu/data';
 import { autoResize, rgb } from './common.ts';
 import { requireWebGPU, segmented, setStatus } from './dev.ts';
 import { LOOK } from './look.ts';
-import { CARTOON_PROPS, createLiftStage, createSolidPropStage, FANTASY_PROPS, LIFT_KITS, type LiftType, withLift } from './meshes.ts';
+import {
+  CARTOON_PROPS,
+  createLiftStage,
+  createSolidPropStage,
+  FANTASY_PROPS,
+  LIFT_KITS,
+  type LiftType,
+  liftKit,
+  withLift,
+} from './meshes.ts';
 import { cyclist, FANTASY_FIGURE, mountainBiker, runner, skier, snowboarder } from './models.ts';
 import { cameraMatrices, createOrbit } from './orbit.ts';
 import { type Figure, withFigures } from './rig.ts';
@@ -48,7 +57,10 @@ const FANTASY = document.body.dataset.world === 'fantasy';
 /** A figure as this page's world has it. */
 const inWorld = (figure: Figure) => (FANTASY ? FANTASY_FIGURE.get(figure)! : figure);
 const LIFT = new URLSearchParams(location.search).get('lift') ?? 'chair';
-const KIT = LIFT_KITS[FANTASY ? 'fantasy' : 'cartoon'][LIFT as LiftType] ?? LIFT_KITS.cartoon.chair;
+// ?world=realistic shows the realistic map's lift of that kind, for a look at its models (the rest of the page stays cartoon).
+const LIFT_WORLD = FANTASY ? 'fantasy' : new URLSearchParams(location.search).get('world') === 'realistic' ? 'realistic' : 'cartoon';
+const LIFT_VARIANT = Number(new URLSearchParams(location.search).get('variant') ?? 0); // ?variant=: the core's variant_of
+const KIT = LIFT_KITS[LIFT_WORLD][LIFT as LiftType] ? liftKit(LIFT_WORLD, LIFT as LiftType, LIFT_VARIANT) : LIFT_KITS.cartoon.chair;
 const prop = (x: number): Vec3 => [x, 0, PROPS_Z];
 const VIEWS: Record<string, { target: [number, number, number]; distance: number; yaw: number; pitch: number }> = {
   whole: { target: [20, 14, 110], distance: 420, yaw: 0.8, pitch: 0.3 },

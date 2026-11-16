@@ -8,6 +8,7 @@ use trailrider_core::ski::LiftKind;
 use trailrider_core::{Activity, DayKind};
 
 /// The models a lift is built from.
+#[derive(Clone, Copy)]
 pub struct LiftKit {
     pub pylon: &'static str,
     pub station: &'static str,
@@ -38,8 +39,43 @@ const REAL_CHAIR: LiftKit = LiftKit {
 };
 const REAL_GONDOLA: LiftKit = LiftKit { pylon: "realGondolaPylon", chair: "realGondola", ridden_chair: "riddenRealGondola", ..REAL_CHAIR };
 const REAL_T_BAR: LiftKit = LiftKit { pylon: "realTBarPylon", chair: "realTBar", ridden_chair: "riddenRealTBar", ..REAL_CHAIR };
+const REAL_PLATTER: LiftKit = LiftKit { chair: "realPlatter", ridden_chair: "riddenRealPlatter", ..REAL_T_BAR };
+const REAL_J_BAR: LiftKit = LiftKit { chair: "realJBar", ridden_chair: "riddenRealJBar", ..REAL_T_BAR };
+// A rope tow carries no chairs, only you: its `chair` is never drawn. A magic carpet's are the ribs on its belt.
+const REAL_ROPE_TOW: LiftKit = LiftKit {
+    pylon: "realRopePost",
+    station: "realRopeStation",
+    middle_station: "realRopeMiddleStation",
+    chair: "realTBar",
+    ridden_chair: "riddenRealRopeTow",
+};
+const REAL_CARPET: LiftKit = LiftKit {
+    pylon: "realCarpet",
+    station: "realCarpetStation",
+    middle_station: "realCarpetMiddleStation",
+    chair: "realCarpetRib",
+    ridden_chair: "riddenRealCarpet",
+};
 
-/// Each kind of lift in a world, the one a counterpart of the other.
+// A tramway's and a funicular's cars carry you unseen: their ridden car is the empty one.
+const REAL_TRAM: LiftKit = LiftKit {
+    pylon: "realTramTower",
+    station: "realTramStation",
+    middle_station: "realTramStation",
+    chair: "realTramCabin",
+    ridden_chair: "realTramCabin",
+};
+const REAL_FUNICULAR: LiftKit = LiftKit {
+    pylon: "realTrack",
+    station: "realRailStation",
+    middle_station: "realRailStation",
+    chair: "realFunicularCar",
+    ridden_chair: "realFunicularCar",
+};
+
+/// Each kind of lift in a world, the one a counterpart of the other. The cartoon and fantasy worlds
+/// draw only the first three kinds (Lifts::build turns the others into them): the rest are T-bars there too.
+/// A tramway's and a funicular's cars carry you unseen, so their ridden car is the empty one.
 pub fn lift_kit(kind: LiftKind, world: World) -> &'static LiftKit {
     match (kind, world) {
         (LiftKind::Chair, World::Cartoon) => &STEEL,
@@ -51,6 +87,43 @@ pub fn lift_kit(kind: LiftKind, world: World) -> &'static LiftKit {
         (LiftKind::Chair, World::Realistic) => &REAL_CHAIR,
         (LiftKind::Gondola, World::Realistic) => &REAL_GONDOLA,
         (LiftKind::Tbar, World::Realistic) => &REAL_T_BAR,
+        (LiftKind::Platter, World::Realistic) => &REAL_PLATTER,
+        (LiftKind::Jbar, World::Realistic) => &REAL_J_BAR,
+        (LiftKind::Ropetow, World::Realistic) => &REAL_ROPE_TOW,
+        (LiftKind::Carpet, World::Realistic) => &REAL_CARPET,
+        (LiftKind::Tram, World::Realistic) => &REAL_TRAM,
+        (LiftKind::Funicular, World::Realistic) => &REAL_FUNICULAR,
+        (_, World::Cartoon) => &T_BAR,
+        (_, World::Fantasy) => &ROPE_T_BAR,
+    }
+}
+
+/// A lift's models as its variant has them (lift_scene::variant_of): on the realistic map, chairs by
+/// their seats and bubble, gondolas by their cabin, and wider pylons and stations for six- and
+/// eight-seat chairs and a mixed lift. Elsewhere, and for variant 0, its kind's (lift_kit).
+pub fn lift_look(kind: LiftKind, variant: u8, world: World) -> LiftKit {
+    let kit = *lift_kit(kind, world);
+    if world != World::Realistic {
+        return kit;
+    }
+    let wide = LiftKit { pylon: "realPylonWide", station: "realStationWide", middle_station: "realMiddleStationWide", ..kit };
+    let carriers = |chair: &'static str, ridden_chair: &'static str| LiftKit { chair, ridden_chair, ..kit };
+    let wide_carriers = |chair: &'static str, ridden_chair: &'static str| LiftKit { chair, ridden_chair, ..wide };
+    match (kind, variant) {
+        (LiftKind::Chair, 1) => carriers("realChair2", "riddenRealChair2"),
+        (LiftKind::Chair, 2) => carriers("realChair3", "riddenRealChair3"),
+        (LiftKind::Chair, 3) => carriers("realChair4", "riddenRealChair4"),
+        (LiftKind::Chair, 4) => wide_carriers("realChair6", "riddenRealChair6"),
+        (LiftKind::Chair, 5) => wide_carriers("realChair6Bubble", "riddenRealChair6Bubble"),
+        (LiftKind::Chair, 6) => wide_carriers("realChair8", "riddenRealChair8"),
+        (LiftKind::Chair, 7) => wide_carriers("realChair8Bubble", "riddenRealChair8Bubble"),
+        (LiftKind::Gondola, 1) => carriers("realGondolaSmall", "riddenRealGondolaSmall"),
+        (LiftKind::Gondola, 2) => carriers("realGondolaBig", "riddenRealGondolaBig"),
+        (LiftKind::Gondola, 3) => carriers("realGondolaLarge", "riddenRealGondolaLarge"),
+        (LiftKind::Gondola, 4) => wide,
+        (LiftKind::Funicular, 1) => carriers("realTrain", "realTrain"),
+        (LiftKind::Carpet, 1) => LiftKit { pylon: "realCarpetGallery", ..kit },
+        _ => kit,
     }
 }
 
