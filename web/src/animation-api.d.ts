@@ -68,6 +68,8 @@ export interface LiftFacts {
   bubble?: boolean;
   tunnel?: boolean;
   speed?: number;
+  /** People an hour. */
+  capacity?: number;
 }
 
 /** A lift of the day's resort that no ride went up: its kind, id and line, as RecognisedLift's. */

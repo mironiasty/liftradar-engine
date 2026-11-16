@@ -1340,5 +1340,120 @@
         ]
       ]
     }
+  ],
+  "liftInfo": [
+    {
+      "name": "Kolej linowa Kasprowy Wierch - odcinek I, Kasprowy Wierch Cable Car - section 1",
+      "lengthM": 1989,
+      "riseM": 325,
+      "durationS": 300
+    },
+    {
+      "name": "Kolej linowa Kasprowy Wierch - odcinek II, Kasprowy Wierch Cable Car - section 2",
+      "lengthM": 2286,
+      "riseM": 606,
+      "durationS": 360
+    },
+    {
+      "lengthM": 369,
+      "riseM": 76
+    },
+    {
+      "name": "Kolej krzesełkowa Gąsienicowa",
+      "lengthM": 1157,
+      "riseM": 346,
+      "durationS": 480
+    },
+    {
+      "name": "Kolej krzesełkowa Goryczkowa",
+      "lengthM": 1728,
+      "riseM": 604,
+      "durationS": 900
+    }
+  ],
+  "pisteInfo": [
+    {
+      "ref": "2",
+      "difficulty": "advanced",
+      "lengthM": 2129
+    },
+    {
+      "ref": "2",
+      "difficulty": "advanced",
+      "lengthM": 97
+    },
+    {
+      "ref": "1",
+      "difficulty": "advanced",
+      "lengthM": 1409
+    },
+    {
+      "ref": "1",
+      "difficulty": "advanced",
+      "lengthM": 181
+    },
+    {
+      "ref": "1",
+      "difficulty": "advanced",
+      "lengthM": 31
+    },
+    {
+      "ref": "1",
+      "difficulty": "advanced",
+      "lengthM": 59
+    },
+    {
+      "difficulty": "easy",
+      "lengthM": 377
+    },
+    {
+      "ref": "2",
+      "difficulty": "advanced",
+      "lengthM": 423
+    },
+    {
+      "ref": "2",
+      "difficulty": "advanced",
+      "lengthM": 310
+    },
+    {
+      "ref": "2",
+      "difficulty": "advanced",
+      "lengthM": 113
+    },
+    {
+      "name": "Nartostrada Goryczkowa",
+      "difficulty": "easy",
+      "lengthM": 2876
+    },
+    {
+      "ref": "2",
+      "difficulty": "advanced",
+      "lengthM": 697
+    },
+    {
+      "ref": "2",
+      "difficulty": "advanced",
+      "lengthM": 477
+    },
+    {
+      "ref": "2",
+      "difficulty": "advanced",
+      "lengthM": 25
+    },
+    {
+      "ref": "2",
+      "difficulty": "advanced",
+      "lengthM": 175
+    },
+    {
+      "ref": "2",
+      "difficulty": "advanced",
+      "lengthM": 135
+    },
+    {
+      "difficulty": "easy",
+      "lengthM": 355
+    }
   ]
 }

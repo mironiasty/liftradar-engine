@@ -255,10 +255,11 @@
     "treeM": 1.5,
     "pylonM": 150,
     "idleRate": 1,
-    "pisteFill": 0.6,
+    "pisteFill": 1.4,
+    "pisteMapPx": 4096,
     "marginM": 800,
     "pitchDeg": 32,
-    "turnsPerMinute": 0.5,
+    "turnsPerMinute": 0,
     "hour": 11.5
   },
   "realistic": {

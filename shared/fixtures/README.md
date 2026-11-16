@@ -93,7 +93,7 @@ native build to them.
 |---|---|
 | `place.json` | The resort found: `id`, `name`, its `outline` as [lon, lat] |
 | `tiles.json` | The zoom-10 tiles under the outline, `[x, y]` |
-| `view.json` | `land` (origin, unitM, centre, halfM, groundScale, lat, lng), the `outline` in local units, its `lifts` (ResortLift) and `pistes` |
+| `view.json` | `land` (origin, unitM, centre, halfM, groundScale, lat, lng), the `outline` in local units, its `lifts` (ResortLift) and `pistes`, and what the map says of each, in the same order (`liftInfo`, `pisteInfo`: name, ref, length…) |
 
 ## Day plans
 

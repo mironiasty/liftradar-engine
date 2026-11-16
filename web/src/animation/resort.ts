@@ -1,6 +1,6 @@
 // A liftradar resort in 3D, with no route: its land, pistes, forest and every lift, the chairs going
-// round slowly, in the realistic map with the pistes in their colours, the camera turning slowly
-// around it until you take it. The core finds the resort and works out its land, lifts and pistes
+// round slowly, in the realistic map with the pistes in their colours, the camera still until you
+// take it (or turning slowly round it, as look.json's `resort.turnsPerMinute` or the options say). The core finds the resort and works out its land, lifts and pistes
 // (ski::resort_view, liftradar's docs/3d-engine-plan.md step 1); this fetches and assembles the scene
 // from the same parts as player.ts's day, with the lifts and trees in metres (look.json's `resort`)
 // instead of the wide view's cartoon unit. Not in the app's API yet: only dev/resort.html uses it.
@@ -14,17 +14,21 @@ import { terrainSize } from './heights.ts';
 import { buildLifts } from './lifts.ts';
 import { LOOK } from './look.ts';
 import { createLiftsStage, createSolidPropStage, REALISTIC_PROPS, withLift } from './meshes.ts';
-import { cameraMatrices, createOrbit } from './orbit.ts';
+import { cameraMatrices, createOrbit, FOVY, projectToScreen } from './orbit.ts';
 import { paintPistes } from './pistes.ts';
 import { scatterPines } from './props.ts';
 import { REAL, terrainLook } from './realistic.ts';
+import { type PickShapes, pickAt } from './resortPick.ts';
 import { createDayScene } from './scene.ts';
+import type { Vec3 } from './stage.ts';
 import { sunLight, sunPosition } from './sun.ts';
 import { loadHeightGrid } from './terrain.ts';
 
 export interface ResortViewOptions {
   /** `<country>/<id>`, as liftradar has it. */
   resort: string;
+  /** The site the ski tiles are fetched from (their `/ski/v1/`): liftradar.eu when unset. */
+  base?: string;
   /** Metres a model unit, for the lifts (look.json's `lift3d` sizes are in units) and the trees; look.json's `resort` when unset. */
   liftM?: number;
   treeM?: number;
@@ -45,13 +49,37 @@ export interface ResortViewOptions {
   onStatus(status: 'tiles' | 'terrain' | 'ready' | { error: string }): void;
   /** Once ready: what was found, for the page to show. */
   onInfo?(info: { name: string; lifts: number; pistes: number; halfM: number }): void;
+  /** A click (not a drag) on a lift or piste, where on the canvas in CSS pixels; null on neither. */
+  onPick?(picked: ResortPick | null): void;
+  /** While something is picked, where the point of it that was clicked is now on the canvas, when the
+   * camera has moved; null while it's off the canvas or behind the camera. */
+  onPickMove?(at: { x: number; y: number } | null): void;
+  /** The camera's turn when it changes, in radians: 0 looking north, growing as it goes round east. */
+  onTurn?(yaw: number): void;
 }
+
+/** What the map says of a lift (the core's LiftInfo): its name and number, length and climb in metres, ride time. */
+export type LiftInfo = { name?: string; ref?: string; lengthM: number; riseM?: number; durationS?: number };
+/** What the map says of a piste (the core's PisteInfo): its name, number, difficulty (and convention), length in metres. */
+export type PisteInfo = { name?: string; ref?: string; difficulty?: string; conv?: string; lengthM?: number };
+/** A lift (its kind and facts: type, seats, capacity…) or a piste (its colour) that was clicked. */
+export type ResortPick = { x: number; y: number } & (
+  | { kind: 'lift'; lift: ResortLift; info: LiftInfo }
+  | { kind: 'piste'; colour: Piste['colour']; info: PisteInfo }
+);
 
 export interface ResortView {
   /** Trees in metres a model unit, without building the scene again. */
   setTreeM(m: number): void;
+  /** Glides `by` times closer (below 1 further back), as a map's + and − do. */
+  zoom(by: number): void;
+  /** Glides round to look north. */
+  faceNorth(): void;
   destroy(): void;
 }
+
+const GLIDE_S = 0.25; // the + and − and north glide this fast to where they go
+const ZOOM_RANGE = [0.02, 4]; // ...never closer or further than this many times the first view's distance
 
 /** What the core makes of a resort on its tiles (ski::ResortView): its land, outline, lifts and pistes. */
 type ResortViewData = {
@@ -61,6 +89,8 @@ type ResortViewData = {
   outline: [number, number][];
   lifts: ResortLift[];
   pistes: Piste[];
+  liftInfo: LiftInfo[];
+  pisteInfo: PisteInfo[];
 };
 
 async function fetched(url: string): Promise<Response | null> {
@@ -69,16 +99,22 @@ async function fetched(url: string): Promise<Response | null> {
 }
 const json = async <T>(url: string) => ((await (await fetched(url))?.json()) as T | undefined) ?? null;
 
-/** The resort found in resorts.geojson, and what the core makes of it on the tiles under it. */
-async function loadResort(id: string, marginM: number): Promise<ResortViewData> {
-  const base = core.skiBase();
-  const meta = await json<{ build: string; resorts: string; attribution: string }>(core.skiMetaUrl());
+/** The core's liftradar.eu URLs, on `site` instead (another host, or the same one locally). */
+const LIFTRADAR = 'https://liftradar.eu';
+const on = (site: string | undefined) => (url: string) =>
+  site && url.startsWith(LIFTRADAR) ? site.replace(/\/$/, '') + url.slice(LIFTRADAR.length) : url;
+
+/** The resort found in resorts.geojson, and what the core makes of it on the tiles under it, from `site`. */
+async function loadResort(id: string, marginM: number, site?: string): Promise<ResortViewData> {
+  const at = on(site);
+  const base = at(core.skiBase());
+  const meta = await json<{ build: string; resorts: string; attribution: string }>(at(core.skiMetaUrl()));
   if (!meta) throw new Error('no ski tiles');
   const resorts = await (await fetched(`${base}${meta.resorts}?b=${meta.build}`))?.text();
   const place = resorts && core.findResort(resorts, id);
   if (!place) throw new Error(`no outline for ${id}`);
   const xy = core.resortTiles(place);
-  const urls = Array.from({ length: xy.length / 2 }, (_, k) => core.skiTileUrl(xy[2 * k]!, xy[2 * k + 1]!, meta.build));
+  const urls = Array.from({ length: xy.length / 2 }, (_, k) => at(core.skiTileUrl(xy[2 * k]!, xy[2 * k + 1]!, meta.build)));
   const texts = await Promise.all(urls.map(async (url) => (await (await fetched(url))?.text()) ?? ''));
   const tiles = core.mergeSkiTiles(meta.attribution, texts);
   try {
@@ -92,6 +128,9 @@ async function loadResort(id: string, marginM: number): Promise<ResortViewData> 
 
 export function createResortViewer(canvas: HTMLCanvasElement, options: ResortViewOptions): ResortView {
   let destroyed = false;
+  // The camera's goal while it glides (zoom, faceNorth), till it's there or you take it.
+  let glide: { distance: number; yaw: number } | null = null;
+  let steer: { zoom(by: number): void; north(): void } | null = null;
   let frameId = 0;
   let treeM = options.treeM ?? LOOK.resort.treeM;
   const cleanups: (() => void)[] = [];
@@ -101,7 +140,7 @@ export function createResortViewer(canvas: HTMLCanvasElement, options: ResortVie
     options.onStatus('tiles');
     const R = LOOK.resort;
     const liftM = options.liftM ?? R.liftM;
-    const resort = await loadResort(options.resort, options.marginM ?? R.marginM);
+    const resort = await loadResort(options.resort, options.marginM ?? R.marginM, options.base);
     if (destroyed) return;
 
     // The land the core worked out: square round the outline, in local units from its north-west corner.
@@ -127,7 +166,7 @@ export function createResortViewer(canvas: HTMLCanvasElement, options: ResortVie
     const { n: gridN, zoom } = terrainSize({ halfM, groundScale });
     const grid = await loadHeightGrid(meta, cx, cy, half, gridN, zoom);
     if (destroyed) return;
-    const pisteMap = paintPistes(meta, cx, cy, half, groundScale, LOOK.pistes.mapPx);
+    const pisteMap = paintPistes(meta, cx, cy, half, groundScale, R.pisteMapPx);
     const none = new Float32Array(0);
     const lifts = buildLifts(meta, none, none, cx, cy, groundScale, grid, 0, liftM, 1, {
       followGround: true,
@@ -143,7 +182,7 @@ export function createResortViewer(canvas: HTMLCanvasElement, options: ResortVie
       groundScale,
       treeM,
       0,
-      pistes.length ? { pistes, centre: [cx, cy], groundScale, pixelM: (2 * halfM) / LOOK.pistes.mapPx } : undefined,
+      pistes.length ? { pistes, centre: [cx, cy], groundScale, pixelM: (2 * halfM) / R.pisteMapPx } : undefined,
     );
     const stage = withLift(
       createSolidPropStage(pines, () => treeM, false, REALISTIC_PROPS),
@@ -177,9 +216,32 @@ export function createResortViewer(canvas: HTMLCanvasElement, options: ResortVie
     });
     const stations = lifts.stations.map((s) => s.at);
     const all = [...framed, ...stations];
-    const meanY = all.reduce((sum, p) => sum + p[1], 0) / all.length;
-    const wide: View = { target: [0, meanY, 0], distance: halfM * 2.5, yaw: 0, pitch: options.pitch ?? (R.pitchDeg * Math.PI) / 180 };
-    let wideDistance = halfM * 2.5;
+    // Seen from the way that shows most of its stations and pistes over the land, up its lifts (the
+    // core's best_resort_view), round the middle of what's framed.
+    const pitch = options.pitch ?? (R.pitchDeg * Math.PI) / 180;
+    const onGround = ([px, py]: [number, number]) => {
+      const [x, z] = [(px - cx) * groundScale, (py - cy) * groundScale];
+      return [x, heightAt(x, z), z];
+    };
+    const seen = [
+      ...stations.flatMap((p) => [...p]),
+      ...pistes.flatMap((p) => (p.line ?? p.areas?.[0] ?? []).filter((_, k) => k % 4 === 0).flatMap(onGround)),
+    ];
+    const ups = resortLifts.flatMap((l) => [(l.line[1][0] - l.line[0][0]) * groundScale, (l.line[1][1] - l.line[0][1]) * groundScale]);
+    const best = core.bestResortView(
+      Float64Array.from(all.flatMap((p) => [...p])),
+      Float64Array.from(seen),
+      Float64Array.from(ups),
+      grid.heights,
+      Float64Array.of(grid.n, grid.x0, grid.y0, grid.step),
+      Float64Array.of(cx, cy),
+      groundScale,
+      pitch,
+      canvas.clientWidth || 1000,
+      canvas.clientHeight || 700,
+    );
+    const wide: View = { target: [best[0]!, best[1]!, best[2]!], distance: best[3]!, yaw: best[4]!, pitch };
+    let wideDistance = wide.distance;
     const fitWide = () => {
       const w = canvas.clientWidth,
         h = canvas.clientHeight;
@@ -192,7 +254,99 @@ export function createResortViewer(canvas: HTMLCanvasElement, options: ResortVie
     const { cam } = createOrbit(canvas, { ...wide, target, distance: wide.distance * (options.zoom ?? 1) });
     let touched = false;
     canvas.addEventListener('pointerdown', () => (touched = true), { once: true });
+
+    // Picking: the lifts' lines a little over the ground (between it and the cable), the pistes' on it,
+    // every 40 m at most so they follow the land.
+    const onLand = ([px, py]: [number, number], up = 0): Vec3 => {
+      const [x, z] = [(px - cx) * groundScale, (py - cy) * groundScale];
+      return [x, heightAt(x, z) + up, z];
+    };
+    const along = (points: [number, number][], up = 0) =>
+      points.flatMap((p, k): Vec3[] => {
+        if (k === 0) return [onLand(p, up)];
+        const q = points[k - 1]!;
+        const steps = Math.max(1, Math.ceil((Math.hypot(p[0] - q[0], p[1] - q[1]) * groundScale) / 40));
+        return Array.from({ length: steps }, (_, i) => {
+          const f = (i + 1) / steps;
+          return onLand([q[0] + (p[0] - q[0]) * f, q[1] + (p[1] - q[1]) * f], up);
+        });
+      });
+    const liftUp = LOOK.lift3d.cableHeight * liftM * 0.6;
+    const shapes: PickShapes = {
+      lifts: resortLifts.map((l) => along(l.path?.length ? l.path : l.line, liftUp)),
+      pisteLines: pistes.map((p) => (p.line ? along(p.line) : null)),
+      pisteAreas: pistes.map((p) => p.areas?.map((ring) => ring.map((q) => onLand(q))) ?? null),
+    };
+    // The ground under a point on the canvas: along the ray through it from the camera, till the land.
+    const groundUnder = (x: number, y: number, w: number, h: number): Vec3 | null => {
+      const { eye } = cameraMatrices(cam, w / h);
+      const e = [eye.x, eye.y, eye.z] as const;
+      const f = cam.target.map((t, i) => t - e[i]!);
+      const fl = Math.hypot(...f);
+      const ahead = f.map((v) => v / fl);
+      const right = [-ahead[2]!, 0, ahead[0]!].map((v, _, r) => v / Math.hypot(r[0]!, r[2]!));
+      const up = [
+        right[1]! * ahead[2]! - right[2]! * ahead[1]!,
+        right[2]! * ahead[0]! - right[0]! * ahead[2]!,
+        right[0]! * ahead[1]! - right[1]! * ahead[0]!,
+      ];
+      const t = Math.tan(FOVY / 2);
+      const [nx, ny] = [((2 * x) / w - 1) * t * (w / h), (1 - (2 * y) / h) * t];
+      const ray = ahead.map((a, i) => a + right[i]! * nx + up[i]! * ny);
+      const step = cam.distance / 400;
+      for (let s = step; s < cam.distance * 4; s += step) {
+        const p: Vec3 = [e[0] + ray[0]! * s, e[1] + ray[1]! * s, e[2] + ray[2]! * s];
+        if (p[1] <= heightAt(p[0], p[2])) return p;
+      }
+      return null;
+    };
+    // The point of what was picked that was clicked, followed on screen as the camera moves.
+    let anchor: Vec3 | null = null;
+    let shown = { x: Number.NaN, y: Number.NaN };
+    const follow = () => {
+      if (!anchor || !options.onPickMove) return;
+      const w = canvas.clientWidth,
+        h = canvas.clientHeight;
+      const s = projectToScreen(cameraMatrices(cam, w / h).raw, [...anchor], w, h);
+      const on = s && s.x >= 0 && s.y >= 0 && s.x <= w && s.y <= h ? s : null;
+      if (on ? Math.abs(on.x - shown.x) < 0.5 && Math.abs(on.y - shown.y) < 0.5 : Number.isNaN(shown.x)) return;
+      shown = on ?? { x: Number.NaN, y: Number.NaN };
+      options.onPickMove(on);
+    };
+    let down: { x: number; y: number } | null = null;
+    canvas.addEventListener('pointerdown', (e) => {
+      down = e.button === 0 ? { x: e.offsetX, y: e.offsetY } : null;
+    });
+    canvas.addEventListener('pointerup', (e) => {
+      if (!down || !options.onPick || Math.hypot(e.offsetX - down.x, e.offsetY - down.y) > 5) return;
+      const w = canvas.clientWidth,
+        h = canvas.clientHeight;
+      const { raw } = cameraMatrices(cam, w / h);
+      const [x, y] = [e.offsetX, e.offsetY];
+      const hit = pickAt(shapes, (p) => projectToScreen(raw, [p[0], p[1], p[2]], w, h), x, y);
+      anchor = hit ? (hit.at ?? groundUnder(x, y, w, h)) : null;
+      shown = { x, y };
+      if (!hit) options.onPick(null);
+      else if (hit.kind === 'lift')
+        options.onPick({ kind: 'lift', lift: resortLifts[hit.index]!, info: resort.liftInfo[hit.index]!, x, y });
+      else options.onPick({ kind: 'piste', colour: pistes[hit.index]!.colour, info: resort.pisteInfo[hit.index]!, x, y });
+    });
     canvas.addEventListener('wheel', () => (touched = true), { once: true });
+    for (const event of ['pointerdown', 'wheel'] as const) canvas.addEventListener(event, () => (glide = null));
+    const first = cam.distance;
+    steer = {
+      zoom(by) {
+        touched = true;
+        const from = glide ?? cam;
+        glide = { yaw: from.yaw, distance: Math.min(first * ZOOM_RANGE[1]!, Math.max(first * ZOOM_RANGE[0]!, from.distance / by)) };
+      },
+      north() {
+        touched = true;
+        // The nearest way round to a whole turn.
+        glide = { distance: (glide ?? cam).distance, yaw: Math.round(cam.yaw / (2 * Math.PI)) * 2 * Math.PI };
+      },
+    };
+    let turned = Number.POSITIVE_INFINITY; // the turn last said: none yet, so the first frame says it
     options.onInfo?.({ name: resort.name, lifts: resortLifts.length, pistes: pistes.length, halfM });
     options.onStatus('ready');
 
@@ -206,12 +360,25 @@ export function createResortViewer(canvas: HTMLCanvasElement, options: ResortVie
       last = now;
       t += dt;
       if (!touched) cam.yaw += turn * dt;
+      if (glide) {
+        const k = 1 - Math.exp(-dt / GLIDE_S);
+        cam.distance += (glide.distance - cam.distance) * k;
+        cam.yaw += (glide.yaw - cam.yaw) * k;
+        if (Math.abs(glide.distance / cam.distance - 1) < 1e-3 && Math.abs(glide.yaw - cam.yaw) < 1e-3) {
+          [cam.distance, cam.yaw, glide] = [glide.distance, glide.yaw, null];
+        }
+      }
+      if (Math.abs(cam.yaw - turned) > 1e-4) {
+        turned = cam.yaw;
+        options.onTurn?.(((cam.yaw % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI));
+      }
       const w = canvas.clientWidth,
         h = canvas.clientHeight;
       const { viewProj, eye } = cameraMatrices(cam, w / h);
       const sun = sunPosition(meta.date, lat, lng, hourAt(), meta.utc_offset_s / 3600);
       stage.clear();
       lifts.placeChairs(stage, t, 0, t, true, dt);
+      follow();
       scene.render(
         {
           viewProj,
@@ -256,6 +423,8 @@ export function createResortViewer(canvas: HTMLCanvasElement, options: ResortVie
     setTreeM(m) {
       treeM = m;
     },
+    zoom: (by) => steer?.zoom(by),
+    faceNorth: () => steer?.north(),
     destroy() {
       destroyed = true;
       cancelAnimationFrame(frameId);

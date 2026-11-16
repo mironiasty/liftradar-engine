@@ -5,9 +5,9 @@
 use super::SkiData;
 use super::data::ZOOM;
 use super::geo::Frame;
-use super::lift_match::lifts_of_resort;
+use super::lift_match::lifts_and_info_of_resort;
 use super::pistes::pistes_of_resort;
-use super::types::{Piste, Point2, ResortLift};
+use super::types::{LiftInfo, Piste, PisteInfo, Point2, ResortLift};
 use crate::DayMeta;
 use crate::earth::to_mercator;
 use crate::plan::{ResortLand, plan_resort};
@@ -70,7 +70,8 @@ pub fn outline_tiles(outline: &[Point2]) -> Vec<[u32; 2]> {
     (x0..=x1).flat_map(|x| (y0..=y1).map(move |y| [x, y])).collect()
 }
 
-/// A resort to draw: its land, its outline on it (local units), and its lifts and pistes.
+/// A resort to draw: its land, its outline on it (local units), and its lifts and pistes, with what
+/// the map says of each (`lift_info`, `piste_info`, in the same order) for when one is picked.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ResortView {
@@ -79,6 +80,8 @@ pub struct ResortView {
     pub outline: Vec<Point2>,
     pub lifts: Vec<ResortLift>,
     pub pistes: Vec<Piste>,
+    pub lift_info: Vec<LiftInfo>,
+    pub piste_info: Vec<PisteInfo>,
 }
 
 impl ResortView {
@@ -107,11 +110,15 @@ impl ResortView {
 pub fn resort_view(data: &SkiData, place: &ResortPlace, margin_m: f64) -> Option<ResortView> {
     let land = plan_resort(&place.outline, margin_m)?;
     let frame = Frame::at(land.origin, land.unit_m, land.lat);
+    let (lifts, lift_info) = lifts_and_info_of_resort(data, &place.id, &frame).into_iter().unzip();
+    let (pistes, piste_info) = pistes_of_resort(&frame, &data.runs, &place.id).into_iter().unzip();
     Some(ResortView {
         name: place.name.clone(),
         land,
         outline: place.outline.iter().map(|&[lon, lat]| frame.local(lon, lat)).collect(),
-        lifts: lifts_of_resort(data, &place.id, land.origin, land.unit_m, land.lat),
-        pistes: pistes_of_resort(&frame, &data.runs, &place.id),
+        lifts,
+        pistes,
+        lift_info,
+        piste_info,
     })
 }

@@ -88,6 +88,62 @@ pub fn fit_distance(wide: &View, framed: &[Vec3], w: f64, h: f64) -> f64 {
     view.distance
 }
 
+// The best view of a resort on its own (best_resort_view).
+const RESORT_YAWS: usize = 24; // the ways round it tried, 15 degrees apart
+const RESORT_SEEN: usize = 400; // at most this many of its places looked at, evenly through them
+const SIGHT_STEPS: usize = 32; // the land looked at this many times along each place's line to the camera
+const SIGHT_CLEAR_M: f64 = 3.0; // a place is hidden where the land rises this much over that line
+const UPHILL_WEIGHT: f64 = 0.25; // looking up its lifts counts this much against seeing more of it
+const CLOSER_WEIGHT: f64 = 0.15; // ...and having to stand further back than the nearest view this much
+
+/// The best view of a resort on its own (liftradar's 3D page), at `pitch`, for a `w` by `h` picture:
+/// round the middle of `framed` (its outline and stations) from whichever of RESORT_YAWS ways sees
+/// most of `seen` (its stations and pistes) over the land (`ground`: the land's height at a scene
+/// x, z), looking up its lifts (`ups`: each lift's bottom to top, x and z) and from as close as
+/// fits it, all in `framed` fitting the picture (fit_distance).
+pub fn best_resort_view(
+    framed: &[Vec3],
+    seen: &[Vec3],
+    ups: &[[f64; 2]],
+    ground: &dyn Fn(f64, f64) -> f64,
+    pitch: f64,
+    w: f64,
+    h: f64,
+) -> View {
+    let count = framed.len().max(1) as f64;
+    let target = framed.iter().fold([0.0; 3], |sum, p| [sum[0] + p[0] / count, sum[1] + p[1] / count, sum[2] + p[2] / count]);
+    let reach = framed.iter().map(|p| (p[0] - target[0]).hypot(p[2] - target[2])).fold(1.0, f64::max);
+    let every = seen.len().div_ceil(RESORT_SEEN).max(1);
+    let seen: Vec<Vec3> = seen.iter().step_by(every).copied().collect();
+    let climb: f64 = ups.iter().map(|u| u[0].hypot(u[1])).sum();
+    let views: Vec<(View, f64, f64)> = (0..RESORT_YAWS)
+        .map(|k| {
+            let yaw = 2.0 * PI * k as f64 / RESORT_YAWS as f64;
+            let mut view = View { target, distance: reach * 2.5, yaw, pitch };
+            view.distance = fit_distance(&view, framed, w, h);
+            let eye = [
+                target[0] + view.distance * pitch.cos() * yaw.sin(),
+                target[1] + view.distance * pitch.sin(),
+                target[2] + view.distance * pitch.cos() * yaw.cos(),
+            ];
+            let in_sight = |p: &Vec3| {
+                (1..SIGHT_STEPS).all(|i| {
+                    let f = i as f64 / SIGHT_STEPS as f64;
+                    let q = [p[0] + (eye[0] - p[0]) * f, p[1] + (eye[1] - p[1]) * f, p[2] + (eye[2] - p[2]) * f];
+                    ground(q[0], q[2]) < q[1] + SIGHT_CLEAR_M
+                })
+            };
+            let sight = if seen.is_empty() { 1.0 } else { seen.iter().filter(|p| in_sight(p)).count() as f64 / seen.len() as f64 };
+            // The camera looks the other way from where it stands: (-sin, -cos) of its yaw.
+            let uphill = if climb > 0.0 { ups.iter().map(|u| -(u[0] * yaw.sin() + u[1] * yaw.cos())).sum::<f64>() / climb } else { 0.0 };
+            (view, sight + UPHILL_WEIGHT * uphill, view.distance)
+        })
+        .collect();
+    let nearest = views.iter().map(|v| v.2).fold(f64::INFINITY, f64::min);
+    let score = |(_, s, d): &(View, f64, f64)| s - CLOSER_WEIGHT * (d / nearest - 1.0);
+    views.iter().max_by(|a, b| score(a).total_cmp(&score(b))).map(|v| v.0).expect("RESORT_YAWS ways")
+}
+
 /// The camera from frame to frame: how far it has glided into a planned shot, and where it follows
 /// you. Call it once a frame, in the order the frames come.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -172,4 +228,26 @@ fn normalize(a: Vec3) -> Vec3 {
     let l = a[0].hypot(a[1]).hypot(a[2]);
     let l = if l == 0.0 { 1.0 } else { l };
     [a[0] / l, a[1] / l, a[2] / l]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A resort on a slope going up to the north (-z), its lifts with it, and a ridge to the east.
+    fn ground(x: f64, z: f64) -> f64 {
+        -z * 0.3 + if x > 1500.0 { 2000.0 } else { 0.0 }
+    }
+
+    #[test]
+    fn a_resort_is_seen_up_its_lifts_and_not_from_behind_a_ridge() {
+        let places: Vec<Vec3> = (0..10)
+            .flat_map(|i| (0..10).map(move |j| [i as f64 * 100.0 - 500.0, 0.0, j as f64 * 100.0 - 500.0]))
+            .map(|[x, _, z]| [x, ground(x, z), z])
+            .collect();
+        let view = best_resort_view(&places, &places, &[[0.0, -1000.0]], &ground, WIDE_PITCH, 1000.0, 700.0);
+        // From the south (yaw 0, the camera at +z) looking north, up the lifts; never from the east, over the ridge.
+        assert!(view.yaw.sin().abs() < 0.3 && view.yaw.cos() > 0.9, "yaw {}", view.yaw);
+        assert!((view.target[0]).abs() < 60.0 && (view.target[2]).abs() < 60.0);
+    }
 }

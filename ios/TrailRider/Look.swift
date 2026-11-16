@@ -260,10 +260,11 @@ enum Look {
         static let treeM: Double = 1.5
         static let pylonM: Double = 150.0
         static let idleRate: Double = 1.0
-        static let pisteFill: Double = 0.6
+        static let pisteFill: Double = 1.4
+        static let pisteMapPx: Double = 4096.0
         static let marginM: Double = 800.0
         static let pitchDeg: Double = 32.0
-        static let turnsPerMinute: Double = 0.5
+        static let turnsPerMinute: Double = 0.0
         static let hour: Double = 11.5
     }
     enum Realistic {

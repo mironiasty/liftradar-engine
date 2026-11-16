@@ -4,8 +4,9 @@
 use super::data::SkiData;
 use super::geo::{Frame, Polyline, bounds, median};
 use super::resort::ResortFinding;
-use super::types::{LiftFacts, LiftKind, LiftRide, Point2, RecognisedLift, ResortLift, SkiLift};
+use super::types::{LiftFacts, LiftInfo, LiftKind, LiftRide, Point2, RecognisedLift, ResortLift, SkiLift};
 use crate::Day;
+use crate::math::js_round;
 use crate::samples::{Samples, State, lift_stretches};
 use std::collections::HashMap;
 
@@ -264,18 +265,28 @@ pub(super) fn resort_lifts(day: &Day, data: &SkiData, rides: &[LiftRide], resort
         }
         ResortFinding::Found(None) => return Vec::new(),
     };
-    standing(data, &Frame::of(day), rides.iter().map(|r| r.lift).collect(), of_resort)
+    standing(data, &Frame::of(day), rides.iter().map(|r| r.lift).collect(), of_resort).into_iter().map(|(lift, _)| lift).collect()
 }
 
 /// A liftradar resort's lifts (`lr`, <country>/<id>), seen on its own with no day: every one still
 /// running, each once, in the units of `origin` and `unit_m`
 /// (as a day's meta has them) at latitude `lat`.
 pub fn lifts_of_resort(data: &SkiData, lr: &str, origin: Point2, unit_m: f64, lat: f64) -> Vec<ResortLift> {
-    standing(data, &Frame::at(origin, unit_m, lat), Vec::new(), Box::new(|lift: &SkiLift| lift.lr.as_deref() == Some(lr)))
+    lifts_and_info_of_resort(data, lr, &Frame::at(origin, unit_m, lat)).into_iter().map(|(lift, _)| lift).collect()
 }
 
-/// The lifts `of_resort`, but not those `taken` nor their twins.
-fn standing(data: &SkiData, frame: &Frame, mut taken: Vec<usize>, of_resort: Box<dyn Fn(&SkiLift) -> bool + '_>) -> Vec<ResortLift> {
+/// As lifts_of_resort, in `frame`'s units, with what the map says of each for a page to show.
+pub(super) fn lifts_and_info_of_resort(data: &SkiData, lr: &str, frame: &Frame) -> Vec<(ResortLift, LiftInfo)> {
+    standing(data, frame, Vec::new(), Box::new(|lift: &SkiLift| lift.lr.as_deref() == Some(lr)))
+}
+
+/// The lifts `of_resort`, but not those `taken` nor their twins, each with what the map says of it.
+fn standing(
+    data: &SkiData,
+    frame: &Frame,
+    mut taken: Vec<usize>,
+    of_resort: Box<dyn Fn(&SkiLift) -> bool + '_>,
+) -> Vec<(ResortLift, LiftInfo)> {
     let lifts = &data.lifts;
     let ends = |k: usize| {
         let (b, t) = (lifts[k].bottom(), lifts[k].top());
@@ -297,13 +308,20 @@ fn standing(data: &SkiData, frame: &Frame, mut taken: Vec<usize>, of_resort: Box
         taken.extend(pieces);
         let id = lift.osm.clone().unwrap_or_else(|| format!("resort-lift-{k}"));
         let line = [frame.local(c[0][0], c[0][1]), frame.local(c[c.len() - 1][0], c[c.len() - 1][1])];
-        out.push(ResortLift {
-            kind: lift_kind(lift.kind.as_deref()),
-            id,
-            line,
-            path: track_of(frame, &c, lift),
-            facts: facts_of(lift, frame),
-        });
+        let rise = match (c[0].get(2), c[c.len() - 1].get(2)) {
+            (Some(a), Some(b)) => Some(js_round(b - a)),
+            _ => None,
+        };
+        let info = LiftInfo {
+            name: lift.name.clone(),
+            reference: lift.reference.clone(),
+            length_m: js_round(length_of(&c, frame)),
+            rise_m: rise,
+            duration_s: lift.duration.filter(|&d| d > 0.0),
+        };
+        let resort_lift =
+            ResortLift { kind: lift_kind(lift.kind.as_deref()), id, line, path: track_of(frame, &c, lift), facts: facts_of(lift, frame) };
+        out.push((resort_lift, info));
     }
     out
 }
@@ -311,18 +329,7 @@ fn standing(data: &SkiData, frame: &Frame, mut taken: Vec<usize>, of_resort: Box
 /// What the map says of a lift: its type, seats, bubble, tunnel, and its speed from the ride time,
 /// over its whole line and climb (a speed out of SPEEDS is left out, as a mistake on the map).
 fn facts_of(lift: &SkiLift, frame: &Frame) -> LiftFacts {
-    let length: f64 = lift
-        .c
-        .windows(2)
-        .map(|w| {
-            let ([ax, ay], [bx, by]) = (frame.ground_at(w[0][0], w[0][1]), frame.ground_at(w[1][0], w[1][1]));
-            let climb = match (w[0].get(2), w[1].get(2)) {
-                (Some(a), Some(b)) => b - a,
-                _ => 0.0,
-            };
-            (bx - ax).hypot(by - ay).hypot(climb)
-        })
-        .sum();
+    let length = length_of(&lift.c, frame);
     let speed = lift.duration.filter(|&d| d > 0.0).map(|d| length / d).filter(|v| (SPEEDS[0]..=SPEEDS[1]).contains(v));
     LiftFacts {
         lift_type: lift.kind.clone(),
@@ -332,4 +339,18 @@ fn facts_of(lift: &SkiLift, frame: &Frame) -> LiftFacts {
         speed,
         capacity: lift.capacity.filter(|&c| c > 0.0),
     }
+}
+
+/// A lift's line's length in ground metres, with the climb where it has heights.
+fn length_of(c: &[Vec<f64>], frame: &Frame) -> f64 {
+    c.windows(2)
+        .map(|w| {
+            let ([ax, ay], [bx, by]) = (frame.ground_at(w[0][0], w[0][1]), frame.ground_at(w[1][0], w[1][1]));
+            let climb = match (w[0].get(2), w[1].get(2)) {
+                (Some(a), Some(b)) => b - a,
+                _ => 0.0,
+            };
+            (bx - ax).hypot(by - ay).hypot(climb)
+        })
+        .sum()
 }

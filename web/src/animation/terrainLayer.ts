@@ -534,8 +534,9 @@ export function createTerrainLayer(
         const away = d.vec3f(1).sub(pisteColor);
         const hue = d.vec3f(1).sub(away.div(std.max(std.max(std.max(away.x, away.y), away.z), 0.0001)).mul(0.3));
         const accent = std.pow(hue, d.vec3f(4 * 2.2));
-        // The whole piste in a paler wash of it, lit as the snow is (pisteFill; none on a day).
-        const wash = std.mix(d.vec3f(1), std.pow(hue, d.vec3f(1.5 * 2.2)), piste * R.pisteFill);
+        // The whole piste in a paler wash of it, lit as the snow is (pisteFill; none on a day): up to
+        // 1 how much of it, above 1 the wash deeper too.
+        const wash = std.mix(d.vec3f(1), std.pow(hue, d.vec3f(1.5 * 2.2 * std.max(R.pisteFill, 1))), piste * std.min(R.pisteFill, 1));
 
         // Forest below the treeline, in patches, never on a piste or a cliff: from afar only, where
         // the trees themselves are too small to see (close up, the tree models are the forest).

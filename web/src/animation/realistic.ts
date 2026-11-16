@@ -26,7 +26,7 @@ export const RealParams = d.struct({
   haze: d.f32, // aerial perspective: how quickly distant land fades into the sky
   sparkle: d.f32,
   pisteAccent: d.f32, // a thin line of the difficulty colour along a piste's edges
-  pisteFill: d.f32, // the whole piste tinted its difficulty colour: 0 on a day (none), a resort on its own sets it
+  pisteFill: d.f32, // the whole piste tinted its difficulty colour: 0 on a day (none), a resort on its own sets it; above 1 deeper
   groomed: d.f32, // how much brighter and smoother a piste's snow is
   sunDisc: d.f32,
   vignette: d.f32,
@@ -55,7 +55,7 @@ export const REAL_RANGES: Record<keyof Tuning, [number, number, number]> = {
   haze: [0, 3, 0.05],
   sparkle: [0, 3, 0.05],
   pisteAccent: [0, 1, 0.05],
-  pisteFill: [0, 1, 0.05],
+  pisteFill: [0, 3, 0.05],
   groomed: [0, 2, 0.05],
   sunDisc: [0, 3, 0.05],
   vignette: [0, 1, 0.05],

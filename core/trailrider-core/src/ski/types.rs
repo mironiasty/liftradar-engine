@@ -332,6 +332,41 @@ pub struct ResortLift {
     pub facts: LiftFacts,
 }
 
+/// What the map says of a lift for a page to show when it's picked (a resort seen on its own):
+/// its name and number on the signs, how long it is (with the climb) and how far up it goes, in
+/// metres, and its ride time, where the map has them. Its type, seats and capacity are its LiftFacts.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LiftInfo {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(rename = "ref", skip_serializing_if = "Option::is_none")]
+    pub reference: Option<String>,
+    pub length_m: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rise_m: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub duration_s: Option<f64>,
+}
+
+/// What the map says of a piste for a page to show when it's picked: its name and number on the
+/// signs, its difficulty as the map has it (and the colour convention, when not Europe's), and its
+/// length in metres when it's a line.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PisteInfo {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(rename = "ref", skip_serializing_if = "Option::is_none")]
+    pub reference: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub difficulty: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub conv: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub length_m: Option<f64>,
+}
+
 /// Where the day was: liftradar's resort when there is one, or OpenSkiData's area.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Resort {

@@ -2,7 +2,7 @@
 //! (web/src/core/ski/pistes.ts). Runs are their index in the merged data.
 
 use super::geo::{Frame, inside, metres_apart, sample_bounds, to_segment};
-use super::types::{ColourMetres, DescentStretch, Descents, Piste, PisteColour, Point2, SkiRun};
+use super::types::{ColourMetres, DescentStretch, Descents, Piste, PisteColour, PisteInfo, Point2, SkiRun};
 use crate::Day;
 use crate::samples::{Samples, State};
 use std::collections::HashMap;
@@ -61,17 +61,26 @@ pub(super) fn pistes_of(day: &Day, runs: &[SkiRun]) -> Vec<Piste> {
     out
 }
 
-/// A liftradar resort's pistes (`lr`, <country>/<id>), with no day, in `frame`'s units.
-pub(super) fn pistes_of_resort(frame: &Frame, runs: &[SkiRun], lr: &str) -> Vec<Piste> {
+/// A liftradar resort's pistes (`lr`, <country>/<id>), with no day, in `frame`'s units, each with
+/// what the map says of it for a page to show.
+pub(super) fn pistes_of_resort(frame: &Frame, runs: &[SkiRun], lr: &str) -> Vec<(Piste, PisteInfo)> {
     let to_local = |points: &[Point2]| points.iter().map(|&[lon, lat]| frame.local(lon, lat)).collect::<Vec<Point2>>();
     let mut out = Vec::new();
     for run in runs.iter().filter(|r| r.lr.as_deref() == Some(lr)) {
         let Some(colour) = colour_of(run) else { continue };
         let also = shared_with(run, colour, runs);
+        let info = |length_m: Option<f64>| PisteInfo {
+            name: run.name.clone(),
+            reference: run.reference.clone(),
+            difficulty: run.difficulty.clone(),
+            conv: run.conv.clone(),
+            length_m,
+        };
         if let Some(poly) = run.poly.as_ref().filter(|p| !p.is_empty()) {
-            out.push(Piste { colour, line: None, areas: Some(poly.iter().map(|ring| to_local(ring)).collect()), also });
+            out.push((Piste { colour, line: None, areas: Some(poly.iter().map(|ring| to_local(ring)).collect()), also }, info(None)));
         } else if let Some(c) = run.c.as_ref().filter(|c| c.len() >= 2) {
-            out.push(Piste { colour, line: Some(to_local(c)), areas: None, also });
+            let length: f64 = c.windows(2).map(|w| metres_apart(w[0], w[1])).sum();
+            out.push((Piste { colour, line: Some(to_local(c)), areas: None, also }, info(Some(crate::math::js_round(length)))));
         }
     }
     out

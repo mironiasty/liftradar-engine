@@ -47,8 +47,9 @@ export function createOrbit(
       const k = cam.distance / canvas.clientHeight;
       const sin = Math.sin(cam.yaw),
         cos = Math.cos(cam.yaw);
-      cam.target[0] -= (dx * cos - dy * sin) * k;
-      cam.target[2] -= (-dx * sin - dy * cos) * k;
+      // Right on screen is (cos, -sin) on the ground and up is ahead, away from the camera: (-sin, -cos).
+      cam.target[0] -= (dx * cos + dy * sin) * k;
+      cam.target[2] -= (-dx * sin + dy * cos) * k;
     } else {
       cam.yaw -= dx * 0.005;
       cam.pitch = Math.min(1.5, Math.max(0.08, cam.pitch + dy * 0.004));

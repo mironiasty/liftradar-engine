@@ -57,7 +57,7 @@ const SLIDERS: [keyof typeof values, string, number, number, number, boolean][] 
   ['tree', 'drzewa, m na jednostkę', 0.2, 3, 0.05, true],
   ['pylon', 'podpory co, m', 30, 400, 10, false],
   ['speed', 'kanapy, razy ich prędkość', 0.25, 28, 0.25, false],
-  ['fill', 'trasy, wypełnienie kolorem', 0, 1, 0.05, true],
+  ['fill', 'trasy, wypełnienie kolorem (ponad 1 ciemniej)', 0, 3, 0.05, true],
   ['margin', 'teren wokół, m', 0, 3000, 100, false],
   ['pitch', 'kamera, stopnie nad ziemią', 10, 80, 1, false],
   ['hour', 'słońce, godzina', 7, 17, 0.25, true],
@@ -90,6 +90,9 @@ const show = () => {
       status.textContent = typeof s === 'string' ? s : `błąd: ${s.error}`;
       if (s === 'ready') setTimeout(() => (document.title = 'Ośrodek w 3D ready'), 1500);
       else if (typeof s !== 'string') document.title = 'Ośrodek w 3D failed';
+    },
+    onPick: (picked) => {
+      if (picked) status.textContent = JSON.stringify(picked.kind === 'lift' ? { ...picked.lift, ...picked.info } : picked, null, 1);
     },
     onInfo: (info) => {
       status.textContent = `${info.name}\n${info.lifts} wyciągów, ${info.pistes} tras\nteren ${(info.halfM / 500).toFixed(1)} km na bok`;

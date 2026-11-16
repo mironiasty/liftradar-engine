@@ -7435,5 +7435,883 @@
         ]
       ]
     }
+  ],
+  "liftInfo": [
+    {
+      "name": "Olperer 2",
+      "lengthM": 1111,
+      "riseM": 236,
+      "durationS": 360
+    },
+    {
+      "name": "Sommerberg",
+      "lengthM": 436,
+      "riseM": 93
+    },
+    {
+      "name": "Tuxer Ferner",
+      "lengthM": 2297,
+      "riseM": -574,
+      "durationS": 494
+    },
+    {
+      "name": "Gefrorene Wand",
+      "lengthM": 1261,
+      "riseM": 413,
+      "durationS": 330
+    },
+    {
+      "name": "8er Sommerberg",
+      "lengthM": 1446,
+      "riseM": 524
+    },
+    {
+      "name": "Gefrorene Wand 3b",
+      "lengthM": 838,
+      "riseM": 279
+    },
+    {
+      "name": "Lärmstange 2",
+      "lengthM": 1113,
+      "riseM": 386,
+      "durationS": 240
+    },
+    {
+      "name": "Kaserer 2",
+      "lengthM": 1182,
+      "riseM": 323,
+      "durationS": 390
+    },
+    {
+      "name": "Babylift Gletscherboden",
+      "lengthM": 46,
+      "riseM": -9
+    },
+    {
+      "name": "Gletscherbus 3",
+      "lengthM": 1838,
+      "riseM": 634,
+      "durationS": 460
+    },
+    {
+      "lengthM": 58,
+      "riseM": 3
+    },
+    {
+      "name": "Gletscherbus 2",
+      "lengthM": 2312,
+      "riseM": 575,
+      "durationS": 480
+    },
+    {
+      "name": "Gefrorene Wand 1",
+      "lengthM": 746,
+      "riseM": 260,
+      "durationS": 260
+    },
+    {
+      "name": "Tuxerjoch",
+      "lengthM": 1314,
+      "riseM": 356,
+      "durationS": 360
+    },
+    {
+      "name": "Schlegeis",
+      "lengthM": 1061,
+      "riseM": 301,
+      "durationS": 550
+    },
+    {
+      "name": "Kaserer 1",
+      "lengthM": 1493,
+      "riseM": 488,
+      "durationS": 430
+    },
+    {
+      "name": "Ramsmoos",
+      "lengthM": 571,
+      "riseM": 111
+    },
+    {
+      "name": "Lärmstange 1",
+      "lengthM": 1809,
+      "riseM": 641,
+      "durationS": 460
+    },
+    {
+      "name": "Babylift Hintertux",
+      "lengthM": 65,
+      "riseM": 3
+    }
+  ],
+  "pisteInfo": [
+    {
+      "difficulty": "easy",
+      "lengthM": 82
+    },
+    {
+      "name": "Olperer 1",
+      "ref": "9",
+      "difficulty": "easy",
+      "lengthM": 545
+    },
+    {
+      "name": "Gefrorene Wand",
+      "ref": "4",
+      "difficulty": "intermediate",
+      "lengthM": 451
+    },
+    {
+      "name": "Kaserereck",
+      "ref": "11a",
+      "difficulty": "intermediate",
+      "lengthM": 131
+    },
+    {
+      "name": "Schlegeis",
+      "ref": "6",
+      "difficulty": "advanced",
+      "lengthM": 905
+    },
+    {
+      "name": "Eissattel",
+      "ref": "10",
+      "difficulty": "easy"
+    },
+    {
+      "name": "Tuxer Fernerhaus",
+      "ref": "3",
+      "difficulty": "easy",
+      "lengthM": 106
+    },
+    {
+      "name": "Schlegeis",
+      "ref": "6",
+      "difficulty": "intermediate",
+      "lengthM": 239
+    },
+    {
+      "difficulty": "easy"
+    },
+    {
+      "difficulty": "easy"
+    },
+    {
+      "name": "Kaserereck",
+      "ref": "11a",
+      "difficulty": "easy",
+      "lengthM": 537
+    },
+    {
+      "name": "Spannagelabfahrt",
+      "ref": "2",
+      "difficulty": "intermediate"
+    },
+    {
+      "name": "Ramsmoos",
+      "ref": "15",
+      "difficulty": "easy"
+    },
+    {
+      "name": "Höllscharte",
+      "ref": "12",
+      "difficulty": "easy",
+      "lengthM": 631
+    },
+    {
+      "name": "Gefrorene Wand",
+      "ref": "4",
+      "difficulty": "intermediate"
+    },
+    {
+      "name": "Tuxerjoch",
+      "ref": "17b",
+      "difficulty": "advanced"
+    },
+    {
+      "name": "Tuxer Fernerhaus",
+      "ref": "3a",
+      "difficulty": "easy"
+    },
+    {
+      "name": "Höllscharte",
+      "ref": "12",
+      "difficulty": "easy",
+      "lengthM": 400
+    },
+    {
+      "name": "Ramsmoos",
+      "ref": "15",
+      "difficulty": "easy",
+      "lengthM": 389
+    },
+    {
+      "difficulty": "intermediate",
+      "lengthM": 53
+    },
+    {
+      "difficulty": "easy"
+    },
+    {
+      "name": "Gefrorene Wand",
+      "ref": "4",
+      "difficulty": "intermediate"
+    },
+    {
+      "difficulty": "intermediate"
+    },
+    {
+      "name": "Kaserer",
+      "ref": "11",
+      "difficulty": "intermediate",
+      "lengthM": 772
+    },
+    {
+      "name": "Kaserer",
+      "ref": "11",
+      "difficulty": "intermediate",
+      "lengthM": 557
+    },
+    {
+      "name": "Riepensattel",
+      "ref": "5",
+      "difficulty": "intermediate",
+      "lengthM": 130
+    },
+    {
+      "name": "Höllscharte",
+      "difficulty": "easy",
+      "lengthM": 98
+    },
+    {
+      "name": "Slalomhang",
+      "ref": "8",
+      "difficulty": "intermediate"
+    },
+    {
+      "name": "Riepensattel",
+      "ref": "5",
+      "difficulty": "intermediate"
+    },
+    {
+      "name": "Kaserer",
+      "ref": "11",
+      "difficulty": "intermediate"
+    },
+    {
+      "name": "Kaserer",
+      "ref": "11",
+      "difficulty": "intermediate",
+      "lengthM": 531
+    },
+    {
+      "name": "Spannagelabfahrt",
+      "ref": "2",
+      "difficulty": "intermediate",
+      "lengthM": 28
+    },
+    {
+      "name": "Spannagelabfahrt",
+      "ref": "2",
+      "difficulty": "intermediate"
+    },
+    {
+      "difficulty": "easy",
+      "lengthM": 40
+    },
+    {
+      "name": "Ramsmoos",
+      "ref": "15",
+      "difficulty": "easy",
+      "lengthM": 512
+    },
+    {
+      "name": "Tuxer Fernerhaus",
+      "ref": "3",
+      "difficulty": "intermediate"
+    },
+    {
+      "name": "Gletscherzunge",
+      "ref": "13",
+      "difficulty": "easy"
+    },
+    {
+      "name": "Gefrorene Wand",
+      "ref": "4",
+      "difficulty": "intermediate",
+      "lengthM": 72
+    },
+    {
+      "name": "Kaserer",
+      "ref": "11",
+      "difficulty": "intermediate",
+      "lengthM": 524
+    },
+    {
+      "name": "Spannagelabfahrt",
+      "ref": "2",
+      "difficulty": "intermediate"
+    },
+    {
+      "name": "Tuxer Fernerhaus",
+      "ref": "3",
+      "difficulty": "easy"
+    },
+    {
+      "name": "Tuxer Fernerhaus",
+      "ref": "3",
+      "difficulty": "easy"
+    },
+    {
+      "name": "Gefrorene Wand",
+      "ref": "4",
+      "difficulty": "intermediate"
+    },
+    {
+      "name": "Riepensattel",
+      "ref": "5",
+      "difficulty": "intermediate"
+    },
+    {
+      "name": "Gefrorene Wand",
+      "ref": "4",
+      "difficulty": "intermediate",
+      "lengthM": 69
+    },
+    {
+      "name": "Spannagelabfahrt",
+      "ref": "2",
+      "difficulty": "intermediate",
+      "lengthM": 54
+    },
+    {
+      "name": "Spannagelabfahrt",
+      "ref": "2",
+      "difficulty": "intermediate",
+      "lengthM": 565
+    },
+    {
+      "name": "Haxenbrecher",
+      "ref": "13a",
+      "difficulty": "advanced",
+      "lengthM": 1678
+    },
+    {
+      "name": "Tuxerjoch",
+      "ref": "17a",
+      "difficulty": "intermediate",
+      "lengthM": 608
+    },
+    {
+      "difficulty": "intermediate",
+      "lengthM": 35
+    },
+    {
+      "name": "Olperer 1",
+      "ref": "9",
+      "difficulty": "intermediate"
+    },
+    {
+      "name": "Tuxer Fernerhaus",
+      "ref": "3",
+      "difficulty": "easy"
+    },
+    {
+      "name": "Kaserereck",
+      "ref": "11a",
+      "difficulty": "easy",
+      "lengthM": 197
+    },
+    {
+      "name": "Tuxer Fernerhaus",
+      "ref": "3a",
+      "difficulty": "easy",
+      "lengthM": 761
+    },
+    {
+      "name": "Schlegeis",
+      "ref": "6",
+      "difficulty": "intermediate"
+    },
+    {
+      "name": "Tuxer Fernerhaus",
+      "ref": "3",
+      "difficulty": "intermediate",
+      "lengthM": 763
+    },
+    {
+      "name": "Tuxer Fernerhaus",
+      "ref": "3",
+      "difficulty": "easy",
+      "lengthM": 979
+    },
+    {
+      "ref": "3",
+      "difficulty": "easy",
+      "lengthM": 44
+    },
+    {
+      "difficulty": "easy"
+    },
+    {
+      "ref": "8a",
+      "difficulty": "advanced",
+      "lengthM": 642
+    },
+    {
+      "ref": "3",
+      "difficulty": "easy",
+      "lengthM": 147
+    },
+    {
+      "name": "Olperer 2",
+      "ref": "9a",
+      "difficulty": "easy"
+    },
+    {
+      "name": "Kaserereck",
+      "ref": "11a",
+      "difficulty": "easy"
+    },
+    {
+      "name": "Höllscharte",
+      "ref": "12",
+      "difficulty": "easy"
+    },
+    {
+      "name": "Olperer",
+      "ref": "9a",
+      "difficulty": "easy",
+      "lengthM": 91
+    },
+    {
+      "name": "Keesboden",
+      "ref": "2a",
+      "difficulty": "intermediate"
+    },
+    {
+      "name": "Eissattel",
+      "ref": "10",
+      "difficulty": "easy"
+    },
+    {
+      "difficulty": "intermediate",
+      "lengthM": 130
+    },
+    {
+      "name": "Haxenbrecher",
+      "ref": "13a",
+      "difficulty": "advanced",
+      "lengthM": 147
+    },
+    {
+      "name": "Spannagelabfahrt",
+      "ref": "2",
+      "difficulty": "intermediate",
+      "lengthM": 2641
+    },
+    {
+      "difficulty": "easy",
+      "lengthM": 39
+    },
+    {
+      "name": "Kaserereck",
+      "ref": "11a",
+      "difficulty": "easy"
+    },
+    {
+      "name": "Tuxerjoch",
+      "ref": "17",
+      "difficulty": "easy",
+      "lengthM": 1803
+    },
+    {
+      "name": "Höllscharte",
+      "ref": "12",
+      "difficulty": "easy"
+    },
+    {
+      "name": "Kaserer",
+      "ref": "11",
+      "difficulty": "intermediate",
+      "lengthM": 382
+    },
+    {
+      "name": "Olperer 1",
+      "ref": "9",
+      "difficulty": "easy",
+      "lengthM": 931
+    },
+    {
+      "ref": "2b",
+      "difficulty": "advanced",
+      "lengthM": 463
+    },
+    {
+      "difficulty": "intermediate",
+      "lengthM": 512
+    },
+    {
+      "name": "Kaserer",
+      "ref": "11",
+      "difficulty": "intermediate",
+      "lengthM": 402
+    },
+    {
+      "name": "Höllscharte",
+      "ref": "12",
+      "difficulty": "easy",
+      "lengthM": 200
+    },
+    {
+      "difficulty": "easy"
+    },
+    {
+      "name": "Tuxer Fernerhaus",
+      "ref": "3",
+      "difficulty": "intermediate",
+      "lengthM": 652
+    },
+    {
+      "name": "Tuxer Fernerhaus",
+      "ref": "3",
+      "difficulty": "easy",
+      "lengthM": 102
+    },
+    {
+      "name": "Kaserer",
+      "ref": "11",
+      "difficulty": "intermediate"
+    },
+    {
+      "name": "Tuxerjoch",
+      "ref": "17b",
+      "difficulty": "advanced",
+      "lengthM": 243
+    },
+    {
+      "name": "Eissattel",
+      "ref": "10",
+      "difficulty": "easy",
+      "lengthM": 1261
+    },
+    {
+      "name": "Schlegeis",
+      "ref": "6",
+      "difficulty": "intermediate"
+    },
+    {
+      "name": "Kaserer",
+      "ref": "11",
+      "difficulty": "intermediate"
+    },
+    {
+      "name": "Tuxer Fernerhaus",
+      "ref": "3",
+      "difficulty": "intermediate",
+      "lengthM": 992
+    },
+    {
+      "name": "Olperer 2",
+      "ref": "9a",
+      "difficulty": "easy",
+      "lengthM": 1346
+    },
+    {
+      "name": "Tuxer Fernerhaus",
+      "ref": "3",
+      "difficulty": "easy"
+    },
+    {
+      "difficulty": "easy",
+      "lengthM": 112
+    },
+    {
+      "name": "Schwarze Pfanne",
+      "ref": "1",
+      "difficulty": "intermediate"
+    },
+    {
+      "difficulty": "easy",
+      "lengthM": 104
+    },
+    {
+      "name": "Höllscharte",
+      "ref": "12",
+      "difficulty": "easy"
+    },
+    {
+      "difficulty": "easy"
+    },
+    {
+      "name": "Schwarze Pfanne",
+      "ref": "1",
+      "difficulty": "intermediate"
+    },
+    {
+      "name": "Tuxerjoch",
+      "ref": "17",
+      "difficulty": "easy"
+    },
+    {
+      "name": "Gletscherzunge",
+      "ref": "13",
+      "difficulty": "easy",
+      "lengthM": 721
+    },
+    {
+      "difficulty": "easy"
+    },
+    {
+      "difficulty": "intermediate"
+    },
+    {
+      "name": "Tuxer Fernerhaus",
+      "ref": "3",
+      "difficulty": "easy"
+    },
+    {
+      "name": "Tuxer Fernerhaus",
+      "ref": "3",
+      "difficulty": "intermediate"
+    },
+    {
+      "name": "Gefrorene Wand",
+      "ref": "4",
+      "difficulty": "intermediate",
+      "lengthM": 293
+    },
+    {
+      "name": "Tuxer Fernerhaus",
+      "ref": "3",
+      "difficulty": "intermediate",
+      "lengthM": 174
+    },
+    {
+      "name": "Höllscharte",
+      "ref": "14",
+      "difficulty": "easy",
+      "lengthM": 744
+    },
+    {
+      "name": "Höllscharte",
+      "ref": "12",
+      "difficulty": "easy",
+      "lengthM": 457
+    },
+    {
+      "difficulty": "easy"
+    },
+    {
+      "difficulty": "easy",
+      "lengthM": 335
+    },
+    {
+      "difficulty": "easy"
+    },
+    {
+      "name": "Gefrorene Wand",
+      "ref": "4",
+      "difficulty": "intermediate",
+      "lengthM": 873
+    },
+    {
+      "name": "Olperer 1",
+      "ref": "9",
+      "difficulty": "easy"
+    },
+    {
+      "name": "Olperer 1",
+      "ref": "9",
+      "difficulty": "easy"
+    },
+    {
+      "name": "Kaserer",
+      "ref": "11",
+      "difficulty": "intermediate"
+    },
+    {
+      "name": "Schlegeis",
+      "ref": "6",
+      "difficulty": "intermediate",
+      "lengthM": 1613
+    },
+    {
+      "name": "Riepensattel",
+      "ref": "5",
+      "difficulty": "intermediate",
+      "lengthM": 695
+    },
+    {
+      "name": "Olperer 1",
+      "ref": "9",
+      "difficulty": "intermediate",
+      "lengthM": 965
+    },
+    {
+      "name": "Tuxer Fernerhaus",
+      "ref": "3",
+      "difficulty": "intermediate"
+    },
+    {
+      "name": "Slalomhang",
+      "ref": "8",
+      "difficulty": "intermediate",
+      "lengthM": 630
+    },
+    {
+      "name": "Keesboden",
+      "ref": "2a",
+      "difficulty": "intermediate",
+      "lengthM": 2070
+    },
+    {
+      "difficulty": "intermediate",
+      "lengthM": 100
+    },
+    {
+      "name": "Tuxer Fernerhaus",
+      "ref": "3",
+      "difficulty": "easy",
+      "lengthM": 660
+    },
+    {
+      "name": "Mahlgrube",
+      "ref": "16",
+      "difficulty": "easy"
+    },
+    {
+      "name": "Olperer 1",
+      "ref": "9",
+      "difficulty": "easy"
+    },
+    {
+      "difficulty": "easy",
+      "lengthM": 130
+    },
+    {
+      "name": "Kaserer",
+      "ref": "11",
+      "difficulty": "intermediate"
+    },
+    {
+      "name": "Schlegeis",
+      "ref": "6",
+      "difficulty": "intermediate",
+      "lengthM": 457
+    },
+    {
+      "name": "Tuxerjoch",
+      "ref": "17a",
+      "difficulty": "intermediate"
+    },
+    {
+      "name": "Kaserer",
+      "ref": "11",
+      "difficulty": "intermediate"
+    },
+    {
+      "difficulty": "easy"
+    },
+    {
+      "name": "Tuxer Fernerhaus",
+      "ref": "3",
+      "difficulty": "easy",
+      "lengthM": 74
+    },
+    {
+      "name": "Sonnenhang",
+      "ref": "11b",
+      "difficulty": "advanced",
+      "lengthM": 663
+    },
+    {
+      "name": "Tuxer Fernerhaus",
+      "ref": "3",
+      "difficulty": "easy",
+      "lengthM": 1050
+    },
+    {
+      "difficulty": "easy",
+      "lengthM": 331
+    },
+    {
+      "name": "Höllscharte",
+      "ref": "14",
+      "difficulty": "easy"
+    },
+    {
+      "name": "Mahlgrube",
+      "ref": "16",
+      "difficulty": "easy",
+      "lengthM": 470
+    },
+    {
+      "difficulty": "intermediate"
+    },
+    {
+      "name": "Kaserereck",
+      "ref": "11a",
+      "difficulty": "intermediate",
+      "lengthM": 1487
+    },
+    {
+      "name": "Schlegeis",
+      "ref": "6",
+      "difficulty": "intermediate"
+    },
+    {
+      "name": "Schwarze Pfanne",
+      "ref": "1",
+      "difficulty": "intermediate",
+      "lengthM": 4268
+    },
+    {
+      "difficulty": "easy",
+      "lengthM": 399
+    },
+    {
+      "name": "Kaserereck",
+      "ref": "11a",
+      "difficulty": "intermediate"
+    },
+    {
+      "name": "Spannagelabfahrt",
+      "ref": "2",
+      "difficulty": "intermediate",
+      "lengthM": 381
+    },
+    {
+      "name": "Tuxer Fernerhaus",
+      "ref": "3",
+      "difficulty": "intermediate"
+    },
+    {
+      "difficulty": "easy",
+      "lengthM": 123
+    },
+    {
+      "difficulty": "intermediate",
+      "lengthM": 123
+    },
+    {
+      "difficulty": "easy",
+      "lengthM": 188
+    },
+    {
+      "name": "Olperer",
+      "ref": "9",
+      "difficulty": "easy",
+      "lengthM": 75
+    },
+    {
+      "name": "Kaserereck",
+      "ref": "11a",
+      "difficulty": "intermediate"
+    },
+    {
+      "difficulty": "easy",
+      "lengthM": 68
+    }
   ]
 }
