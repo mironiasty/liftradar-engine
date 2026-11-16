@@ -255,6 +255,17 @@ enum Look {
         static let fadePower: Double = 0.6
         static let minAlpha: Double = 0.55
     }
+    enum Resort {
+        static let liftM: Double = 0.6
+        static let treeM: Double = 1.5
+        static let pylonM: Double = 150.0
+        static let idleRate: Double = 1.0
+        static let pisteFill: Double = 0.6
+        static let marginM: Double = 800.0
+        static let pitchDeg: Double = 32.0
+        static let turnsPerMinute: Double = 0.5
+        static let hour: Double = 11.5
+    }
     enum Realistic {
         enum Forest {
             static let reachM: Double = 170.0

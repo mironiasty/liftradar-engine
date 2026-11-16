@@ -9,12 +9,14 @@ mod geo;
 mod lift_match;
 mod pistes;
 mod resort;
+mod resort_view;
 mod types;
 
 pub use data::{LIFTRADAR, META_URL, SKI_BASE, SkiData, TileError, resort_json_url, resort_page, ski_tiles, tile_url, tiles_for};
 pub use lift_match::{lift_kind, lifts_of_resort};
 pub use pistes::piste_colour;
 pub use resort::ResortFinding;
+pub use resort_view::{ResortPlace, ResortView, find_resort, outline_tiles, resort_view};
 pub use types::{
     AreaResort, ColourMetres, DescentStretch, Descents, LiftFacts, LiftKind, LiftRide, Piste, PisteColour, RecognisedLift, Resort,
     ResortLift, SkiArea, SkiLift, SkiLiftOut, SkiRun,

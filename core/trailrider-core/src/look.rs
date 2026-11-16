@@ -28,6 +28,22 @@ pub struct Look {
     pub shading: Shading,
     /// The realistic map; the core uses only how it spreads the forest.
     pub realistic: Realistic,
+    /// A liftradar resort seen on its own (ski::resort_view): its lifts and trees in metres.
+    pub resort: ResortLook,
+}
+
+/// How a resort seen on its own is drawn (liftradar's docs/3d-engine-plan.md): lifts and trees
+/// `lift_m` and `tree_m` metres a model unit, pylons `pylon_m` apart, the chairs at `idle_rate`
+/// times their speed, `margin_m` of land round its outline; the web and the phones also read the
+/// pistes' fill, the camera's pitch and turning, and the sun's hour from look.json.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResortLook {
+    pub lift_m: f64,
+    pub tree_m: f64,
+    pub pylon_m: f64,
+    pub idle_rate: f64,
+    pub margin_m: f64,
 }
 
 #[derive(Debug, Deserialize)]

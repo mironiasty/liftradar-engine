@@ -340,3 +340,48 @@ fn build_track(day: &Day, s: &[f32], day_start: f64, ground_scale: f64) -> Track
     };
     Track { x: smooth(&xs), y: smooth(&ys), leaps, stops }
 }
+
+/// A liftradar resort's land, seen on its own with no day (liftradar's docs/3d-engine-plan.md):
+/// its outline's box with `margin_m` around it, square. Local units are a day's: from the box's
+/// north-west corner (`origin`, mercator 0..1), `unit_m` of them a mercator unit, so `ground_scale`
+/// ground metres each at the box's middle latitude.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResortLand {
+    pub origin: [f64; 2],
+    pub unit_m: f64,
+    /// The middle of the land, in local units.
+    pub centre: [f64; 2],
+    /// Half its side, in ground metres.
+    pub half_m: f64,
+    pub ground_scale: f64,
+    /// The box's middle, in degrees.
+    pub lat: f64,
+    pub lng: f64,
+}
+
+/// The land around an outline of [lon, lat] points; None for no points.
+pub fn plan_resort(outline: &[[f64; 2]], margin_m: f64) -> Option<ResortLand> {
+    if outline.is_empty() {
+        return None;
+    }
+    let (mut west, mut east, mut south, mut north) = (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY);
+    for &[lon, lat] in outline {
+        (west, east, south, north) = (west.min(lon), east.max(lon), south.min(lat), north.max(lat));
+    }
+    let (lat, lng) = ((south + north) / 2.0, (west + east) / 2.0);
+    let ground_scale = (lat * PI / 180.0).cos();
+    let origin = crate::earth::to_mercator(west, north);
+    let unit_m = crate::earth::EARTH_CIRCUMFERENCE_M;
+    let far = crate::earth::to_mercator(east, south);
+    let (ex, ey) = ((far[0] - origin[0]) * unit_m, (far[1] - origin[1]) * unit_m);
+    Some(ResortLand {
+        origin,
+        unit_m,
+        centre: [ex / 2.0, ey / 2.0],
+        half_m: ex.max(ey) / 2.0 * ground_scale + margin_m,
+        ground_scale,
+        lat,
+        lng,
+    })
+}

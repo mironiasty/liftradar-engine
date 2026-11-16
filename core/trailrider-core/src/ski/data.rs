@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 
 pub const SKI_BASE: &str = "https://liftradar.eu/ski/v1/";
 pub const LIFTRADAR: &str = "https://liftradar.eu/";
-const ZOOM: u32 = 10;
+pub(super) const ZOOM: u32 = 10;
 const MAX_TILES: i64 = 9; // a ski day needs one to four; a longer route isn't a ski day
 const MARGIN_M: f64 = 1000.0; // tiles this far around the route too, for a lift just outside it
 

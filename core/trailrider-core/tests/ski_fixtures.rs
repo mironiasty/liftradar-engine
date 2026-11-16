@@ -1,12 +1,14 @@
 //! The core recognises the samples' ski days as the TypeScript did, on the same tiles
 //! (shared/fixtures/ski, see shared/fixtures/README.md): the same tiles asked for, merged in the
-//! same order, the same rides, resort, lifts, pistes and descents.
+//! same order, the same rides, resort, lifts, pistes and descents. And sees a resort on its own as
+//! the WebAssembly does (shared/fixtures/resorts).
 
 use serde_json::{Value, json as to_json};
 use std::fs;
 use std::path::Path;
 use trailrider_core::Activity;
-use trailrider_core::ski::{META_URL, SkiData, recognise, resort_json_url, tile_url, tiles_for};
+use trailrider_core::look::look;
+use trailrider_core::ski::{META_URL, SkiData, find_resort, outline_tiles, recognise, resort_json_url, resort_view, tile_url, tiles_for};
 
 #[macro_use]
 mod common;
@@ -73,4 +75,24 @@ fn recognises(file: &str) {
     same_samples(name, &found.samples, &f32s(&dir.join("samples.f32")), 1e-3, None);
     let stretch_at = found.descents.as_ref().map(|d| d.stretch_at.clone()).unwrap_or_default();
     assert_eq!(stretch_at, i32s(&dir.join("stretch-at.i32")), "{name}: stretch at each sample");
+}
+
+cases!(sees_the_resorts_on_their_own_as_the_webassembly_does: sees {
+    hintertux: ("at/hintertux"),
+    kasprowy: ("pl/kasprowy-wierch"),
+});
+
+/// A resort on its own: found in the kept resorts.geojson, its tiles, and its land, lifts and pistes on them.
+fn sees(lr: &str) {
+    let dir = shared().join("fixtures/resorts").join(lr.replace('/', "-"));
+    let place = find_resort(&served("resorts.geojson").unwrap(), lr).unwrap().unwrap();
+    matches(lr, &to_json!(place), &json(&dir.join("place.json")));
+    let tiles = outline_tiles(&place.outline);
+    assert_eq!(to_json!(tiles), json(&dir.join("tiles.json")), "{lr}: tiles");
+    let meta: Value = serde_json::from_str(&served("meta.json").unwrap()).unwrap();
+    let texts: Vec<Option<String>> = tiles.iter().map(|&[x, y]| served(&format!("10/{x}/{y}.json"))).collect();
+    let tiles: Vec<Option<&str>> = texts.iter().map(Option::as_deref).collect();
+    let data = SkiData::merge(meta["attribution"].as_str().unwrap(), &tiles).unwrap();
+    let view = resort_view(&data, &place, look().resort.margin_m).unwrap();
+    matches(&format!("{lr} view"), &to_json!(view), &json(&dir.join("view.json")));
 }

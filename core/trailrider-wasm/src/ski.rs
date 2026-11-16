@@ -16,6 +16,21 @@ pub fn tiles_for(meta: &str, samples: &[f32], altitude: &[f32]) -> Result<Vec<u3
     Ok(flat(ski::tiles_for(&day_of(meta, samples, altitude)?)))
 }
 
+/// The liftradar resort `lr` (<country>/<id>) in the ski tiles' resorts.geojson, as JSON (`id`, `name`,
+/// its `outline` as [lon, lat] points), or undefined when it isn't there; throws when the file isn't JSON.
+#[wasm_bindgen(js_name = findResort)]
+pub fn find_resort(resorts: &str, lr: &str) -> Result<Option<String>, JsError> {
+    let place = ski::find_resort(resorts, lr).map_err(|e| JsError::new(&format!("resorts.geojson: {e}")))?;
+    Ok(place.map(|p| to_json(&p)))
+}
+
+/// The zoom-10 tiles under a resort found by findResort (its JSON), `x, y` after each other.
+#[wasm_bindgen(js_name = resortTiles)]
+pub fn resort_tiles(place: &str) -> Result<Vec<u32>, JsError> {
+    let place: ski::ResortPlace = serde_json::from_str(place).map_err(|e| JsError::new(&e.to_string()))?;
+    Ok(flat(ski::outline_tiles(&place.outline)))
+}
+
 /// The tiles to fetch for a day: none unless it's a ski day.
 #[wasm_bindgen(js_name = skiTiles)]
 pub fn ski_tiles(meta: &str, samples: &[f32], altitude: &[f32]) -> Result<Vec<u32>, JsError> {
@@ -114,6 +129,14 @@ impl SkiTiles {
     pub fn resort_lifts(&self, lr: &str, origin: &[f64], unit_m: f64, lat: f64) -> Result<String, JsError> {
         let [x, y] = origin else { return Err(JsError::new("origin is x, y")) };
         Ok(to_json(&ski::lifts_of_resort(&self.data, lr, [*x, *y], unit_m, lat)))
+    }
+
+    /// A resort found by findResort (its JSON) on these tiles, `margin_m` of land round its outline,
+    /// as JSON (ResortViewData in resort.ts): its land, outline, lifts and pistes. Undefined for no outline.
+    #[wasm_bindgen(js_name = resortView)]
+    pub fn resort_view(&self, place: &str, margin_m: f64) -> Result<Option<String>, JsError> {
+        let place: ski::ResortPlace = serde_json::from_str(place).map_err(|e| JsError::new(&e.to_string()))?;
+        Ok(ski::resort_view(&self.data, &place, margin_m).map(|view| to_json(&view)))
     }
 
     /// What the day is recognised as on these tiles.

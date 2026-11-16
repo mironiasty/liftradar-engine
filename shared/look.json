@@ -250,6 +250,17 @@
     "fadePower": 0.6,
     "minAlpha": 0.55
   },
+  "resort": {
+    "liftM": 0.6,
+    "treeM": 1.5,
+    "pylonM": 150,
+    "idleRate": 1,
+    "pisteFill": 0.6,
+    "marginM": 800,
+    "pitchDeg": 32,
+    "turnsPerMinute": 0.5,
+    "hour": 11.5
+  },
   "realistic": {
     "forest": { "reachM": 170, "perTree": 0.4 },
     "spruce": "#2b4a3c",

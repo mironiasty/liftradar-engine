@@ -81,6 +81,20 @@ holds the native build to them with the tolerances above.
 | `samples.f32` | The day's samples after recognition, as in `core/` (rides stretched over their lift's flat ends) |
 | `stretch-at.i32` | `descents.stretchAt`: each sample's stretch, -1 off any descent, little-endian int32 |
 
+## Resorts on their own
+
+`inputs/ski/resorts.geojson` is two of the ski tiles' resorts (`at/hintertux`, `pl/kasprowy-wierch`),
+cut from liftradar.eu's on 2026-11-16, each over one of the tiles above. `fixtures.test.ts` writes, in
+`resorts/<country>-<id>/`, what the core's WebAssembly makes of each seen on its own (`findResort`,
+`resortTiles`, `resortView` with look.json's `resort.marginM`); `tests/ski_fixtures.rs` holds the
+native build to them.
+
+| File | What |
+|---|---|
+| `place.json` | The resort found: `id`, `name`, its `outline` as [lon, lat] |
+| `tiles.json` | The zoom-10 tiles under the outline, `[x, y]` |
+| `view.json` | `land` (origin, unitM, centre, halfM, groundScale, lat, lng), the `outline` in local units, its `lifts` (ResortLift) and `pistes` |
+
 ## Day plans
 
 `web/src/animation/fixtures.test.ts` writes, in `plan/<file name>-<sport>/`, what the engine's

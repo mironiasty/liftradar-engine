@@ -18,6 +18,7 @@ mod kits;
 mod loader;
 mod look;
 mod realistic;
+mod resort;
 mod scene;
 mod whereabouts;
 

@@ -1,7 +1,9 @@
-// A liftradar resort in 3D with no route (dev/resort.html, stage 0 of liftradar's
-// docs/3d-engine-plan.md): the realistic map, the lifts and trees in metres. Sliders for the lifts'
-// and trees' size, the land's margin, the camera's pitch and the sun's hour. Not part of the app.
+// A liftradar resort in 3D with no route (dev/resort.html, steps 0 and 1 of liftradar's
+// docs/3d-engine-plan.md): the realistic map, the lifts and trees in metres, as look.json's `resort`
+// has them. Sliders for the lifts' and trees' size, the land's margin, the camera's pitch and the
+// sun's hour, to try other numbers. Not part of the app.
 //   ?r=<country>/<id> (else at/hintertux), ?lift=, ?tree=, ?pylon= (m), ?speed= (times real), ?fill=, ?margin=, ?pitch= (degrees), ?hour=, ?turn= (turns a minute), ?zoom=, ?at=<lon>,<lat> (the camera looks there)
+import { LOOK } from '../animation/look';
 import { REAL } from '../animation/realistic';
 import { createResortViewer } from '../animation/resort';
 
@@ -19,16 +21,18 @@ const RESORTS: [string, string][] = [
 const q = new URLSearchParams(location.search);
 const num = (key: string, fallback: number) => (q.has(key) ? Number(q.get(key)) : fallback);
 const resort = q.get('r') ?? RESORTS[0]![0];
+// look.json's `resort` unless the address says otherwise.
+const R = LOOK.resort;
 const values = {
-  lift: num('lift', 0.6),
-  tree: num('tree', 1.5),
-  pylon: num('pylon', 150),
-  speed: num('speed', 1),
-  fill: num('fill', 0.6),
-  margin: num('margin', 800),
-  pitch: num('pitch', 32),
-  hour: num('hour', 11.5),
-  turn: num('turn', 0.5),
+  lift: num('lift', R.liftM),
+  tree: num('tree', R.treeM),
+  pylon: num('pylon', R.pylonM),
+  speed: num('speed', R.idleRate),
+  fill: num('fill', R.pisteFill),
+  margin: num('margin', R.marginM),
+  pitch: num('pitch', R.pitchDeg),
+  hour: num('hour', R.hour),
+  turn: num('turn', R.turnsPerMinute),
   zoom: num('zoom', 1),
 };
 REAL.hour = values.hour;

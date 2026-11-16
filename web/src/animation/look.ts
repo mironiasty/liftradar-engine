@@ -302,6 +302,12 @@ export type Look = {
    * The realistic map (docs/realistic-plan.md). Its colors are linear light, `[r, g, b]` 0 to 1, unlike
    * every other color here: it is lit in linear light and tone-mapped at the end.
    */
+  /**
+   * A liftradar resort seen on its own (resort.ts, the core's ski::resort_view): lifts and trees in
+   * metres a model unit, pylons that far apart, the chairs at that many times their speed, the
+   * pistes' fill, the land round the outline, the camera's pitch and turns a minute, the sun's hour.
+   */
+  resort: Record<'liftM' | 'treeM' | 'pylonM' | 'idleRate' | 'pisteFill' | 'marginM' | 'pitchDeg' | 'turnsPerMinute' | 'hour', number>;
   realistic: {
     /** How the core spreads its forest: each tree counts this far around it, this much at its foot. */
     forest: { reachM: number; perTree: number };

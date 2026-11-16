@@ -1,12 +1,12 @@
 // A liftradar resort in 3D, with no route: its land, pistes, forest and every lift, the chairs going
-// round slowly, in the realistic map with the pistes in their colours, the camera turning slowly around it until you take it. Stage 0 of
-// liftradar's docs/3d-engine-plan.md: built from the same parts as player.ts's day, in TypeScript,
-// with the lifts and trees in metres instead of the wide view's cartoon unit. Not in the app's API
-// yet: only dev/resort.html uses it.
+// round slowly, in the realistic map with the pistes in their colours, the camera turning slowly
+// around it until you take it. The core finds the resort and works out its land, lifts and pistes
+// (ski::resort_view, liftradar's docs/3d-engine-plan.md step 1); this fetches and assembles the scene
+// from the same parts as player.ts's day, with the lifts and trees in metres (look.json's `resort`)
+// instead of the wide view's cartoon unit. Not in the app's API yet: only dev/resort.html uses it.
 
 import * as d from 'typegpu/data';
 import type { DayMeta, Piste, ResortLift } from '../animation-api';
-import { pisteColour, type SkiData } from '../core/ski';
 import * as core from '../core/wasm/core.js';
 import { fitDistance, type View } from './camera.ts';
 import { autoResize, projection } from './common.ts';
@@ -21,24 +21,20 @@ import { REAL, terrainLook } from './realistic.ts';
 import { createDayScene } from './scene.ts';
 import { sunLight, sunPosition } from './sun.ts';
 import { loadHeightGrid } from './terrain.ts';
-import { TUNING } from './tuning.ts';
-
-const EARTH_CIRCUMFERENCE_M = 40_075_016.686;
-const ZOOM = 10; // the ski tiles'
 
 export interface ResortViewOptions {
   /** `<country>/<id>`, as liftradar has it. */
   resort: string;
-  /** Metres a model unit, for the lifts (look.json's `lift3d` sizes are in units) and the trees. */
-  liftM: number;
-  treeM: number;
+  /** Metres a model unit, for the lifts (look.json's `lift3d` sizes are in units) and the trees; look.json's `resort` when unset. */
+  liftM?: number;
+  treeM?: number;
   /** Metres between pylons; the cables follow the ground from one to the next. */
-  pylonM: number;
+  pylonM?: number;
   /** The chairs at this many times a lift's speed (1: as fast as they really go). */
-  idleRate: number;
+  idleRate?: number;
   /** Land around the resort's outline, in metres, each side. */
-  marginM: number;
-  /** Seen from this high, in radians above the ground; TUNING.widePitch when unset. */
+  marginM?: number;
+  /** Seen from this high, in radians above the ground. */
   pitch?: number;
   /** The camera this many times as far as the whole resort needs: below 1 closer in. */
   zoom?: number;
@@ -57,101 +53,73 @@ export interface ResortView {
   destroy(): void;
 }
 
-type Feature = { properties: { id: string; name?: string; point?: [number, number] }; geometry: { type: string; coordinates: unknown } };
+/** What the core makes of a resort on its tiles (ski::ResortView): its land, outline, lifts and pistes. */
+type ResortViewData = {
+  name: string;
+  land: { origin: [number, number]; unitM: number; centre: [number, number]; halfM: number; groundScale: number; lat: number; lng: number };
+  /** In local units, as the lifts and pistes. */
+  outline: [number, number][];
+  lifts: ResortLift[];
+  pistes: Piste[];
+};
+
 async function fetched(url: string): Promise<Response | null> {
   const response = await fetch(url);
   return response.ok ? response : null; // a tile's 404: nothing there
 }
 const json = async <T>(url: string) => ((await (await fetched(url))?.json()) as T | undefined) ?? null;
 
-/** Every [lon, lat] of a (Multi)Polygon. */
-function lonLats(geometry: Feature['geometry']): [number, number][] {
-  const rings =
-    geometry.type === 'MultiPolygon'
-      ? (geometry.coordinates as [number, number][][][]).flat()
-      : (geometry.coordinates as [number, number][][]);
-  return rings.flat();
-}
-
-const tileOf = (lon: number, lat: number): [number, number] => {
-  const s = Math.sin((lat * Math.PI) / 180);
-  const n = 2 ** ZOOM;
-  return [Math.floor(((lon + 180) / 360) * n), Math.floor((0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n)];
-};
-
-/** The resort's outline, and the tiles under it, merged by the core (each lift and run once). Free the tiles after. */
-async function loadResort(id: string) {
+/** The resort found in resorts.geojson, and what the core makes of it on the tiles under it. */
+async function loadResort(id: string, marginM: number): Promise<ResortViewData> {
   const base = core.skiBase();
   const meta = await json<{ build: string; resorts: string; attribution: string }>(core.skiMetaUrl());
   if (!meta) throw new Error('no ski tiles');
-  const resorts = await json<{ features: Feature[] }>(`${base}${meta.resorts}?b=${meta.build}`);
-  const feature = resorts?.features.find((f) => f.properties.id === id);
-  if (!feature) throw new Error(`no outline for ${id}`);
-  const outline = lonLats(feature.geometry);
-  const lons = outline.map((p) => p[0]),
-    lats = outline.map((p) => p[1]);
-  const [x0, y0] = tileOf(Math.min(...lons), Math.max(...lats));
-  const [x1, y1] = tileOf(Math.max(...lons), Math.min(...lats));
-  const urls: string[] = [];
-  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) urls.push(core.skiTileUrl(x, y, meta.build));
+  const resorts = await (await fetched(`${base}${meta.resorts}?b=${meta.build}`))?.text();
+  const place = resorts && core.findResort(resorts, id);
+  if (!place) throw new Error(`no outline for ${id}`);
+  const xy = core.resortTiles(place);
+  const urls = Array.from({ length: xy.length / 2 }, (_, k) => core.skiTileUrl(xy[2 * k]!, xy[2 * k + 1]!, meta.build));
   const texts = await Promise.all(urls.map(async (url) => (await (await fetched(url))?.text()) ?? ''));
-  return { name: feature.properties.name ?? id, outline, tiles: core.mergeSkiTiles(meta.attribution, texts) };
+  const tiles = core.mergeSkiTiles(meta.attribution, texts);
+  try {
+    const view = tiles.resortView(place, marginM);
+    if (!view) throw new Error(`no outline for ${id}`);
+    return JSON.parse(view) as ResortViewData;
+  } finally {
+    tiles.free();
+  }
 }
 
 export function createResortViewer(canvas: HTMLCanvasElement, options: ResortViewOptions): ResortView {
   let destroyed = false;
   let frameId = 0;
-  let treeM = options.treeM;
+  let treeM = options.treeM ?? LOOK.resort.treeM;
   const cleanups: (() => void)[] = [];
 
   const start = async () => {
     if (!navigator.gpu || !(await navigator.gpu.requestAdapter())) throw new Error('webgpu');
     options.onStatus('tiles');
-    const resort = await loadResort(options.resort);
+    const R = LOOK.resort;
+    const liftM = options.liftM ?? R.liftM;
+    const resort = await loadResort(options.resort, options.marginM ?? R.marginM);
     if (destroyed) return;
 
-    // The land: the outline's box and a margin, square, in local mercator metres from its north-west corner.
-    const lons = resort.outline.map((p) => p[0]),
-      lats = resort.outline.map((p) => p[1]);
-    const merc = (lon: number, lat: number): [number, number] => {
-      const s = Math.sin((lat * Math.PI) / 180);
-      return [(lon + 180) / 360, 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)];
-    };
-    const lat = (Math.min(...lats) + Math.max(...lats)) / 2;
-    const lng = (Math.min(...lons) + Math.max(...lons)) / 2;
-    const groundScale = Math.cos((lat * Math.PI) / 180);
-    const origin = merc(Math.min(...lons), Math.max(...lats));
+    // The land the core worked out: square round the outline, in local units from its north-west corner.
+    const { land } = resort;
+    const { groundScale, halfM, lat, lng } = land;
+    const [cx, cy] = land.centre;
+    const half = halfM / groundScale;
     const meta: DayMeta = {
       date: new Date().toISOString().slice(0, 10),
       utc_offset_s: 3600,
-      origin,
-      unit_m: EARTH_CIRCUMFERENCE_M,
+      origin: land.origin,
+      unit_m: land.unitM,
       sample_s: 3,
       samples: 0,
       activities: [],
     };
     const local = projection(meta);
-    const [ex, ey] = local.toLocal(Math.max(...lons), Math.min(...lats));
-    const [cx, cy] = [ex / 2, ey / 2];
-    const halfM = (Math.max(ex, ey) / 2) * groundScale + options.marginM;
-    const half = halfM / groundScale;
-
-    // Its lifts as the core picks them for a day's resort (each once, the kinds it has a look for, still
-    // running), with what the map says of them; its downhill pistes.
-    const { tiles } = resort;
-    let resortLifts: ResortLift[], runs: SkiData['runs'];
-    try {
-      resortLifts = JSON.parse(tiles.resortLifts(options.resort, Float64Array.from(origin), EARTH_CIRCUMFERENCE_M, lat));
-      runs = (JSON.parse(tiles.json()) as SkiData).runs.filter((r) => r.lr === options.resort && (r.uses?.includes('downhill') ?? false));
-    } finally {
-      tiles.free();
-    }
-    const pistes = runs.flatMap((run): Piste[] => {
-      const colour = pisteColour(run);
-      if (!colour) return [];
-      if (run.poly) return [{ colour, areas: run.poly.map((ring) => ring.map((p) => local.toLocal(p[0], p[1]))) }];
-      return run.c ? [{ colour, line: run.c.map((p) => local.toLocal(p[0], p[1])) }] : [];
-    });
+    const { lifts: resortLifts, pistes } = resort;
     if (resortLifts.length) meta.resort_lifts = resortLifts;
     if (pistes.length) meta.pistes = pistes;
 
@@ -161,11 +129,11 @@ export function createResortViewer(canvas: HTMLCanvasElement, options: ResortVie
     if (destroyed) return;
     const pisteMap = paintPistes(meta, cx, cy, half, groundScale, LOOK.pistes.mapPx);
     const none = new Float32Array(0);
-    const lifts = buildLifts(meta, none, none, cx, cy, groundScale, grid, 0, options.liftM, 1, {
+    const lifts = buildLifts(meta, none, none, cx, cy, groundScale, grid, 0, liftM, 1, {
       followGround: true,
       allKinds: true,
-      pylonM: options.pylonM,
-      idleRate: options.idleRate,
+      pylonM: options.pylonM ?? R.pylonM,
+      idleRate: options.idleRate ?? R.idleRate,
     });
     cleanups.push(lifts.free);
     const pines = scatterPines(
@@ -173,13 +141,13 @@ export function createResortViewer(canvas: HTMLCanvasElement, options: ResortVie
       none,
       lifts.paths,
       groundScale,
-      options.treeM,
+      treeM,
       0,
       pistes.length ? { pistes, centre: [cx, cy], groundScale, pixelM: (2 * halfM) / LOOK.pistes.mapPx } : undefined,
     );
     const stage = withLift(
       createSolidPropStage(pines, () => treeM, false, REALISTIC_PROPS),
-      createLiftsStage(lifts.parts, options.liftM, 'realistic'),
+      createLiftsStage(lifts.parts, liftM, 'realistic'),
     );
     // No route: one point, far off, and a run that never starts, so nothing of it is drawn.
     const nowhere = Float32Array.of(1e7, 0, 1e7, 0);
@@ -203,14 +171,14 @@ export function createResortViewer(canvas: HTMLCanvasElement, options: ResortVie
       const r = Math.min(gridN - 1, Math.max(0, Math.round((wz + halfM) / step)));
       return grid.heights[r * gridN + c]!;
     };
-    const framed = resort.outline.map(([lon, lat]) => {
-      const [x, z] = world(lon, lat);
+    const framed = resort.outline.map(([px, py]) => {
+      const [x, z] = [(px - cx) * groundScale, (py - cy) * groundScale];
       return [x, heightAt(x, z), z] as const;
     });
     const stations = lifts.stations.map((s) => s.at);
     const all = [...framed, ...stations];
     const meanY = all.reduce((sum, p) => sum + p[1], 0) / all.length;
-    const wide: View = { target: [0, meanY, 0], distance: halfM * 2.5, yaw: 0, pitch: options.pitch ?? TUNING.widePitch };
+    const wide: View = { target: [0, meanY, 0], distance: halfM * 2.5, yaw: 0, pitch: options.pitch ?? (R.pitchDeg * Math.PI) / 180 };
     let wideDistance = halfM * 2.5;
     const fitWide = () => {
       const w = canvas.clientWidth,
@@ -228,8 +196,8 @@ export function createResortViewer(canvas: HTMLCanvasElement, options: ResortVie
     options.onInfo?.({ name: resort.name, lifts: resortLifts.length, pistes: pistes.length, halfM });
     options.onStatus('ready');
 
-    const turn = ((options.turnsPerMinute ?? 0.5) * 2 * Math.PI) / 60;
-    const hourAt = () => (REAL.hour >= 0 ? REAL.hour : 11.5) * 3600;
+    const turn = ((options.turnsPerMinute ?? R.turnsPerMinute) * 2 * Math.PI) / 60;
+    const hourAt = () => (REAL.hour >= 0 ? REAL.hour : R.hour) * 3600;
     let last = performance.now();
     let t = 0;
     const frame = (now: number) => {

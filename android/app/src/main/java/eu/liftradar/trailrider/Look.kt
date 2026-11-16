@@ -257,6 +257,17 @@ object Look {
         const val fadePower = 0.6
         const val minAlpha = 0.55
     }
+    object Resort {
+        const val liftM = 0.6
+        const val treeM = 1.5
+        const val pylonM = 150.0
+        const val idleRate = 1.0
+        const val pisteFill = 0.6
+        const val marginM = 800.0
+        const val pitchDeg = 32.0
+        const val turnsPerMinute = 0.5
+        const val hour = 11.5
+    }
     object Realistic {
         object Forest {
             const val reachM = 170.0

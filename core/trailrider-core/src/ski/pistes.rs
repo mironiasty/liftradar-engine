@@ -61,6 +61,22 @@ pub(super) fn pistes_of(day: &Day, runs: &[SkiRun]) -> Vec<Piste> {
     out
 }
 
+/// A liftradar resort's pistes (`lr`, <country>/<id>), with no day, in `frame`'s units.
+pub(super) fn pistes_of_resort(frame: &Frame, runs: &[SkiRun], lr: &str) -> Vec<Piste> {
+    let to_local = |points: &[Point2]| points.iter().map(|&[lon, lat]| frame.local(lon, lat)).collect::<Vec<Point2>>();
+    let mut out = Vec::new();
+    for run in runs.iter().filter(|r| r.lr.as_deref() == Some(lr)) {
+        let Some(colour) = colour_of(run) else { continue };
+        let also = shared_with(run, colour, runs);
+        if let Some(poly) = run.poly.as_ref().filter(|p| !p.is_empty()) {
+            out.push(Piste { colour, line: None, areas: Some(poly.iter().map(|ring| to_local(ring)).collect()), also });
+        } else if let Some(c) = run.c.as_ref().filter(|c| c.len() >= 2) {
+            out.push(Piste { colour, line: Some(to_local(c)), areas: None, also });
+        }
+    }
+    out
+}
+
 /// A run's numbers on the signs: "22, 19" is two.
 fn refs_of(run: &SkiRun) -> Vec<&str> {
     let text = run.reference.as_deref().unwrap_or("");
