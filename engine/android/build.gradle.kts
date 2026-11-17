@@ -1,6 +1,6 @@
 import javax.inject.Inject
 
-// TrailRider's 3D engine for the Android apps (TrailRider's android/ and LiftRadar's apps/liftradar/android),
+// TrailRider's 3D engine for the Android apps (TrailRider's apps/trailrider/android and LiftRadar's apps/liftradar/android),
 // included by their settings.gradle.kts as :engine: the OpenGL ES renderer and shaders, look.json's numbers
 // (Look.kt), the tile fetching, and the Rust core (core/trailrider-ffi) as a native library for each ABI with
 // its Kotlin bindings, built before the module by cargo-ndk and uniffi-bindgen (see TrailRider's README, Android).

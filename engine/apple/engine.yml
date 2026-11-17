@@ -1,4 +1,4 @@
-# TrailRider's 3D engine for the iPhone apps (TrailRider's ios/ and LiftRadar's apps/liftradar/ios), included
+# TrailRider's 3D engine for the iPhone apps (TrailRider's apps/trailrider/ios and LiftRadar's apps/liftradar/ios), included
 # by their project.yml: the Rust core built first (the Core target, core.sh), and the Engine template an app's
 # target takes (the project sets ENGINE_DIR to this folder), which compiles the engine (Sources: the Metal renderer and shaders, look.json's numbers, the
 # tile fetching) and the core's Swift bindings into the app and links the core. Not a Swift Package: SwiftPM
