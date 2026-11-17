@@ -25,8 +25,9 @@ mod whereabouts;
 pub use gpx::{GpxSummary, read_gpx};
 pub use loader::{DayLoader, DayStats, MapTileRequest, PisteMetres, StreetMapRequest, TileRequest};
 pub use realistic::{DetailTile, detail_tile};
+pub use resort::{ResortFound, ResortLoader};
 pub use scene::{
-    FigureInfo, Frame, Ground, MeshLayer, MovingLayer, PaceSetting, PisteMap, PisteShape, Run, Scene, Sizing, StreetPicture, Terrain, World,
+    FigureInfo, Frame, Ground, MeshLayer, MovingLayer, PaceSetting, Picked, PickedKind, PisteMap, PisteShape, Run, Scene, Sizing, StreetPicture, Terrain, World,
 };
 
 uniffi::setup_scaffolding!();

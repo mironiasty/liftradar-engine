@@ -21,7 +21,7 @@ private fun bands() = (0..2).joinToString(" + ") {
 /** How many texels wide the data textures (samples, runs) are; rows follow. */
 const val DATA_WIDTH = 1024
 
-internal const val HEADER = """#version 300 es
+const val HEADER = """#version 300 es
 precision highp float;
 precision highp int;
 precision highp sampler2D;
@@ -197,6 +197,7 @@ uniform sampler2D u_look;   // the realistic map's: openness to the sky, hollows
 uniform sampler2D u_detail; // the realistic map's repeating detail tile
 uniform float u_detailCells;
 uniform float u_detailGain;
+uniform float u_pisteFill; // how much of each piste is tinted: none on a day, a resort on its own sets it
 uniform float u_detailSide;
 in vec3 v_normal;
 in vec3 v_world;
@@ -314,7 +315,11 @@ void main() {
   // Its colour: near the edge the picture's colour can be part white, so the hue is taken back to the
   // pistes' own paleness, then deepened.
   vec3 away = 1.0 - pisteColor;
-  vec3 accent = pow(1.0 - away / max(max(max(away.x, away.y), away.z), 0.0001) * 0.3, vec3(4.0 * 2.2));
+  vec3 hue = 1.0 - away / max(max(max(away.x, away.y), away.z), 0.0001) * 0.3;
+  vec3 accent = pow(hue, vec3(4.0 * 2.2));
+  // The whole piste in a paler wash of it, lit as the snow is (u_pisteFill; none on a day): up to 1 how much
+  // of it, above 1 the wash deeper too.
+  vec3 wash = mix(vec3(1.0), pow(hue, vec3(1.5 * 2.2 * max(u_pisteFill, 1.0))), piste * min(u_pisteFill, 1.0));
   float ragged = smoothstep(0.25, 0.6, look.w + (fbm - 0.5) * 0.35);
   float afar = smoothstep(0.5, 3.0, metresPerPx);
   float forest = ragged * afar * (1.0 - smoothstep(0.35, 0.6, steep)) * (1.0 - piste) * ${T.forest.glsl()};
@@ -338,7 +343,7 @@ void main() {
   vec3 rockAlbedo = mix(R_ROCK, R_ROCK_PALE, clamp(strata * fbm * 1.6 * ${T.detail.glsl()}, 0.0, 1.0));
   vec3 snowAlbedo = R_SNOW * (1.0 + piste * 0.04 * ${T.groomed.glsl()} - (1.0 - piste) * (fbm - 0.5) * 0.06);
   vec3 pressedSnow = snowAlbedo * mix(1.0, 0.86, smoothstep(${Shading.Groove.floorFrom.glsl()}, ${Shading.Groove.floorTo.glsl()}, track.x));
-  vec3 snowy = mix(pressedSnow, accent, line);
+  vec3 snowy = mix(pressedSnow * wash, accent, line);
   vec3 ground = mix(mix(snowy, R_FOREST * (0.6 + fbm * 0.8), forest), rockAlbedo, rock);
   vec3 sunLin = pow(u_sunColor, vec3(2.2)) * R_SUN;
   float ndl = dot(nn, u_sunDir);

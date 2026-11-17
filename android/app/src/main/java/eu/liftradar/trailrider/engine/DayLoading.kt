@@ -60,7 +60,6 @@ class LoadedDay(
 object DayLoading {
     private const val SKI_TIMEOUT_MS = 5_000
     private const val TILE_TIMEOUT_MS = 15_000
-    private const val PARALLEL = 6
 
     suspend fun load(gpx: ByteArray, fileName: String, activity: String, world: World, progress: (Double) -> Unit): LoadedDay =
         withContext(Dispatchers.IO) {
@@ -190,30 +189,22 @@ object DayLoading {
     }
 
     /** The elevation tiles, round after round until the core wants no more. */
+    /** The elevation tiles, round after round until the core wants no more (the engine's Tiles). */
     private suspend fun fetchHeights(loader: DayLoader, progress: (Double) -> Unit) {
-        val gate = Semaphore(PARALLEL)
-        var round = 0
-        while (true) {
-            val wanted = try {
-                loader.heightTiles()
-            } catch (_: CoreException) {
-                throw LoadError.NoRuns()
-            }
-            if (wanted.isEmpty()) return
-            var done = 0
-            coroutineScope {
-                wanted.map { tile ->
-                    async {
-                        gate.withPermit {
-                            val rgba = png(tile.url) ?: throw LoadError.Tiles(tile.url)
-                            loader.provideHeight(tile.zoom, tile.x, tile.y, rgba)
-                            synchronized(this@DayLoading) { done++ }
-                            if (round == 0) progress(done.toDouble() / wanted.size)
-                        }
+        try {
+            Tiles.heights(
+                wanted = {
+                    try {
+                        loader.heightTiles()
+                    } catch (_: CoreException) {
+                        throw LoadError.NoRuns()
                     }
-                }.awaitAll()
-            }
-            round++
+                },
+                provide = { tile, rgba -> loader.provideHeight(tile.zoom, tile.x, tile.y, rgba) },
+                progress = progress,
+            )
+        } catch (e: Tiles.Missing) {
+            throw LoadError.Tiles(e.url)
         }
     }
 
@@ -223,39 +214,5 @@ object DayLoading {
     }
 
     /** A JSON file's text; null for a 404 (nothing there). */
-    private fun text(url: String, timeoutMs: Int): String? {
-        val connection = open(url, timeoutMs)
-        try {
-            if (connection.responseCode == HttpURLConnection.HTTP_NOT_FOUND) return null
-            if (connection.responseCode !in 200..299) throw IOException("$url: ${connection.responseCode}")
-            return connection.inputStream.use { it.readBytes().decodeToString() }
-        } finally {
-            connection.disconnect()
-        }
-    }
-
-    /** A PNG's pixels as RGBA, untouched by color management or premultiplying. */
-    private fun png(url: String): ByteArray? {
-        val bytes = try {
-            val connection = open(url, TILE_TIMEOUT_MS)
-            try {
-                if (connection.responseCode !in 200..299) return null
-                connection.inputStream.use { it.readBytes() }
-            } finally {
-                connection.disconnect()
-            }
-        } catch (_: IOException) {
-            return null
-        }
-        val options = BitmapFactory.Options().apply {
-            inPreferredConfig = Bitmap.Config.ARGB_8888
-            inPremultiplied = false
-            inScaled = false
-        }
-        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
-        val buffer = ByteBuffer.allocate(bitmap.byteCount)
-        bitmap.copyPixelsToBuffer(buffer) // ARGB_8888 is laid out R, G, B, A in memory
-        bitmap.recycle()
-        return buffer.array()
-    }
+    private fun text(url: String, timeoutMs: Int): String? = Tiles.text(url, timeoutMs)
 }

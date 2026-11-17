@@ -2,7 +2,7 @@ package eu.liftradar.trailrider.engine
 
 import android.opengl.GLES30.glFinish
 import android.util.Log
-import eu.liftradar.trailrider.BuildConfig
+import eu.liftradar.engine.BuildConfig
 
 /**
  * Debug builds' frame timing, logged under `TrailPerf` every 2 seconds: the interval between

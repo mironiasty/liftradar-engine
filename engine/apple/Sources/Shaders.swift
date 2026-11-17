@@ -269,7 +269,11 @@ enum Shaders {
           // Its colour: near the edge the picture's colour can be part white, so the hue is taken back
           // to the pistes' own paleness, then deepened.
           float3 away = 1.0 - pisteColor;
-          float3 accent = pow(1.0 - away / max(max(max(away.x, away.y), away.z), 0.0001) * 0.3, float3(4.0 * 2.2));
+          float3 hue = 1.0 - away / max(max(max(away.x, away.y), away.z), 0.0001) * 0.3;
+          float3 accent = pow(hue, float3(4.0 * 2.2));
+          // The whole piste in a paler wash of it, lit as the snow is (u.real.w, pisteFill; none on a day): up
+          // to 1 how much of it, above 1 the wash deeper too.
+          float3 wash = mix(float3(1.0), pow(hue, float3(1.5 * 2.2 * max(u.real.w, 1.0))), piste * min(u.real.w, 1.0));
           float ragged = smoothstep(0.25, 0.6, lk.w + (fbm - 0.5) * 0.35);
           float afar = smoothstep(0.5, 3.0, metresPerPx);
           float forest = ragged * afar * (1.0 - smoothstep(0.35, 0.6, steep)) * (1.0 - piste) * \(T.forest);
@@ -286,7 +290,7 @@ enum Shaders {
           float3 rockAlbedo = mix(R_ROCK, R_ROCK_PALE, clamp(strata * fbm * 1.6 * \(T.detail), 0.0, 1.0));
           float3 snowAlbedo = R_SNOW * (1.0 + piste * 0.04 * \(T.groomed) - (1.0 - piste) * (fbm - 0.5) * 0.06);
           float3 pressed = snowAlbedo * mix(1.0, 0.86, smoothstep(\(Shading.Groove.floorFrom), \(Shading.Groove.floorTo), track.x));
-          float3 snowy = mix(pressed, accent, line);
+          float3 snowy = mix(pressed * wash, accent, line);
           float3 ground = mix(mix(snowy, R_FOREST * (0.6 + fbm * 0.8), forest), rockAlbedo, rock);
           float3 sunLin = pow(u.sunColor.xyz, float3(2.2)) * \(T.sunStrength);
           float ndl = dot(nn, sunDir);

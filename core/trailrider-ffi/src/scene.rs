@@ -8,7 +8,7 @@ use crate::whereabouts::{Hold, Whereabout, Whereabouts};
 use std::collections::BTreeMap;
 use std::f64::consts::PI;
 use std::sync::Mutex;
-use trailrider_core::camera::{FOLLOW_PITCH, FOVY, Rig, View, WIDE_PITCH, fit_distance, view_projection};
+use trailrider_core::camera::{FOLLOW_PITCH, FOVY, Rig, View, WIDE_PITCH, best_resort_view, fit_distance, view_projection};
 use trailrider_core::heights::{HeightGrid, raise_flat_land};
 use trailrider_core::lift_scene::{LiftStyle, Lifts};
 use trailrider_core::look::{cartoon_unit, model_palette, rgb};
@@ -16,7 +16,7 @@ use trailrider_core::models::{self, FigurePose, PROP_SIZE};
 use trailrider_core::motion::{CYCLE_RATE, HOLD_S, Motion, Pace, Shot, ShotTuning};
 use trailrider_core::plan::DayPlan;
 use trailrider_core::props::{PisteTest, Prop, scatter_pines, scatter_props};
-use trailrider_core::ski::PisteColour;
+use trailrider_core::ski::{LiftFacts, LiftInfo, Piste, PisteColour, PisteInfo, ResortView};
 use trailrider_core::sun::{sun_light, sun_position};
 use trailrider_core::terrain_look::terrain_look;
 use trailrider_core::{Activity, Day, DayKind, DayMeta};
@@ -172,7 +172,8 @@ pub struct Frame {
 
 struct Live {
     lifts: Lifts,
-    motion: Motion,
+    /// A day's motion; none for a resort on its own.
+    motion: Option<Motion>,
     rig: Rig,
     /// The user's orbit (no gestures yet: as the web app's starts).
     cam: View,
@@ -191,7 +192,68 @@ struct Live {
     real: f64,
     /// The lift or piste on the chip, held as it plays.
     hold: Hold,
+    /// A resort on its own: whether the camera has been taken (it turns by itself till then), and the
+    /// first view's distance, which bounds the zoom.
+    touched: bool,
+    first_distance: f64,
 }
+
+/// What a resort seen on its own frames and is seen from (the web's resort.ts): its outline's points
+/// and the lifts' stations on the land, the stations and pistes it should show, the lifts' climbs.
+struct ResortFrame {
+    framed: Vec<[f64; 3]>,
+    seen: Vec<[f64; 3]>,
+    ups: Vec<[f64; 2]>,
+    grid: HeightGrid,
+    centre: [f64; 2],
+    ground_scale: f64,
+    pitch: f64,
+    /// Radians a second the camera turns until touched.
+    turn: f64,
+    /// The sun's hour, local time.
+    hour: f64,
+    tree_m: f64,
+    /// What a tap can pick, in the scene: each lift's line a little over the ground, each piste's line or
+    /// outer ring on it, with what the map says of them.
+    lift_lines: Vec<Vec<[f64; 3]>>,
+    piste_lines: Vec<Option<Vec<[f64; 3]>>>,
+    piste_rings: Vec<Option<Vec<[f64; 3]>>>,
+    lifts: Vec<(LiftFacts, LiftInfo)>,
+    pistes: Vec<(PisteColour, PisteInfo)>,
+}
+
+/// What a tap picked in a resort's view: a lift or a piste.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum PickedKind {
+    Lift,
+    Piste,
+}
+
+/// A lift or piste a tap picked, with what the map (OpenSkiData) says of it, for the phone to show.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct Picked {
+    pub kind: PickedKind,
+    pub name: Option<String>,
+    /// Its number on the signs.
+    pub reference: Option<String>,
+    /// A lift's type as the map has it: chair_lift, gondola, cable_car, platter, t-bar, magic_carpet, funicular…
+    pub lift_type: Option<String>,
+    pub seats: Option<u32>,
+    /// People an hour.
+    pub capacity: Option<f64>,
+    pub bubble: bool,
+    /// A piste's colour (green, blue, red, black, orange) and its difficulty as the map has it.
+    pub colour: Option<String>,
+    pub difficulty: Option<String>,
+    /// Along it with the climb, metres; a piste drawn as an area has none.
+    pub length_m: Option<f64>,
+    pub rise_m: Option<f64>,
+    pub duration_s: Option<f64>,
+}
+
+/// How near a tap must be to a lift's line, then a piste's, in density-independent pixels (the web's resortPick.ts).
+const PICK_LIFT_PX: f64 = 12.0;
+const PICK_PISTE_PX: f64 = 9.0;
 
 /// A day ready to draw. Its getters are for uploading once; `frame` moves it on.
 #[derive(uniffi::Object)]
@@ -218,6 +280,8 @@ pub struct Scene {
     day_start: f64,
     duration: f64,
     places: Whereabouts,
+    /// A resort on its own instead of a day (ResortLoader): no route, an orbit camera.
+    resort: Option<ResortFrame>,
     live: Mutex<Live>,
 }
 
@@ -321,52 +385,11 @@ impl Scene {
             })
             .collect();
 
-        let pistes = meta.pistes.as_ref().filter(|p| !p.is_empty() && ride.is_none()).map(|pistes| {
-            let size = piste_px;
-            let px = size / (2.0 * pistes_half);
-            let [cx, cy] = plan.centre;
-            let flat = |points: &[[f64; 2]]| -> Vec<f32> {
-                points.iter().flat_map(|[x, y]| [((x - cx + pistes_half) * px) as f32, ((y - cy + pistes_half) * px) as f32]).collect()
-            };
-            let width = (look::number(&["pistes", "widthM"]) / plan.ground_scale) * px;
-            let edge_by = look::number(&["pistes", "edge"]);
-            let shared_by = look::number(&["pistes", "sharedEdge"]);
-            let colour = |c: PisteColour| look::color(&["pistes", c.as_str()]);
-            let darker = |[r, g, b]: [f64; 3], by: f64| [r * by, g * by, b * by];
-            let mut sorted: Vec<_> = pistes.iter().collect();
-            sorted.sort_by_key(|p| PISTE_ORDER.iter().position(|&c| c == p.colour));
-            let mut shapes = Vec::new();
-            for piste in sorted {
-                let fill = colour(piste.colour);
-                let edge = match piste.also {
-                    Some(also) => darker(colour(also), shared_by),
-                    None => darker(fill, edge_by),
-                };
-                let shared = piste.also.is_some();
-                if let Some(areas) = &piste.areas {
-                    for ring in areas {
-                        shapes.push(PisteShape {
-                            points: flat(ring),
-                            area: true,
-                            fill: look::argb(fill),
-                            edge: look::argb(edge),
-                            edge_width: (width * if shared { 0.25 } else { 0.08 }).max(1.0) as f32,
-                            fill_width: 0.0,
-                        });
-                    }
-                } else if let Some(line) = &piste.line {
-                    shapes.push(PisteShape {
-                        points: flat(line),
-                        area: false,
-                        fill: look::argb(fill),
-                        edge: look::argb(edge),
-                        edge_width: (width * if shared { 1.3 } else { 1.0 }).max(2.0) as f32,
-                        fill_width: (width * 0.84 * if shared { 0.85 } else { 1.0 }).max(1.0) as f32,
-                    });
-                }
-            }
-            PisteMap { size: size as u32, shapes }
-        });
+        let pistes = meta
+            .pistes
+            .as_ref()
+            .filter(|p| !p.is_empty() && ride.is_none())
+            .map(|pistes| piste_map(pistes, plan.centre, pistes_half, plan.ground_scale, piste_px));
 
         let figure_name = figure_for(activity, ride, world);
         let figure = models::figure(figure_name).expect("every sport has a figure");
@@ -406,7 +429,7 @@ impl Scene {
             duration,
             live: Mutex::new(Live {
                 lifts,
-                motion,
+                motion: Some(motion),
                 rig: Rig::new(),
                 cam,
                 wide,
@@ -422,8 +445,11 @@ impl Scene {
                 sway: 0.0,
                 real: 0.0,
                 hold: Hold::default(),
+                touched: false,
+                first_distance: 0.0,
             }),
             places: Whereabouts::default(),
+            resort: None,
         }
     }
 
@@ -436,6 +462,54 @@ impl Scene {
     fn live(&self) -> std::sync::MutexGuard<'_, Live> {
         self.live.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
+}
+
+/// The pistes as one picture over the land, `size` pixels a side, over half-width `half` (local units)
+/// round `centre`: easier ones first, so the harder one shows where they overlap.
+fn piste_map(pistes: &[Piste], centre: [f64; 2], half: f64, ground_scale: f64, size: f64) -> PisteMap {
+    let px = size / (2.0 * half);
+    let [cx, cy] = centre;
+    let flat = |points: &[[f64; 2]]| -> Vec<f32> {
+        points.iter().flat_map(|[x, y]| [((x - cx + half) * px) as f32, ((y - cy + half) * px) as f32]).collect()
+    };
+    let width = (look::number(&["pistes", "widthM"]) / ground_scale) * px;
+    let edge_by = look::number(&["pistes", "edge"]);
+    let shared_by = look::number(&["pistes", "sharedEdge"]);
+    let colour = |c: PisteColour| look::color(&["pistes", c.as_str()]);
+    let darker = |[r, g, b]: [f64; 3], by: f64| [r * by, g * by, b * by];
+    let mut sorted: Vec<_> = pistes.iter().collect();
+    sorted.sort_by_key(|p| PISTE_ORDER.iter().position(|&c| c == p.colour));
+    let mut shapes = Vec::new();
+    for piste in sorted {
+        let fill = colour(piste.colour);
+        let edge = match piste.also {
+            Some(also) => darker(colour(also), shared_by),
+            None => darker(fill, edge_by),
+        };
+        let shared = piste.also.is_some();
+        if let Some(areas) = &piste.areas {
+            for ring in areas {
+                shapes.push(PisteShape {
+                    points: flat(ring),
+                    area: true,
+                    fill: look::argb(fill),
+                    edge: look::argb(edge),
+                    edge_width: (width * if shared { 0.25 } else { 0.08 }).max(1.0) as f32,
+                    fill_width: 0.0,
+                });
+            }
+        } else if let Some(line) = &piste.line {
+            shapes.push(PisteShape {
+                points: flat(line),
+                area: false,
+                fill: look::argb(fill),
+                edge: look::argb(edge),
+                edge_width: (width * if shared { 1.3 } else { 1.0 }).max(2.0) as f32,
+                fill_width: (width * 0.84 * if shared { 0.85 } else { 1.0 }).max(1.0) as f32,
+            });
+        }
+    }
+    PisteMap { size: size as u32, shapes }
 }
 
 /// Light direction and color for the land: low sun is warmer and casts long shadows (sun.ts).
@@ -589,11 +663,15 @@ impl Scene {
         let mut guard = self.live();
         let live = &mut *guard;
         let (w, h) = (width.max(1.0), height.max(1.0));
+        if let Some(resort) = &self.resort {
+            return self.resort_frame(live, resort, dt, w, h);
+        }
+        let day = live.motion.as_mut().expect("a day has its motion");
         if live.size != (w, h) {
             // The wide view pulled back until the whole day fits; solid props then match the flat
             // ones' size in it. The orbit starts as close as the follow camera comes.
             let first = live.wide_distance == 0.0;
-            live.wide.distance = fit_distance(&live.wide, &live.motion.framed, w, h);
+            live.wide.distance = fit_distance(&live.wide, &day.framed, w, h);
             live.wide_distance = live.wide.distance;
             live.prop_unit = (figure_scale * live.wide_distance * (FOVY / 2.0).tan() * 2.0) / h;
             if first {
@@ -615,7 +693,7 @@ impl Scene {
         if let Some(seconds) = quick_seconds
             && live.fitted.as_ref().is_none_or(|(s, _)| *s != seconds)
         {
-            live.fitted = Some((seconds, live.motion.pace(&live.lifts, seconds)));
+            live.fitted = Some((seconds, day.pace(&live.lifts, seconds)));
             live.shot = None;
         }
         let quick = quick_seconds.and(live.fitted.as_ref().map(|(_, p)| p));
@@ -647,7 +725,7 @@ impl Scene {
                 let aspect = w / h;
                 if live.shot.as_ref().is_none_or(|(s, a, _)| *s != seconds || *a != aspect) {
                     let pace = &live.fitted.as_ref().expect("fitted above").1;
-                    live.shot = Some((seconds, aspect, live.motion.shot(&live.lifts, pace, aspect, ShotTuning::default())));
+                    live.shot = Some((seconds, aspect, day.shot(&live.lifts, pace, aspect, ShotTuning::default())));
                 }
                 let clip = live.fitted.as_ref().expect("fitted above").1.clip_at(t);
                 let shot = live.shot.as_ref().expect("made above").2.at(clip);
@@ -655,7 +733,7 @@ impl Scene {
                 live.rig.planned(&cam, &wide, &shot, clip, quick_total, dt)
             }
             _ => {
-                let (at, heading) = live.motion.followed(&live.lifts, t);
+                let (at, heading) = day.followed(&live.lifts, t);
                 let cam = live.cam;
                 live.rig.follow(&cam, at, heading, dt)
             }
@@ -674,7 +752,7 @@ impl Scene {
 
         // The figures, each posed by the core, in their day's jacket.
         let cycle = live.real * CYCLE_RATE;
-        let placed = live.motion.place_figures(&live.lifts, t, dt, rate, cycle);
+        let placed = day.place_figures(&live.lifts, t, dt, rate, cycle);
         let bones = self.figure.bones;
         let mut figures = Vec::with_capacity(placed.len() * 8);
         let mut bone_data = vec![0.0f32; placed.len() * bones * 16];
@@ -724,10 +802,10 @@ impl Scene {
             bones: bytes(&bone_data),
             clip_s: clip_now,
             total_s,
-            done_fraction: live.motion.done_at(t),
+            done_fraction: day.done_at(t),
             playing: live.playing,
             whereabout: {
-                let (sample, playing) = (live.motion.sample_at(t), live.playing);
+                let (sample, playing) = (day.sample_at(t), live.playing);
                 live.hold.at(&self.places, sample, playing, clip_now * 1000.0)
             },
         }
@@ -736,6 +814,381 @@ impl Scene {
     /// Half the side of the land, in metres.
     pub fn half_m(&self) -> f32 {
         self.half_m as f32
+    }
+
+    /// How much of each piste the realistic map tints its difficulty colour (look.json's
+    /// `resort.pisteFill`: up to 1 how much, above 1 deeper too): 0 on a day, which shows only their edges.
+    pub fn piste_fill(&self) -> f32 {
+        if self.resort.is_some() { look::number(&["resort", "pisteFill"]) as f32 } else { 0.0 }
+    }
+
+    /// A resort on its own: the lift or piste under a tap at `x`, `y` in a picture `width` by `height`
+    /// (density-independent pixels, as `frame`'s), seen as the last frame was: the nearest lift within
+    /// 12 pixels of its line, else the nearest piste within 9 of its line, else a piste drawn as an area the
+    /// tap is inside (the web's resortPick.ts). None on a day, or on neither.
+    pub fn pick(&self, x: f64, y: f64, width: f64, height: f64) -> Option<Picked> {
+        let r = self.resort.as_ref()?;
+        let (w, h) = (width.max(1.0), height.max(1.0));
+        let m = view_projection(&self.live().cam, w / h);
+        let project = |p: &[f64; 3]| -> Option<(f64, f64)> {
+            let cw = m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15];
+            if cw <= 1e-6 {
+                return None;
+            }
+            let cx = (m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12]) / cw;
+            let cy = (m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13]) / cw;
+            Some(((cx + 1.0) / 2.0 * w, (1.0 - cy) / 2.0 * h))
+        };
+        let distance = |line: &[[f64; 3]]| -> f64 {
+            let mut best = f64::INFINITY;
+            let mut last: Option<(f64, f64)> = None;
+            for p in line {
+                let s = project(p);
+                match (s, last) {
+                    (Some(s), Some(l)) => {
+                        let (dx, dy) = (s.0 - l.0, s.1 - l.1);
+                        let len = dx * dx + dy * dy;
+                        let t = if len > 0.0 { (((x - l.0) * dx + (y - l.1) * dy) / len).clamp(0.0, 1.0) } else { 0.0 };
+                        best = best.min((x - (l.0 + dx * t)).hypot(y - (l.1 + dy * t)));
+                    }
+                    (Some(s), None) => best = best.min((x - s.0).hypot(y - s.1)),
+                    _ => {}
+                }
+                last = s;
+            }
+            best
+        };
+        let nearest = |lines: &mut dyn Iterator<Item = (usize, f64)>, within: f64| {
+            lines.filter(|&(_, d)| d < within).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(k, _)| k)
+        };
+        let lift = nearest(&mut r.lift_lines.iter().enumerate().map(|(k, l)| (k, distance(l))), PICK_LIFT_PX);
+        if let Some(k) = lift {
+            let (facts, info) = &r.lifts[k];
+            return Some(Picked {
+                kind: PickedKind::Lift,
+                name: info.name.clone(),
+                reference: info.reference.clone(),
+                lift_type: facts.lift_type.clone(),
+                seats: facts.seats,
+                capacity: facts.capacity,
+                bubble: facts.bubble,
+                colour: None,
+                difficulty: None,
+                length_m: Some(info.length_m),
+                rise_m: info.rise_m,
+                duration_s: info.duration_s,
+            });
+        }
+        let inside = |ring: &[[f64; 3]]| -> bool {
+            let points: Vec<Option<(f64, f64)>> = ring.iter().map(project).collect();
+            if points.iter().any(Option::is_none) || points.len() < 3 {
+                return false;
+            }
+            let points: Vec<(f64, f64)> = points.into_iter().flatten().collect();
+            let mut holds = false;
+            let mut j = points.len() - 1;
+            for i in 0..points.len() {
+                let (a, b) = (points[i], points[j]);
+                if (a.1 > y) != (b.1 > y) && x < (b.0 - a.0) * (y - a.1) / (b.1 - a.1) + a.0 {
+                    holds = !holds;
+                }
+                j = i;
+            }
+            holds
+        };
+        let piste = nearest(
+            &mut r.piste_lines.iter().enumerate().filter_map(|(k, l)| l.as_ref().map(|l| (k, distance(l)))),
+            PICK_PISTE_PX,
+        )
+        .or_else(|| r.piste_rings.iter().position(|ring| ring.as_ref().is_some_and(|ring| inside(ring))))?;
+        let (colour, info) = &r.pistes[piste];
+        Some(Picked {
+            kind: PickedKind::Piste,
+            name: info.name.clone(),
+            reference: info.reference.clone(),
+            lift_type: None,
+            seats: None,
+            capacity: None,
+            bubble: false,
+            colour: Some(colour.as_str().to_owned()),
+            difficulty: info.difficulty.clone(),
+            length_m: info.length_m,
+            rise_m: None,
+            duration_s: None,
+        })
+    }
+
+    /// A resort on its own: one finger moved `dx`, `dy` density-independent pixels turns the camera
+    /// round and tips it (as the web's orbit). Nothing on a day.
+    pub fn orbit_turn(&self, dx: f64, dy: f64) {
+        if self.resort.is_none() {
+            return;
+        }
+        let mut live = self.live();
+        live.touched = true;
+        live.cam.yaw -= dx * 0.005;
+        live.cam.pitch = (live.cam.pitch + dy * 0.004).clamp(0.08, 1.5);
+    }
+
+    /// Two fingers moved together `dx`, `dy` pixels, in a picture `height` pixels high: the ground
+    /// under them follows them.
+    pub fn orbit_pan(&self, dx: f64, dy: f64, height: f64) {
+        if self.resort.is_none() {
+            return;
+        }
+        let mut live = self.live();
+        live.touched = true;
+        let k = live.cam.distance / height.max(1.0);
+        let (sin, cos) = live.cam.yaw.sin_cos();
+        live.cam.target[0] -= (dx * cos + dy * sin) * k;
+        live.cam.target[2] -= (-dx * sin + dy * cos) * k;
+    }
+
+    /// Pinched `scale` times wider (above 1 closer), never closer or further than 0.02 to 4 times the
+    /// first view's distance.
+    pub fn orbit_zoom(&self, scale: f64) {
+        if self.resort.is_none() || scale <= 0.0 {
+            return;
+        }
+        let mut live = self.live();
+        live.touched = true;
+        let first = live.first_distance;
+        if first > 0.0 {
+            live.cam.distance = (live.cam.distance / scale).clamp(first * 0.02, first * 4.0);
+        }
+    }
+}
+
+impl Scene {
+    /// A resort on its own (ResortLoader), from what the core made of it on its tiles and its land:
+    /// every lift standing, its chairs going round, the pines clear of the pistes and the lifts, the
+    /// pistes on the snow, in the realistic map with the lifts and trees in metres (look.json's
+    /// `resort`), as the web's resort.ts; the sun on `date` (YYYY-MM-DD) at the look's hour, the
+    /// clock `utc_offset_s` from UTC.
+    pub(crate) fn build_resort(view: &ResortView, grid: HeightGrid, world: World, date: &str, utc_offset_s: i32) -> Scene {
+        let r = &trailrider_core::look::look().resort;
+        let land = &view.land;
+        let meta = view.meta(date, utc_offset_s);
+        let (centre, ground_scale, half_m) = (land.centre, land.ground_scale, land.half_m);
+        let half = half_m / ground_scale;
+        let n = grid.n;
+        let terrain = Terrain { n: n as u32, spacing: ((2.0 * half_m) / (n as f64 - 1.0)) as f32, heights: bytes(&grid.heights) };
+        let style = LiftStyle { follow_ground: true, pylon_m: Some(r.pylon_m), idle_rate: Some(r.idle_rate), all_kinds: true };
+        let lift_m = r.lift_m;
+        let lifts = Lifts::build_styled(&meta, &[], &[], centre, ground_scale, grid.clone(), 0.0, lift_m, 1, style);
+        let piste_px = look::number(&["pistes", "mapPx"]);
+        let test = (!view.pistes.is_empty()).then(|| PisteTest::new(&view.pistes, centre, ground_scale, (2.0 * half_m) / piste_px));
+        let paths = lifts.paths();
+        let pines = scatter_pines(&grid, &[], &paths, ground_scale, r.tree_m, 0.0, test.as_ref());
+
+        let mut layers: BTreeMap<(&'static str, bool), Vec<f32>> = BTreeMap::new();
+        let mut put = |mesh: &'static str, prop: bool, inst: [f32; 8]| layers.entry((mesh, prop)).or_default().extend(inst);
+        let cable_height = look::number(&["lift3d", "cableHeight"]);
+        for pylon in &lifts.pylons {
+            let stretch = (pylon.top[1] - pylon.foot[1]) / lift_m - cable_height;
+            put(lift_look(pylon.kind, pylon.variant, world).pylon, false, instance(pylon.top, pylon.yaw, pylon.pitch, stretch, 1.0));
+        }
+        for station in &lifts.stations {
+            let kit = lift_look(station.kind, station.variant, world);
+            let mesh = if station.middle { kit.middle_station } else { kit.station };
+            put(mesh, false, instance(station.at, station.yaw, station.pitch.unwrap_or(0.0), 0.0, 1.0));
+        }
+        let kit = prop_kit(world);
+        for pine in &pines {
+            put(kit.snowy_tree, true, instance(pine.foot, turn_of(pine.foot), 0.0, 0.0, pine.size / PROP_SIZE));
+        }
+        let terrain_look = (world == World::Realistic).then(|| {
+            let trees: Vec<[f64; 2]> = pines.iter().map(|p| [p.foot[0], p.foot[2]]).collect();
+            terrain_look(&grid.heights, n, 2.0 * half_m, &trees)
+        });
+        let layers = layers
+            .into_iter()
+            .map(|((mesh, prop), instances)| MeshLayer {
+                mesh: mesh.to_owned(),
+                sizing: if prop { Sizing::Prop } else { Sizing::Lift },
+                instances: bytes(&instances),
+            })
+            .collect();
+        let pistes = (!view.pistes.is_empty()).then(|| piste_map(&view.pistes, centre, half, ground_scale, piste_px));
+
+        // Framed: the outline's points and the lifts' stations, on the land; seen from the way that
+        // shows most of its stations and pistes, up its lifts (camera::best_resort_view).
+        let [cx, cy] = centre;
+        let on_land = |[px, py]: [f64; 2]| {
+            let (x, z) = ((px - cx) * ground_scale, (py - cy) * ground_scale);
+            [x, grid.at(px, py), z]
+        };
+        let stations: Vec<[f64; 3]> = lifts.stations.iter().map(|s| s.at).collect();
+        let mut framed: Vec<[f64; 3]> = view.outline.iter().map(|&p| on_land(p)).collect();
+        framed.extend(&stations);
+        let mut seen = stations.clone();
+        for piste in &view.pistes {
+            let points = piste.line.as_deref().or_else(|| piste.areas.as_ref().and_then(|a| a.first()).map(Vec::as_slice)).unwrap_or(&[]);
+            seen.extend(points.iter().step_by(4).map(|&p| on_land(p)));
+        }
+        let ups: Vec<[f64; 2]> = view
+            .lifts
+            .iter()
+            .map(|l| [(l.line[1][0] - l.line[0][0]) * ground_scale, (l.line[1][1] - l.line[0][1]) * ground_scale])
+            .collect();
+        // What a tap can pick: the lifts' lines a little over the ground (between it and the cable), the
+        // pistes' on it, a point every 40 m at most so they follow the land (as the web's resort.ts).
+        let on_land_up = |[px, py]: [f64; 2], up: f64| {
+            let p = on_land([px, py]);
+            [p[0], p[1] + up, p[2]]
+        };
+        let along = |points: &[[f64; 2]], up: f64| -> Vec<[f64; 3]> {
+            let mut out = Vec::new();
+            for (k, &p) in points.iter().enumerate() {
+                if k == 0 {
+                    out.push(on_land_up(p, up));
+                    continue;
+                }
+                let q = points[k - 1];
+                let steps = (((p[0] - q[0]).hypot(p[1] - q[1]) * ground_scale) / 40.0).ceil().max(1.0) as usize;
+                for i in 1..=steps {
+                    let f = i as f64 / steps as f64;
+                    out.push(on_land_up([q[0] + (p[0] - q[0]) * f, q[1] + (p[1] - q[1]) * f], up));
+                }
+            }
+            out
+        };
+        let lift_up = cable_height * lift_m * 0.6;
+        let lift_lines: Vec<Vec<[f64; 3]>> =
+            view.lifts.iter().map(|l| along(if l.path.is_empty() { &l.line } else { &l.path }, lift_up)).collect();
+        let piste_lines: Vec<Option<Vec<[f64; 3]>>> = view.pistes.iter().map(|p| p.line.as_ref().map(|l| along(l, 0.0))).collect();
+        let piste_rings: Vec<Option<Vec<[f64; 3]>>> =
+            view.pistes.iter().map(|p| p.areas.as_ref().and_then(|a| a.first()).map(|ring| ring.iter().map(|&q| on_land(q)).collect())).collect();
+        let pick_lifts = view.lifts.iter().map(|l| l.facts.clone()).zip(view.lift_info.iter().cloned()).collect();
+        let pick_pistes = view.pistes.iter().map(|p| p.colour).zip(view.piste_info.iter().cloned()).collect();
+        let resort = ResortFrame {
+            lift_lines,
+            piste_lines,
+            piste_rings,
+            lifts: pick_lifts,
+            pistes: pick_pistes,
+            framed,
+            seen,
+            ups,
+            grid,
+            centre,
+            ground_scale,
+            pitch: look::number(&["resort", "pitchDeg"]).to_radians(),
+            turn: look::number(&["resort", "turnsPerMinute"]) * 2.0 * PI / 60.0,
+            hour: look::number(&["resort", "hour"]),
+            tree_m: r.tree_m,
+        };
+        let figure_name = figure_for(Activity::Ski, None, world);
+        let figure = models::figure(figure_name).expect("every sport has a figure");
+        let view0 = View { target: [0.0; 3], distance: half_m * 2.5, yaw: 0.0, pitch: resort.pitch };
+        Scene {
+            meta,
+            ground: Ground::Snow,
+            world,
+            terrain,
+            terrain_look,
+            pistes,
+            street: None,
+            layers,
+            cables: lifts.cable_segments.clone(),
+            // No route: one point far off and a run that never starts, so nothing of it is drawn.
+            points: vec![1e7, 0.0, 1e7, 0.0],
+            runs: vec![Run { offset: 0, count: 1, start: 1e9 }],
+            longest_run: 0,
+            figure,
+            figure_name,
+            figure_unit: lift_m,
+            jackets: vec![look::color(&["skierLook", "torso"])],
+            px_m: lift_m,
+            half_m,
+            lng_lat: [land.lng, land.lat],
+            day_start: 0.0,
+            duration: 0.0,
+            places: Whereabouts::default(),
+            resort: Some(resort),
+            live: Mutex::new(Live {
+                lifts,
+                motion: None,
+                rig: Rig::new(),
+                cam: view0,
+                wide: view0,
+                wide_distance: 0.0,
+                prop_unit: r.tree_m,
+                size: (0.0, 0.0),
+                pace: PaceSetting::Fixed { seconds: 45.0 },
+                playing: true,
+                seek: None,
+                fitted: None,
+                shot: None,
+                time: 0.0,
+                sway: 0.0,
+                real: 0.0,
+                hold: Hold::default(),
+                touched: false,
+                first_distance: 0.0,
+            }),
+        }
+    }
+
+    /// A resort's frame: the orbit where the fingers left it (turning by itself till touched), the
+    /// chairs going round, the sun at the look's hour; no figures, trails or grooves.
+    fn resort_frame(&self, live: &mut Live, r: &ResortFrame, dt: f64, w: f64, h: f64) -> Frame {
+        if live.size != (w, h) {
+            if live.first_distance == 0.0 {
+                let [cx, cy] = r.centre;
+                let ground = |x: f64, z: f64| r.grid.at(x / r.ground_scale + cx, z / r.ground_scale + cy);
+                let best = best_resort_view(&r.framed, &r.seen, &r.ups, &ground, r.pitch, w, h);
+                live.cam = best;
+                live.wide = best;
+                live.first_distance = best.distance;
+            }
+            live.wide.distance = fit_distance(&live.wide, &r.framed, w, h);
+            live.wide_distance = live.wide.distance;
+            live.size = (w, h);
+        }
+        live.real += dt;
+        live.sway += dt;
+        if !live.touched {
+            live.cam.yaw += r.turn * dt;
+        }
+        let t = live.real;
+        let mut chairs: BTreeMap<&'static str, Vec<f32>> = BTreeMap::new();
+        for chair in live.lifts.place_chairs(t, 0, t, true, dt) {
+            let kit = lift_look(chair.kind, chair.variant, self.world);
+            let mesh = if chair.occupied { kit.ridden_chair } else { kit.chair };
+            chairs.entry(mesh).or_default().extend(instance(chair.at, chair.yaw, chair.pitch, chair.stretch.unwrap_or(0.0), 1.0));
+        }
+        let [lng, lat] = self.lng_lat;
+        let sun = sun_position(&self.meta.date, lat, lng, r.hour * 3600.0, f64::from(self.meta.utc_offset_s) / 3600.0);
+        let (sun_dir, sun_color) = sun.map_or(([0.0, 1.0, 0.0], [1.0, 1.0, 1.0]), |s| {
+            let light = sun_light(s.elevation, s.azimuth);
+            (light.dir, light.color)
+        });
+        let view = live.cam;
+        Frame {
+            view_proj: for_gl(view_projection(&view, w / h)),
+            view_proj_unit_depth: view_projection(&view, w / h).iter().map(|&v| v as f32).collect(),
+            eye: f32s(eye_of(&view)),
+            sun_dir: f32s(sun_dir),
+            sun_color: f32s(sun_color),
+            fog_near: (live.wide_distance * trailrider_core::look::look().shading.fog_near) as f32,
+            fog_far: (live.wide_distance * trailrider_core::look::look().shading.fog_far) as f32,
+            time: 0.0,
+            prop_unit: r.tree_m as f32,
+            groove_half_m: 0.0,
+            trail_count: 0,
+            chairs: chairs
+                .into_iter()
+                .map(|(mesh, instances)| MovingLayer { mesh: mesh.to_owned(), instances: bytes(&instances) })
+                .collect(),
+            figures: Vec::new(),
+            bones: Vec::new(),
+            clip_s: 0.0,
+            total_s: 0.0,
+            done_fraction: 0.0,
+            playing: true,
+            whereabout: -1,
+        }
     }
 }
 

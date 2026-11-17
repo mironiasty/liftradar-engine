@@ -177,3 +177,78 @@ fn a_video_is_the_same_frames_every_time() {
     assert!(last.clip_s < last.total_s, "no frame past the end, none wrapped round");
     assert!((last.done_fraction - 1.0).abs() < 1e-9, "the day is done by the end: {}", last.done_fraction);
 }
+
+/// A file of the ski tiles kept in shared/fixtures/inputs/ski (Hintertux and Kasprowy), by its URL.
+fn served_ski(url: &str) -> String {
+    let path = url.split("/ski/v1/").nth(1).expect("a ski tile URL").split('?').next().unwrap();
+    std::fs::read_to_string(format!("../../shared/fixtures/inputs/ski/{path}")).unwrap_or_default()
+}
+
+#[test]
+fn a_resort_stands_on_its_own() {
+    use trailrider_ffi::ResortLoader;
+    let resorts = served_ski("https://liftradar.eu/ski/v1/resorts.geojson");
+    assert!(ResortLoader::new(resorts.clone(), "xx/nowhere".to_owned()).is_err(), "no outline, no resort");
+    let loader = ResortLoader::new(resorts, "at/hintertux".to_owned()).expect("in the kept resorts.geojson");
+    assert!(loader.height_tiles().is_err(), "the tiles come first");
+    let meta: serde_json::Value = serde_json::from_str(&served_ski("https://liftradar.eu/ski/v1/meta.json")).unwrap();
+    let tiles: Vec<String> = loader.ski_tile_urls("b".to_owned()).iter().map(|url| served_ski(url)).collect();
+    let found = loader.prepare(meta["attribution"].as_str().unwrap().to_owned(), tiles).expect("its tiles");
+    assert!(found.lifts > 5 && found.pistes > 5, "{found:?}");
+    for _ in 0..4 {
+        let wanted = loader.height_tiles().expect("prepared");
+        if wanted.is_empty() {
+            break;
+        }
+        for tile in wanted {
+            loader.provide_height(tile.zoom, tile.x, tile.y, flat_tile());
+        }
+    }
+    assert!(loader.height_tiles().expect("prepared").is_empty(), "wants no more tiles");
+    let scene = loader.scene(World::Realistic, "2026-01-15".to_owned(), 3600).expect("builds");
+    assert_eq!(scene.ground(), Ground::Snow);
+    assert!(scene.terrain_look().is_some(), "the realistic map's texture");
+    assert!(scene.pistes().is_some_and(|p| !p.shapes.is_empty()), "the pistes on the snow");
+    assert!(!floats(&scene.cables()).is_empty(), "cables");
+    assert!(scene.layers().iter().any(|l| l.sizing == trailrider_ffi::Sizing::Prop), "trees");
+    assert!(scene.layers().iter().any(|l| l.mesh.contains("ylon")), "pylons: {:?}", scene.layers().iter().map(|l| &l.mesh).collect::<Vec<_>>());
+    for layer in scene.layers() {
+        assert!(!scene.mesh(layer.mesh.clone()).is_empty(), "{} is built", layer.mesh);
+    }
+    for name in scene.chair_meshes() {
+        assert!(!scene.mesh(name.clone()).is_empty(), "{name} is built");
+    }
+
+    let first = scene.frame(0.016, 400.0, 800.0);
+    assert_eq!(first.view_proj.len(), 16);
+    assert!(first.figures.is_empty() && first.trail_count == 0 && first.groove_half_m == 0.0, "no route");
+    assert!(!first.chairs.is_empty(), "the chairs go round");
+    assert!(first.view_proj.iter().all(|v| v.is_finite()));
+    // Zoomed in, the eye comes closer to where it looks; turned, it goes round.
+    let eye = |f: &trailrider_ffi::Frame| f.eye.clone();
+    let before = eye(&scene.frame(0.016, 400.0, 800.0));
+    scene.orbit_zoom(2.0);
+    let closer = eye(&scene.frame(0.016, 400.0, 800.0));
+    assert_ne!(before, closer);
+    scene.orbit_turn(100.0, 0.0);
+    scene.orbit_pan(50.0, 0.0, 800.0);
+    let turned = scene.frame(0.016, 400.0, 800.0);
+    assert!(turned.eye.iter().all(|v| v.is_finite()) && turned.eye != closer);
+
+    // Taps all over the picture find lifts, with their length, and pistes, with their colour.
+    use trailrider_ffi::PickedKind;
+    let picks: Vec<_> = (0..40).flat_map(|i| (0..80).map(move |j| (f64::from(i) * 10.0, f64::from(j) * 10.0)))
+        .filter_map(|(x, y)| scene.pick(x, y, 400.0, 800.0))
+        .collect();
+    let lift = picks.iter().find(|p| p.kind == PickedKind::Lift).expect("a lift under some tap");
+    assert!(lift.length_m.is_some_and(|m| m > 50.0), "{lift:?}");
+    let piste = picks.iter().find(|p| p.kind == PickedKind::Piste).expect("a piste under some tap");
+    assert!(piste.colour.is_some(), "{piste:?}");
+}
+
+#[test]
+fn a_day_picks_nothing() {
+    let scene = scene("hintertux.gpx", "ski", World::Cartoon);
+    scene.frame(0.016, 400.0, 800.0);
+    assert!((0..20).all(|k| scene.pick(f64::from(k) * 20.0, 400.0, 400.0, 800.0).is_none()));
+}

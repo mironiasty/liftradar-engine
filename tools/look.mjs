@@ -65,7 +65,7 @@ function swift(object, indent) {
 }
 
 writeFileSync(
-  join(root, 'ios/TrailRider/Look.swift'),
+  join(root, 'engine/apple/Sources/Look.swift'),
   [HEADER, '', 'import SwiftUI', '', '/// How the day looks: colors and proportions.', 'enum Look {', ...swift(look, 1), '}', ''].join('\n'),
 );
 
@@ -88,7 +88,7 @@ function kotlin(object, indent) {
 }
 
 writeFileSync(
-  join(root, 'android/app/src/main/java/eu/liftradar/trailrider/Look.kt'),
+  join(root, 'engine/android/src/main/java/eu/liftradar/trailrider/Look.kt'),
   [
     HEADER,
     '',

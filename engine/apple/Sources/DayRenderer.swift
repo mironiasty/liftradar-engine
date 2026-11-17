@@ -237,7 +237,8 @@ final class DayRenderer: NSObject, MTKViewDelegate {
         if scene.world() == .realistic {
             let tile = detailTile()
             detail = Self.rgbaTexture(device, tile.rgba, side: Int(tile.side), mipmapped: true, queue: queue)
-            detailFrame = SIMD4(Float(tile.cells), Float(tile.slopeGain), Float(tile.side), 0)
+            // w: how much of each piste is tinted (none on a day; a resort on its own sets it).
+            detailFrame = SIMD4(Float(tile.cells), Float(tile.slopeGain), Float(tile.side), scene.pisteFill())
         } else {
             detail = Self.rgbaTexture(device, Data([128, 128, 128, 0]), side: 1)
         }

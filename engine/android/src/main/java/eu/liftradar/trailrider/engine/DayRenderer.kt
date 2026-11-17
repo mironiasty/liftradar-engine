@@ -74,6 +74,8 @@ class DayRenderer(
     private var detail = 0
     private var detailCells = 1f
     private var detailGain = 1f
+    // How much of each piste is tinted: none on a day, a resort on its own sets it (Scene.pisteFill).
+    private var pisteFill = 0f
     private var detailSide = 1f
     private val invViewProj = FloatArray(16)
     private var points = 0
@@ -185,6 +187,7 @@ class DayRenderer(
             glGenerateMipmap(GL_TEXTURE_2D)
             detailCells = tile.cells.toFloat()
             detailGain = tile.slopeGain.toFloat()
+            pisteFill = scene.pisteFill()
             detailSide = side.toFloat()
         } else {
             detail = colorTexture(1, 1, direct(byteArrayOf(-128, -128, -128, 0)))
@@ -348,6 +351,7 @@ class DayRenderer(
         terrain.texture("u_detail", 5, detail)
         terrain.float("u_detailCells", detailCells)
         terrain.float("u_detailGain", detailGain)
+        terrain.float("u_pisteFill", pisteFill)
         terrain.float("u_detailSide", detailSide)
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, gridIndices)
         if (!perf.skip("terrain")) glDrawElements(GL_TRIANGLES, (n - 1) * (n - 1) * 6, GL_UNSIGNED_INT, 0)
