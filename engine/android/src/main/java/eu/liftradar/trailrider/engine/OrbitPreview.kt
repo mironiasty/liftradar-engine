@@ -17,16 +17,27 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import eu.liftradar.trailrider.core.Picked
 import eu.liftradar.trailrider.core.Scene
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.hypot
 
 /**
- * A scene with an orbit camera (a resort on its own, ResortLoader's), drawn live by the phone's GPU: one finger
- * turns the camera round and tips it, two move it over the land, a pinch comes closer. The core keeps the camera
- * (Scene's orbitTurn, orbitPan, orbitZoom); this only hands it the fingers, in density-independent pixels. A tap
- * asks the core what is under it (Scene's pick: a lift or a piste, or nothing) and tells `onPick` on the main thread.
+ * A scene with an orbit camera (a resort on its own, ResortLoader's), drawn live by the phone's GPU, handled as
+ * Apple's Maps handles its 3D map: one finger moves the land; two pinch closer or further and twist it round, both
+ * round the point between them, and moved up or down together they tip the view; a double tap glides closer
+ * there, a two-finger tap further. The core keeps the camera (Scene's orbit_* calls); this only hands it the
+ * fingers, in density-independent pixels. A tap asks the core what is under it (Scene's pick: a lift or a piste,
+ * or nothing) and tells `onPick` on the main thread.
  */
 @SuppressLint("ClickableViewAccessibility")
 @Composable
-fun OrbitPreview(scene: Scene, modifier: Modifier = Modifier, onPick: ((Picked?) -> Unit)? = null) {
+fun OrbitPreview(
+    scene: Scene,
+    modifier: Modifier = Modifier,
+    /** Once the first frame is on screen, on the main thread: until then the GPU is still getting it ready. */
+    onDrawn: (() -> Unit)? = null,
+    onPick: ((Picked?) -> Unit)? = null,
+) {
     val density = LocalDensity.current.density
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val view = remember(scene) { arrayOfNulls<GLSurfaceView>(1) }
@@ -37,50 +48,16 @@ fun OrbitPreview(scene: Scene, modifier: Modifier = Modifier, onPick: ((Picked?)
                 GLSurfaceView(context).apply {
                     setEGLContextClientVersion(3)
                     preserveEGLContextOnPause = true
-                    setRenderer(DayRenderer(scene, density) {})
+                    var drawn = false
+                    val surface = this
+                    setRenderer(DayRenderer(scene, density) {
+                        if (!drawn) {
+                            drawn = true
+                            surface.post { onDrawn?.invoke() }
+                        }
+                    })
                     renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
-                    val pinch = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
-                        override fun onScale(detector: ScaleGestureDetector): Boolean {
-                            scene.orbitZoom(detector.scaleFactor.toDouble())
-                            return true
-                        }
-                    })
-                    val taps = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
-                        override fun onSingleTapUp(e: MotionEvent): Boolean {
-                            val pick = onPick ?: return false
-                            pick(scene.pick((e.x / density).toDouble(), (e.y / density).toDouble(), (width / density).toDouble(), (height / density).toDouble()))
-                            return true
-                        }
-                    })
-                    // The fingers' middle at the last move, and how many there were.
-                    var lastX = 0f
-                    var lastY = 0f
-                    var lastCount = 0
-                    setOnTouchListener { v, e ->
-                        pinch.onTouchEvent(e)
-                        taps.onTouchEvent(e)
-                        val count = e.pointerCount
-                        var x = 0f
-                        var y = 0f
-                        for (i in 0 until count) {
-                            x += e.getX(i)
-                            y += e.getY(i)
-                        }
-                        x /= count
-                        y /= count
-                        when (e.actionMasked) {
-                            MotionEvent.ACTION_MOVE -> if (count == lastCount) {
-                                val dx = ((x - lastX) / density).toDouble()
-                                val dy = ((y - lastY) / density).toDouble()
-                                if (count >= 2) scene.orbitPan(dx, dy, (v.height / density).toDouble()) else scene.orbitTurn(dx, dy)
-                            }
-                        }
-                        // A finger more or less moves the middle: start again from where it now is.
-                        lastX = x
-                        lastY = y
-                        lastCount = if (e.actionMasked == MotionEvent.ACTION_POINTER_UP) -1 else count
-                        true
-                    }
+                    setOnTouchListener(OrbitTouches(scene, density, context) { onPick })
                     view[0] = this
                 }
             },
@@ -99,5 +76,125 @@ fun OrbitPreview(scene: Scene, modifier: Modifier = Modifier, onPick: ((Picked?)
             lifecycle.removeObserver(observer)
             view[0]?.onPause()
         }
+    }
+}
+
+/** The fingers on the view, handed to the scene's orbit in density-independent pixels. */
+private class OrbitTouches(
+    private val scene: Scene,
+    private val density: Float,
+    context: android.content.Context,
+    private val onPick: () -> ((Picked?) -> Unit)?,
+) : android.view.View.OnTouchListener {
+    /** What two fingers are doing, once they've moved enough to tell: tipping the view (both up or down, side by
+     *  side, as far apart as they were), or moving, pinching and twisting the map. */
+    private enum class Two { UNDECIDED, TILT, MOVE }
+
+    private var width = 1f
+    private var height = 1f
+    private var lastX = 0f
+    private var lastY = 0f
+    private var lastCount = 0
+    private var lastAngle = 0.0
+    private var two = Two.UNDECIDED
+    private var twoStart: FloatArray? = null
+    /** How far the two fingers have twisted since they went down: a twist alone tells a move from a tilt too. */
+    private var twisted = 0.0
+    /** A two-finger tap: when the second finger went down, and whether the fingers then moved or pinched. */
+    private var twoDownAt = 0L
+    private var twoMoved = false
+
+    private val pinch = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+        override fun onScale(detector: ScaleGestureDetector): Boolean {
+            if (abs(detector.scaleFactor - 1f) > 0.01f) twoMoved = true
+            if (two != Two.TILT) {
+                scene.orbitZoomAt(detector.scaleFactor.toDouble(), dp(detector.focusX), dp(detector.focusY), dp(width), dp(height))
+            }
+            return true
+        }
+    })
+
+    private val taps = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
+        // A tap is a pick only once it isn't the first of a double tap.
+        override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+            val pick = onPick() ?: return false
+            pick(scene.pick(dp(e.x), dp(e.y), dp(width), dp(height)))
+            return true
+        }
+
+        override fun onDoubleTap(e: MotionEvent): Boolean {
+            scene.orbitZoomGlide(2.0, dp(e.x), dp(e.y), dp(width), dp(height))
+            return true
+        }
+    })
+
+    private fun dp(px: Float) = (px / density).toDouble()
+
+    override fun onTouch(v: android.view.View, e: MotionEvent): Boolean {
+        width = v.width.toFloat()
+        height = v.height.toFloat()
+        pinch.onTouchEvent(e)
+        taps.onTouchEvent(e)
+        val count = e.pointerCount
+        var x = 0f
+        var y = 0f
+        for (i in 0 until count) {
+            x += e.getX(i)
+            y += e.getY(i)
+        }
+        x /= count
+        y /= count
+        val angle = if (count >= 2) atan2((e.getY(1) - e.getY(0)).toDouble(), (e.getX(1) - e.getX(0)).toDouble()) else 0.0
+        when (e.actionMasked) {
+            MotionEvent.ACTION_POINTER_DOWN -> if (count == 2) {
+                two = Two.UNDECIDED
+                twoStart = floatArrayOf(e.getX(0), e.getY(0), e.getX(1), e.getY(1))
+                twoDownAt = e.eventTime
+                twoMoved = false
+                twisted = 0.0
+            }
+            MotionEvent.ACTION_POINTER_UP -> if (count == 2) {
+                // Two fingers down and up again, without moving: further, gliding, round where they were.
+                if (!twoMoved && e.eventTime - twoDownAt < 300) scene.orbitZoomGlide(0.5, dp(x), dp(y), dp(width), dp(height))
+            }
+            MotionEvent.ACTION_MOVE -> if (count == lastCount) {
+                val (dx, dy) = dp(x - lastX) to dp(y - lastY)
+                if (count == 1) {
+                    scene.orbitPan(dx, dy, dp(height))
+                } else {
+                    // The twist since the last move, the shorter way round.
+                    var turn = angle - lastAngle
+                    if (turn > Math.PI) turn -= 2 * Math.PI
+                    if (turn < -Math.PI) turn += 2 * Math.PI
+                    twisted += turn
+                    val start = twoStart
+                    if (two == Two.UNDECIDED && start != null) {
+                        val mx = x - (start[0] + start[2]) / 2
+                        val my = y - (start[1] + start[3]) / 2
+                        if (abs(twisted) > 0.15 || hypot(mx, my) > 10 * density) {
+                            twoMoved = true
+                            val apart = hypot(start[0] - start[2], start[1] - start[3])
+                            val nowApart = hypot(e.getX(0) - e.getX(1), e.getY(0) - e.getY(1))
+                            val sideBySide = abs(start[1] - start[3]) < abs(start[0] - start[2])
+                            two = if (abs(my) > 2 * abs(mx) && abs(nowApart - apart) < apart * 0.15f && sideBySide) Two.TILT else Two.MOVE
+                        }
+                    }
+                    when (two) {
+                        Two.TILT -> scene.orbitTilt(dy)
+                        Two.MOVE -> {
+                            scene.orbitPan(dx, dy, dp(height))
+                            scene.orbitRotateAt(turn, dp(x), dp(y), dp(width), dp(height))
+                        }
+                        Two.UNDECIDED -> {}
+                    }
+                }
+            }
+        }
+        // A finger more or less moves the middle: start again from where it now is, so the land doesn't jump.
+        lastX = x
+        lastY = y
+        lastAngle = angle
+        lastCount = if (e.actionMasked == MotionEvent.ACTION_POINTER_UP || e.actionMasked == MotionEvent.ACTION_UP) -1 else count
+        return true
     }
 }

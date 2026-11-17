@@ -196,6 +196,45 @@ struct Live {
     /// first view's distance, which bounds the zoom.
     touched: bool,
     first_distance: f64,
+    /// A zoom on its way (a double tap's, a two-finger tap's): what's left of it as a logarithm, round a point
+    /// `x`, `y` of a picture `w` by `h`.
+    glide: Option<Glide>,
+}
+
+#[derive(Clone, Copy)]
+struct Glide {
+    log_left: f64,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+}
+
+/// A zoom glides this fast (the web's resort view's GLIDE_S).
+const GLIDE_S: f64 = 0.25;
+
+impl Live {
+    /// The ground under the fingers moved `dx`, `dy` pixels in a picture `height` high (as the web's orbit).
+    fn pan(&mut self, dx: f64, dy: f64, height: f64) {
+        let k = self.cam.distance / height.max(1.0);
+        let (sin, cos) = self.cam.yaw.sin_cos();
+        self.cam.target[0] -= (dx * cos + dy * sin) * k;
+        self.cam.target[2] -= (-dx * sin + dy * cos) * k;
+    }
+
+    /// `scale` times closer round `x`, `y` of a picture `w` by `h`, as a map zooms: the land there stays
+    /// where it is (zoomed, then moved back by what the zoom pushed it from the middle). Never closer or
+    /// further than 0.02 to 4 times the first view's distance.
+    fn zoom_at(&mut self, scale: f64, x: f64, y: f64, w: f64, h: f64) {
+        if self.first_distance <= 0.0 || !scale.is_finite() || scale <= 0.0 {
+            return;
+        }
+        let before = self.cam.distance;
+        self.cam.distance = (before / scale).clamp(self.first_distance * 0.02, self.first_distance * 4.0);
+        let applied = before / self.cam.distance;
+        let (fx, fy) = (x - w / 2.0, y - h / 2.0);
+        self.pan((1.0 - applied) * fx, (1.0 - applied) * fy, h);
+    }
 }
 
 /// What a resort seen on its own frames and is seen from (the web's resort.ts): its outline's points
@@ -447,6 +486,7 @@ impl Scene {
                 hold: Hold::default(),
                 touched: false,
                 first_distance: 0.0,
+                glide: None,
             }),
             places: Whereabouts::default(),
             resort: None,
@@ -930,32 +970,80 @@ impl Scene {
         live.cam.pitch = (live.cam.pitch + dy * 0.004).clamp(0.08, 1.5);
     }
 
-    /// Two fingers moved together `dx`, `dy` pixels, in a picture `height` pixels high: the ground
-    /// under them follows them.
+    /// The fingers moved `dx`, `dy` pixels together, in a picture `height` pixels high: the ground under
+    /// them follows them.
     pub fn orbit_pan(&self, dx: f64, dy: f64, height: f64) {
         if self.resort.is_none() {
             return;
         }
         let mut live = self.live();
         live.touched = true;
-        let k = live.cam.distance / height.max(1.0);
-        let (sin, cos) = live.cam.yaw.sin_cos();
-        live.cam.target[0] -= (dx * cos + dy * sin) * k;
-        live.cam.target[2] -= (-dx * sin + dy * cos) * k;
+        live.glide = None;
+        live.pan(dx, dy, height);
     }
 
-    /// Pinched `scale` times wider (above 1 closer), never closer or further than 0.02 to 4 times the
-    /// first view's distance.
+    /// Pinched `scale` times wider (above 1 closer), round the middle; never closer or further than 0.02 to
+    /// 4 times the first view's distance.
     pub fn orbit_zoom(&self, scale: f64) {
-        if self.resort.is_none() || scale <= 0.0 {
+        if self.resort.is_none() {
             return;
         }
         let mut live = self.live();
         live.touched = true;
-        let first = live.first_distance;
-        if first > 0.0 {
-            live.cam.distance = (live.cam.distance / scale).clamp(first * 0.02, first * 4.0);
+        live.glide = None;
+        let (w, h) = live.size;
+        live.zoom_at(scale, w / 2.0, h / 2.0, w, h);
+    }
+
+    /// Pinched `scale` times wider round `x`, `y` (the fingers' middle) of a picture `width` by `height`, as a
+    /// map zooms: the land between the fingers stays under them.
+    pub fn orbit_zoom_at(&self, scale: f64, x: f64, y: f64, width: f64, height: f64) {
+        if self.resort.is_none() {
+            return;
         }
+        let mut live = self.live();
+        live.touched = true;
+        live.glide = None;
+        live.zoom_at(scale, x, y, width, height);
+    }
+
+    /// As `orbit_zoom_at`, gliding there over a quarter of a second or so (a double tap's zoom, a two-finger
+    /// tap's).
+    pub fn orbit_zoom_glide(&self, scale: f64, x: f64, y: f64, width: f64, height: f64) {
+        if self.resort.is_none() || !scale.is_finite() || scale <= 0.0 {
+            return;
+        }
+        let mut live = self.live();
+        live.touched = true;
+        live.glide = Some(Glide { log_left: scale.ln(), x, y, w: width, h: height });
+    }
+
+    /// Two fingers twisted `radians` clockwise round `x`, `y` (their middle) of a picture `width` by
+    /// `height`: the map turns with them, the land between them staying under them.
+    pub fn orbit_rotate_at(&self, radians: f64, x: f64, y: f64, width: f64, height: f64) {
+        if self.resort.is_none() || !radians.is_finite() {
+            return;
+        }
+        let mut live = self.live();
+        live.touched = true;
+        live.glide = None;
+        live.cam.yaw += radians;
+        // The land at the fingers went round the middle with the turn: moved back under them.
+        let (fx, fy) = (x - width / 2.0, y - height / 2.0);
+        let (sin, cos) = radians.sin_cos();
+        let (tx, ty) = (fx * cos - fy * sin, fx * sin + fy * cos);
+        live.pan(fx - tx, fy - ty, height);
+    }
+
+    /// Two fingers moved up or down together `dy` pixels: the view tips, toward the horizon going up, as a
+    /// map's does; between 0.08 and 1.5 radians over the ground.
+    pub fn orbit_tilt(&self, dy: f64) {
+        if self.resort.is_none() {
+            return;
+        }
+        let mut live = self.live();
+        live.touched = true;
+        live.cam.pitch = (live.cam.pitch + dy * 0.004).clamp(0.08, 1.5);
     }
 }
 
@@ -1126,6 +1214,7 @@ impl Scene {
                 hold: Hold::default(),
                 touched: false,
                 first_distance: 0.0,
+                glide: None,
             }),
         }
     }
@@ -1150,6 +1239,12 @@ impl Scene {
         live.sway += dt;
         if !live.touched {
             live.cam.yaw += r.turn * dt;
+        }
+        if let Some(mut glide) = live.glide {
+            let step = glide.log_left * (1.0 - (-dt / GLIDE_S).exp());
+            live.zoom_at(step.exp(), glide.x, glide.y, glide.w, glide.h);
+            glide.log_left -= step;
+            live.glide = (glide.log_left.abs() > 1e-3).then_some(glide);
         }
         let t = live.real;
         let mut chairs: BTreeMap<&'static str, Vec<f32>> = BTreeMap::new();

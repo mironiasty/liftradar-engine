@@ -6,6 +6,9 @@ import ImageIO
 /// tiles' PNGs as RGBA, the ski tiles' JSON as text. Only the tiles' numbers leave the phone.
 enum Tiles {
     static let tileTimeout: TimeInterval = 15
+    /// Where the elevation tiles are kept once fetched, if an app sets it (LiftRadar does, in its caches): they never
+    /// change, and a big resort needs a couple of hundred of them. Nil: fetched each time.
+    nonisolated(unsafe) static var cacheDirectory: URL?
 
     enum Failure: Error {
         /// An elevation tile couldn't be had: the land can't be made.
@@ -58,8 +61,19 @@ enum Tiles {
 
     /// A PNG's pixels as RGBA, exactly as stored: heights are coded in them, so no color management.
     static func png(_ url: String) async throws -> Data? {
-        guard let (data, status) = try? await fetch(url, timeout: tileTimeout), (200..<300).contains(status),
-            let source = CGImageSourceCreateWithData(data as CFData, nil),
+        let kept = cacheDirectory.map { $0.appendingPathComponent(url.replacingOccurrences(of: "https://", with: "").replacingOccurrences(of: "/", with: "_")) }
+        var data: Data
+        if let kept, let cached = try? Data(contentsOf: kept) {
+            data = cached
+        } else {
+            guard let (fetched, status) = try? await fetch(url, timeout: tileTimeout), (200..<300).contains(status) else { return nil }
+            data = fetched
+            if let kept {
+                try? FileManager.default.createDirectory(at: kept.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try? fetched.write(to: kept, options: .atomic)
+            }
+        }
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
             let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
             image.bitsPerComponent == 8, image.bitsPerPixel == 24 || image.bitsPerPixel == 32,
             let raw = image.dataProvider?.data as Data?

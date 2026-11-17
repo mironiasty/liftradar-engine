@@ -14,7 +14,7 @@ import { terrainSize } from './heights.ts';
 import { buildLifts } from './lifts.ts';
 import { LOOK } from './look.ts';
 import { createLiftsStage, createSolidPropStage, REALISTIC_PROPS, withLift } from './meshes.ts';
-import { cameraMatrices, createOrbit, FOVY, projectToScreen } from './orbit.ts';
+import { cameraMatrices, createMapOrbit, FOVY, projectToScreen } from './orbit.ts';
 import { paintPistes } from './pistes.ts';
 import { scatterPines } from './props.ts';
 import { REAL, terrainLook } from './realistic.ts';
@@ -251,7 +251,13 @@ export function createResortViewer(canvas: HTMLCanvasElement, options: ResortVie
     fitWide();
     const looked = options.target && world(...options.target);
     const target: [number, number, number] = looked ? [looked[0], heightAt(looked[0], looked[1]), looked[1]] : [...wide.target];
-    const { cam } = createOrbit(canvas, { ...wide, target, distance: wide.distance * (options.zoom ?? 1) });
+    // Handled as a map is (orbit.ts's createMapOrbit, as the phones'): drag moves the land, two fingers pinch,
+    // twist and tip it.
+    const { cam } = createMapOrbit(
+      canvas,
+      { ...wide, target, distance: wide.distance * (options.zoom ?? 1) },
+      { range: ZOOM_RANGE as [number, number] },
+    );
     let touched = false;
     canvas.addEventListener('pointerdown', () => (touched = true), { once: true });
 

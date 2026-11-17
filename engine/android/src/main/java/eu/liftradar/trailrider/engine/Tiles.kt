@@ -19,6 +19,10 @@ object Tiles {
     const val TILE_TIMEOUT_MS = 15_000
     private const val PARALLEL = 6
 
+    /** Where the elevation tiles are kept once fetched, if an app sets it (LiftRadar does, its cache folder):
+     *  they never change, and a big resort needs a couple of hundred of them. Null: fetched each time. */
+    @Volatile var cacheDir: java.io.File? = null
+
     /** An elevation tile couldn't be had: the land can't be made. */
     class Missing(val url: String) : IOException("no tile $url")
 
@@ -65,9 +69,10 @@ object Tiles {
         }
     }
 
-    /** A PNG's pixels as RGBA, untouched by color management or premultiplying. */
+    /** A PNG's pixels as RGBA, untouched by color management or premultiplying; from `cacheDir` when it's there. */
     fun png(url: String): ByteArray? {
-        val bytes = try {
+        val kept = cacheDir?.let { java.io.File(it, url.substringAfter("://").replace('/', '_')) }
+        val bytes = kept?.takeIf { it.exists() }?.readBytes() ?: try {
             val connection = open(url, TILE_TIMEOUT_MS)
             try {
                 if (connection.responseCode !in 200..299) return null
@@ -77,6 +82,15 @@ object Tiles {
             }
         } catch (_: IOException) {
             return null
+        }.also { fetched ->
+            kept?.let { file ->
+                runCatching {
+                    file.parentFile?.mkdirs()
+                    val tmp = java.io.File(file.path + ".tmp")
+                    tmp.writeBytes(fetched)
+                    tmp.renameTo(file)
+                }
+            }
         }
         val options = BitmapFactory.Options().apply {
             inPreferredConfig = Bitmap.Config.ARGB_8888

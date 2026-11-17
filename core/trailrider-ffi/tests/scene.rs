@@ -235,6 +235,29 @@ fn a_resort_stands_on_its_own() {
     let turned = scene.frame(0.016, 400.0, 800.0);
     assert!(turned.eye.iter().all(|v| v.is_finite()) && turned.eye != closer);
 
+    // As a map's: two fingers zoom and turn round where they are, tip the view; a double tap glides closer.
+    let distance = |f: &trailrider_ffi::Frame| {
+        let target = f.eye.clone();
+        target.iter().map(|v| f64::from(*v)).collect::<Vec<_>>()
+    };
+    let before = distance(&scene.frame(0.016, 400.0, 800.0));
+    scene.orbit_zoom_at(1.5, 300.0, 600.0, 400.0, 800.0);
+    scene.orbit_rotate_at(0.3, 300.0, 600.0, 400.0, 800.0);
+    scene.orbit_tilt(-50.0);
+    let after = distance(&scene.frame(0.016, 400.0, 800.0));
+    assert!(after.iter().all(|v| v.is_finite()) && after != before);
+    for _ in 0..200 {
+        scene.orbit_tilt(-50.0);
+    }
+    assert!(scene.frame(0.016, 400.0, 800.0).eye.iter().all(|v| v.is_finite()), "tipped no lower than the ground allows");
+    scene.orbit_zoom_glide(2.0, 200.0, 400.0, 400.0, 800.0);
+    let start = scene.frame(0.016, 400.0, 800.0).eye;
+    for _ in 0..120 {
+        scene.frame(0.016, 400.0, 800.0);
+    }
+    let glided = scene.frame(0.016, 400.0, 800.0).eye;
+    assert_ne!(start, glided, "the double tap's zoom glided");
+
     // Taps all over the picture find lifts, with their length, and pistes, with their colour.
     use trailrider_ffi::PickedKind;
     let picks: Vec<_> = (0..40).flat_map(|i| (0..80).map(move |j| (f64::from(i) * 10.0, f64::from(j) * 10.0)))

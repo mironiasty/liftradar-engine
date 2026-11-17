@@ -74,6 +74,198 @@ export function createOrbit(
 }
 
 /**
+ * The resort view's camera (resort.ts), handled as Apple's Maps handles its 3D map. Touch: one finger moves the
+ * land; two pinch closer or further and twist it round, both round the point between them, and moved up or down
+ * together they tip the view; a double tap glides closer there, a two-finger tap further. Mouse: drag moves the
+ * land, right-drag (or with Ctrl, Alt or Shift) turns it and tips it, the wheel (and a trackpad's pinch) zooms
+ * round the cursor, a double click glides closer. The same as the phones' (trailrider-ffi's Scene::orbit_*).
+ * Never closer or further than `range` times the first distance.
+ */
+export function createMapOrbit(
+  canvas: HTMLCanvasElement,
+  init: { target: Vec3; distance: number; yaw: number; pitch: number },
+  { range = [0.02, 4] as [number, number] } = {},
+) {
+  const cam = { ...init, target: [...init.target] as Vec3 };
+  const first = init.distance;
+  const size = () => ({ w: canvas.clientWidth || 1, h: canvas.clientHeight || 1 });
+  // The ground under the pointer moved dx, dy pixels.
+  const pan = (dx: number, dy: number) => {
+    const k = cam.distance / size().h;
+    const sin = Math.sin(cam.yaw),
+      cos = Math.cos(cam.yaw);
+    cam.target[0] -= (dx * cos + dy * sin) * k;
+    cam.target[2] -= (-dx * sin + dy * cos) * k;
+  };
+  // `scale` times closer round (x, y): the land there stays (zoomed, then moved back by what the zoom pushed it).
+  const zoomAt = (scale: number, x: number, y: number) => {
+    if (!Number.isFinite(scale) || scale <= 0) return;
+    const { w, h } = size();
+    const before = cam.distance;
+    cam.distance = Math.min(first * range[1], Math.max(first * range[0], before / scale));
+    const applied = before / cam.distance;
+    pan((1 - applied) * (x - w / 2), (1 - applied) * (y - h / 2));
+  };
+  // Twisted `turn` radians clockwise round (x, y): the map turns with the fingers, the land there under them.
+  const rotateAt = (turn: number, x: number, y: number) => {
+    const { w, h } = size();
+    cam.yaw += turn;
+    const [fx, fy] = [x - w / 2, y - h / 2];
+    const [tx, ty] = [fx * Math.cos(turn) - fy * Math.sin(turn), fx * Math.sin(turn) + fy * Math.cos(turn)];
+    pan(fx - tx, fy - ty);
+  };
+  const tilt = (dy: number) => (cam.pitch = Math.min(1.5, Math.max(0.08, cam.pitch + dy * 0.004)));
+  // A double tap's or click's zoom, gliding there.
+  let glide: { left: number; x: number; y: number } | null = null;
+  let glideFrame = 0;
+  let last = 0;
+  const glideTo = (scale: number, x: number, y: number) => {
+    glide = { left: Math.log(scale), x, y };
+    cancelAnimationFrame(glideFrame);
+    last = performance.now();
+    const step = (now: number) => {
+      if (!glide) return;
+      const dt = Math.min((now - last) / 1000, 0.1);
+      last = now;
+      const part = glide.left * (1 - Math.exp(-dt / 0.25));
+      zoomAt(Math.exp(part), glide.x, glide.y);
+      glide.left -= part;
+      if (Math.abs(glide.left) > 1e-3) glideFrame = requestAnimationFrame(step);
+      else glide = null;
+    };
+    glideFrame = requestAnimationFrame(step);
+  };
+
+  const at = (e: { clientX: number; clientY: number }) => {
+    const r = canvas.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+  const pointers = new Map<number, { x: number; y: number }>();
+  // Two fingers: tipping the view, or moving, pinching and twisting the map, once they've moved enough to tell.
+  let two: 'undecided' | 'tilt' | 'move' = 'undecided';
+  let twoStart: { a: { x: number; y: number }; b: { x: number; y: number } } | null = null;
+  // How far the two fingers have twisted since they went down: a twist alone tells a move from a tilt too.
+  let twisted = 0;
+  let twoDownAt = 0;
+  let twoMoved = false;
+  let lastTap = { t: 0, x: 0, y: 0 };
+  let downAt = { t: 0, x: 0, y: 0 };
+  const middle = () => {
+    const [a, b] = [...pointers.values()] as [{ x: number; y: number }, { x: number; y: number }];
+    return {
+      a,
+      b,
+      x: (a.x + b.x) / 2,
+      y: (a.y + b.y) / 2,
+      apart: Math.hypot(a.x - b.x, a.y - b.y),
+      angle: Math.atan2(b.y - a.y, b.x - a.x),
+    };
+  };
+
+  canvas.style.touchAction = 'none';
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  canvas.addEventListener('pointerdown', (e) => {
+    canvas.setPointerCapture(e.pointerId);
+    glide = null;
+    const p = at(e);
+    pointers.set(e.pointerId, p);
+    if (pointers.size === 1) downAt = { t: e.timeStamp, ...p };
+    if (pointers.size === 2) {
+      const m = middle();
+      two = 'undecided';
+      twoStart = { a: m.a, b: m.b };
+      twoDownAt = e.timeStamp;
+      twoMoved = false;
+      twisted = 0;
+    }
+  });
+  const up = (e: PointerEvent) => {
+    if (!pointers.has(e.pointerId)) return;
+    if (pointers.size === 2 && e.type === 'pointerup') {
+      // Two fingers down and up again, without moving: further, gliding, round where they were.
+      const m = middle();
+      if (!twoMoved && e.timeStamp - twoDownAt < 300) glideTo(0.5, m.x, m.y);
+    }
+    if (pointers.size === 1 && e.type === 'pointerup' && e.pointerType !== 'mouse') {
+      // A double tap: closer, gliding, round it (a mouse's double click is its own event).
+      const p = at(e);
+      const still = Math.hypot(p.x - downAt.x, p.y - downAt.y) < 10 && e.timeStamp - downAt.t < 300;
+      if (still && e.timeStamp - lastTap.t < 300 && Math.hypot(p.x - lastTap.x, p.y - lastTap.y) < 30) {
+        glideTo(2, p.x, p.y);
+        lastTap = { t: 0, x: 0, y: 0 };
+      } else if (still) {
+        lastTap = { t: e.timeStamp, ...p };
+      }
+    }
+    pointers.delete(e.pointerId);
+    if (pointers.size < 2) twoStart = null;
+  };
+  canvas.addEventListener('pointerup', up);
+  canvas.addEventListener('pointercancel', up);
+  canvas.addEventListener('pointermove', (e) => {
+    const prev = pointers.get(e.pointerId);
+    if (!prev) return;
+    const p = at(e);
+    if (pointers.size === 2) {
+      const before = middle();
+      pointers.set(e.pointerId, p);
+      const now = middle();
+      let turn = now.angle - before.angle;
+      if (turn > Math.PI) turn -= 2 * Math.PI;
+      if (turn < -Math.PI) turn += 2 * Math.PI;
+      twisted += turn;
+      if (two === 'undecided' && twoStart) {
+        const mx = now.x - (twoStart.a.x + twoStart.b.x) / 2;
+        const my = now.y - (twoStart.a.y + twoStart.b.y) / 2;
+        if (
+          Math.abs(twisted) > 0.15 ||
+          Math.hypot(mx, my) > 10 ||
+          Math.abs(now.apart / Math.hypot(twoStart.a.x - twoStart.b.x, twoStart.a.y - twoStart.b.y) - 1) > 0.15
+        ) {
+          twoMoved = true;
+          const apart = Math.hypot(twoStart.a.x - twoStart.b.x, twoStart.a.y - twoStart.b.y);
+          const sideBySide = Math.abs(twoStart.a.y - twoStart.b.y) < Math.abs(twoStart.a.x - twoStart.b.x);
+          two = Math.abs(my) > 2 * Math.abs(mx) && Math.abs(now.apart - apart) < apart * 0.15 && sideBySide ? 'tilt' : 'move';
+        }
+      }
+      if (two === 'tilt') tilt(now.y - before.y);
+      else if (two === 'move') {
+        pan(now.x - before.x, now.y - before.y);
+        if (before.apart > 0) zoomAt(now.apart / before.apart, now.x, now.y);
+        rotateAt(turn, now.x, now.y);
+      }
+      return;
+    }
+    pointers.set(e.pointerId, p);
+    const [dx, dy] = [p.x - prev.x, p.y - prev.y];
+    if (e.pointerType === 'mouse' && (e.buttons === 2 || e.ctrlKey || e.altKey || e.shiftKey)) {
+      // Turned round the middle and tipped, as a map's right-drag does.
+      cam.yaw -= dx * 0.005;
+      tilt(dy);
+    } else {
+      pan(dx, dy);
+    }
+  });
+  canvas.addEventListener('dblclick', (e) => {
+    const p = at(e);
+    glideTo(2, p.x, p.y);
+  });
+  canvas.addEventListener(
+    'wheel',
+    (e) => {
+      e.preventDefault();
+      glide = null;
+      const p = at(e);
+      // A trackpad's pinch comes as a wheel with Ctrl held, in smaller steps.
+      zoomAt(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.002)), p.x, p.y);
+    },
+    { passive: false },
+  );
+
+  return { cam, matrices: (aspect: number) => cameraMatrices(cam, aspect) };
+}
+
+/**
  * Matrices for a camera orbiting `target` at `distance`, `yaw` around y and `pitch` above the ground.
  * `shift` moves the picture in clip space (-1..1), e.g. to centre it beside a side panel.
  */
