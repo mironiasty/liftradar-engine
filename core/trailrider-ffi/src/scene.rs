@@ -19,6 +19,7 @@ use trailrider_core::props::{PisteTest, Prop, scatter_pines, scatter_props};
 use trailrider_core::ski::{LiftFacts, LiftInfo, Piste, PisteColour, PisteInfo, ResortView};
 use trailrider_core::sun::{sun_light, sun_position};
 use trailrider_core::terrain_look::terrain_look;
+use trailrider_core::towns::{self, PlaceClass, PlaceLabel, Road, RoadClass, Villages};
 use trailrider_core::{Activity, Day, DayKind, DayMeta};
 
 /// Which world the day is drawn in.
@@ -168,6 +169,19 @@ pub struct Frame {
     pub playing: bool,
     /// The lift or piste the chip names, in `whereabouts()`; -1 for none.
     pub whereabout: i32,
+    /// A resort on its own: the places' names to write over the land this frame, none on a day.
+    pub labels: Vec<ScreenLabel>,
+}
+
+/// A place's name over the land, where it stands on the picture (density-independent pixels, as
+/// `frame`'s size): the phone writes it there, centred.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct ScreenLabel {
+    pub name: String,
+    pub x: f32,
+    pub y: f32,
+    /// A town or a village; a hamlet's name is written smaller.
+    pub major: bool,
 }
 
 struct Live {
@@ -259,6 +273,8 @@ struct ResortFrame {
     piste_rings: Vec<Option<Vec<[f64; 3]>>>,
     lifts: Vec<(LiftFacts, LiftInfo)>,
     pistes: Vec<(PisteColour, PisteInfo)>,
+    /// The places' names, each where it stands on the land.
+    labels: Vec<(String, PlaceClass, [f64; 3])>,
 }
 
 /// What a tap picked in a resort's view: a lift or a piste.
@@ -506,6 +522,175 @@ impl Scene {
 
 /// The pistes as one picture over the land, `size` pixels a side, over half-width `half` (local units)
 /// round `centre`: easier ones first, so the harder one shows where they overlap.
+/// The roads round a resort as the piste map's lines (painted first, so the pistes go over them),
+/// the smaller ones first: grey of cleared tarmac, a darker edge.
+fn road_shapes(
+    roads: &[Road],
+    origin: [f64; 2],
+    unit_m: f64,
+    centre: [f64; 2],
+    half: f64,
+    ground_scale: f64,
+    size: f64,
+) -> Vec<PisteShape> {
+    let px = size / (2.0 * half);
+    let [cx, cy] = centre;
+    let mut sorted: Vec<&Road> = roads.iter().collect();
+    sorted.sort_by_key(|r| r.class);
+    sorted
+        .into_iter()
+        .map(|road| {
+            let points = road
+                .line
+                .iter()
+                .flat_map(|&[mx, my]| {
+                    let (x, y) = ((mx - origin[0]) * unit_m, (my - origin[1]) * unit_m);
+                    [((x - cx + half) * px) as f32, ((y - cy + half) * px) as f32]
+                })
+                .collect();
+            let width = road.class.width_m() / ground_scale * px;
+            PisteShape {
+                points,
+                area: false,
+                fill: ROAD_FILL,
+                edge: ROAD_EDGE,
+                edge_width: (width * 1.3).max(2.0) as f32,
+                fill_width: width.max(1.5) as f32,
+            }
+        })
+        .collect()
+}
+
+/// The roads that matter round a resort: in a village or beside one, any road, its streets; else a
+/// tertiary road or bigger, or a minor one that reaches a lift's station (within `STATION_ROAD_M`), up
+/// to the treeline (look.json's `pines.treelineM`) or a little over the highest village, whichever is
+/// higher. Above it a road is mostly a closed pass or a summer lane, and a lane anywhere would be taken
+/// for a piste.
+fn valley_roads(
+    roads: &[Road],
+    villages: &Villages,
+    stations: &[trailrider_core::lift_scene::Station],
+    square: &towns::Square,
+    ground_at: &dyn Fn([f64; 2]) -> f64,
+) -> Vec<Road> {
+    let treeline_m = trailrider_core::look::look().pines.treeline_m;
+    let highest = villages.cells.iter().map(|&c| ground_at(c) + VILLAGE_ROAD_RISE_M).fold(f64::MIN, f64::max);
+    let ceiling = treeline_m.max(highest);
+    let by_station: Vec<bool> = roads
+        .iter()
+        .map(|road| {
+            road.class == RoadClass::Minor
+                && road.line.iter().any(|&p| {
+                    let [x, z] = square.ground(p);
+                    stations.iter().any(|s| (s.at[0] - x).hypot(s.at[2] - z) < STATION_ROAD_M)
+                })
+        })
+        .collect();
+    towns::kept(roads, |k, p| {
+        let at = square.ground(p);
+        villages.near(at) || ((roads[k].class > RoadClass::Minor || by_station[k]) && ground_at(at) <= ceiling)
+    })
+}
+
+/// A minor road this near a lift's station is its way there, and kept.
+const STATION_ROAD_M: f64 = 120.0;
+/// Roads go up this far over the highest village's cell, as far as it has roads.
+const VILLAGE_ROAD_RISE_M: f64 = 100.0;
+
+/// The villages as the piste map's areas, under the roads: each one's smoothed outline (Villages::outlines).
+fn village_shapes(villages: &Villages, half_m: f64, size: f64) -> Vec<PisteShape> {
+    let px = size / (2.0 * half_m);
+    villages
+        .outlines()
+        .into_iter()
+        .map(|ring| PisteShape {
+            points: ring.iter().flat_map(|&[x, z]| [((x + half_m) * px) as f32, ((z + half_m) * px) as f32]).collect(),
+            area: true,
+            fill: VILLAGE_FILL,
+            edge: VILLAGE_FILL,
+            edge_width: 1.0,
+            fill_width: 0.0,
+        })
+        .collect()
+}
+
+/// A village's patch on the snow, as the piste map's ARGB: pale cream. The land's shader washes the snow
+/// with a picture's hue whatever its lightness (as a piste's), but only partly where it's this near white,
+/// so the patch stays light, its edge faint.
+const VILLAGE_FILL: u32 = 0xFFF6_F0E6;
+
+/// The places' names to write this frame: those in front of the camera and on the picture, not behind
+/// the land, nor too far for their size (a hamlet's nearer, a town's further); the bigger places first,
+/// then the nearer, each left out where it would cover one already written.
+fn screen_labels(r: &ResortFrame, view: &View, w: f64, h: f64, wide: f64) -> Vec<ScreenLabel> {
+    if r.labels.is_empty() {
+        return Vec::new();
+    }
+    let m = view_projection(view, w / h);
+    let eye = eye_of(view);
+    let [cx, cy] = r.centre;
+    let ground = |x: f64, z: f64| r.grid.at(cx + x / r.ground_scale, cy + z / r.ground_scale);
+    let mut seen: Vec<(f64, &str, PlaceClass, f64, f64)> = Vec::new();
+    for (name, class, at) in &r.labels {
+        let p = [at[0], at[1] + LABEL_RISE_M, at[2]];
+        let far = (p[0] - eye[0]).hypot(p[2] - eye[2]).hypot(p[1] - eye[1]);
+        let reach = match class {
+            PlaceClass::Hamlet => 0.8,
+            PlaceClass::Village => 2.0,
+            PlaceClass::Town | PlaceClass::City => 4.0,
+        };
+        if far > wide * reach {
+            continue;
+        }
+        let cw = m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15];
+        if cw <= 1e-6 {
+            continue;
+        }
+        let sx = ((m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12]) / cw + 1.0) / 2.0 * w;
+        let sy = (1.0 - (m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13]) / cw) / 2.0 * h;
+        if !(0.0..=w).contains(&sx) || !(0.0..=h).contains(&sy) {
+            continue;
+        }
+        // Behind the land: a step of the way to the eye under the ground.
+        let hidden = (1..LABEL_STEPS).any(|k| {
+            let t = f64::from(k) / f64::from(LABEL_STEPS);
+            let q = [p[0] + (eye[0] - p[0]) * t, p[1] + (eye[1] - p[1]) * t, p[2] + (eye[2] - p[2]) * t];
+            ground(q[0], q[2]) > q[1]
+        });
+        if !hidden {
+            seen.push((far, name, *class, sx, sy));
+        }
+    }
+    seen.sort_by(|a, b| b.2.cmp(&a.2).then(a.0.total_cmp(&b.0)));
+    let mut boxes: Vec<[f64; 4]> = Vec::new();
+    let mut out = Vec::new();
+    for (_, name, class, x, y) in seen {
+        let major = class > PlaceClass::Hamlet;
+        let half_w = name.chars().count() as f64 * if major { 4.2 } else { 3.6 } + 10.0;
+        let b = [x - half_w, y - 13.0, x + half_w, y + 13.0];
+        if boxes.iter().any(|o| b[0] < o[2] && o[0] < b[2] && b[1] < o[3] && o[1] < b[3]) {
+            continue;
+        }
+        boxes.push(b);
+        out.push(ScreenLabel { name: name.to_owned(), x: x as f32, y: y as f32, major });
+        if out.len() >= MOST_LABELS {
+            break;
+        }
+    }
+    out
+}
+
+/// A name is written this far over its place, so a fold of the land in front doesn't hide it.
+const LABEL_RISE_M: f64 = 30.0;
+/// Steps of the way to the eye tested against the land.
+const LABEL_STEPS: u32 = 40;
+/// At most this many names at once.
+const MOST_LABELS: usize = 24;
+
+/// A road on the snow, as the piste map's ARGB: cleared tarmac, and its edge.
+const ROAD_FILL: u32 = 0xFF73_6F69;
+const ROAD_EDGE: u32 = 0xFF4E_4B47;
+
 fn piste_map(pistes: &[Piste], centre: [f64; 2], half: f64, ground_scale: f64, size: f64) -> PisteMap {
     let px = size / (2.0 * half);
     let [cx, cy] = centre;
@@ -848,6 +1033,7 @@ impl Scene {
                 let (sample, playing) = (day.sample_at(t), live.playing);
                 live.hold.at(&self.places, sample, playing, clip_now * 1000.0)
             },
+            labels: Vec::new(),
         }
     }
 
@@ -1050,7 +1236,20 @@ impl Scene {
     /// pistes on the snow, in the realistic map with the lifts and trees in metres (look.json's
     /// `resort`), as the web's resort.ts; the sun on `date` (YYYY-MM-DD) at the look's hour, the
     /// clock `utc_offset_s` from UTC.
-    pub(crate) fn build_resort(view: &ResortView, grid: HeightGrid, world: World, date: &str, utc_offset_s: i32) -> Scene {
+    /// With its `villages` (trailrider_core::towns) painted on the snow and their houses standing, the
+    /// pines clear of them; the `roads` that matter painted over them (valley_roads), and the places'
+    /// names (`labels`) written over the land each frame.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn build_resort(
+        view: &ResortView,
+        grid: HeightGrid,
+        villages: &Villages,
+        roads: &[Road],
+        labels: &[PlaceLabel],
+        world: World,
+        date: &str,
+        utc_offset_s: i32,
+    ) -> Scene {
         let r = &trailrider_core::look::look().resort;
         let land = &view.land;
         let meta = view.meta(date, utc_offset_s);
@@ -1065,7 +1264,13 @@ impl Scene {
         // On the snow, the pistes but their tunnels' stretches (lifts::open_pistes): the trees grow over those.
         let painted = lifts.open_pistes.as_ref().unwrap_or(&view.pistes);
         let test = (!painted.is_empty()).then(|| PisteTest::new(painted, centre, ground_scale, (2.0 * half_m) / piste_px));
-        let paths = lifts.paths();
+        let [cx, cy] = centre;
+        let houses = &villages.houses;
+        // A house's foot on the land: its ground metres from the middle, in local units for the grid.
+        let house_feet: Vec<[f64; 3]> =
+            houses.iter().map(|h| [h.x, grid.at(cx + h.x / ground_scale, cy + h.z / ground_scale), h.z]).collect();
+        let mut paths = lifts.paths();
+        paths.extend(&house_feet);
         let pines = scatter_pines(&grid, &[], &paths, ground_scale, r.tree_m, 0.0, test.as_ref());
 
         let mut layers: BTreeMap<(&'static str, bool), Vec<f32>> = BTreeMap::new();
@@ -1088,6 +1293,9 @@ impl Scene {
         for pine in &pines {
             put(kit.snowy_tree, true, instance(pine.foot, turn_of(pine.foot), 0.0, 0.0, pine.size / PROP_SIZE));
         }
+        for (house, &foot) in houses.iter().zip(&house_feet) {
+            put(kit.houses[roof_of(house.shade())], true, instance(foot, house.yaw, 0.0, 0.0, house.size()));
+        }
         let terrain_look = (world == World::Realistic).then(|| {
             let trees: Vec<[f64; 2]> = pines.iter().map(|p| [p.foot[0], p.foot[2]]).collect();
             terrain_look(&grid.heights, n, 2.0 * half_m, &trees)
@@ -1100,11 +1308,20 @@ impl Scene {
                 instances: bytes(&instances),
             })
             .collect();
-        let pistes = (!painted.is_empty()).then(|| piste_map(painted, centre, half, ground_scale, piste_px));
+        let ground_at = |[x, z]: [f64; 2]| grid.at(cx + x / ground_scale, cy + z / ground_scale);
+        let square = towns::Square { origin: land.origin, unit_m: land.unit_m, centre, half, ground_scale };
+        let valley = valley_roads(roads, villages, &lifts.stations, &square, &ground_at);
+        let mut under = village_shapes(villages, half_m, piste_px);
+        under.extend(road_shapes(&valley, land.origin, land.unit_m, centre, half, ground_scale, piste_px));
+        let pistes = (!painted.is_empty() || !under.is_empty()).then(|| {
+            let mut map = piste_map(painted, centre, half, ground_scale, piste_px);
+            map.shapes.splice(0..0, under);
+            map
+        });
+        let labels = labels.iter().map(|l| (l.name.clone(), l.class, [l.x, ground_at([l.x, l.z]), l.z])).collect();
 
         // Framed: the outline's points and the lifts' stations, on the land; seen from the way that
         // shows most of its stations and pistes, up its lifts (camera::best_resort_view).
-        let [cx, cy] = centre;
         let on_land = |[px, py]: [f64; 2]| {
             let (x, z) = ((px - cx) * ground_scale, (py - cy) * ground_scale);
             [x, grid.at(px, py), z]
@@ -1161,6 +1378,7 @@ impl Scene {
             piste_rings,
             lifts: pick_lifts,
             pistes: pick_pistes,
+            labels,
             framed,
             seen,
             ups,
@@ -1289,6 +1507,7 @@ impl Scene {
             done_fraction: 0.0,
             playing: true,
             whereabout: -1,
+            labels: screen_labels(r, &view, w, h, live.wide_distance),
         }
     }
 }

@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use trailrider_core::heights::{HeightGridBuilder, height_tile_url, size_for};
 use trailrider_core::look::look;
 use trailrider_core::ski::{self, ResortPlace, ResortView, SkiData};
+use trailrider_core::towns::{self, Square, Town};
 
 /// What was found of a resort on its tiles, for the screen to show while its land loads.
 #[derive(Debug, Clone, uniffi::Record)]
@@ -19,14 +20,18 @@ pub struct ResortFound {
     pub half_m: f64,
 }
 
-/// Once `prepare`d: the resort's view on its tiles, and the grid its elevation tiles fill.
+/// Once `prepare`d: the resort's view on its tiles, the grid its elevation tiles fill, and the
+/// towns round it (buildings, residential areas, roads and places' names) as their tiles come.
 struct Prepared {
     view: ResortView,
     builder: HeightGridBuilder,
+    town: Town,
 }
 
 /// One resort, from resorts.geojson to its scene. Its steps in order: `ski_tile_urls` and `prepare`
 /// with the tiles, then `height_tiles` and `provide_height` until none are wanted, then `scene`.
+/// Between `prepare` and `scene`, and only if they can be had: `town_tiles` and `provide_town`, for
+/// the towns round it.
 #[derive(uniffi::Object)]
 pub struct ResortLoader {
     place: ResortPlace,
@@ -85,7 +90,7 @@ impl ResortLoader {
         let builder = HeightGridBuilder::new(land.origin, land.unit_m, cx, cy, size.half, size.n, size.zoom);
         let found =
             ResortFound { name: view.name.clone(), lifts: view.lifts.len() as u32, pistes: view.pistes.len() as u32, half_m: land.half_m };
-        *self.prepared() = Some(Prepared { view, builder });
+        *self.prepared() = Some(Prepared { view, builder, town: Town::default() });
         Ok(found)
     }
 
@@ -104,11 +109,52 @@ impl ResortLoader {
         }
     }
 
+    /// Where the tiles with the towns' buildings and roads are said: OpenFreeMap's TileJSON, to fetch
+    /// and hand to `town_tiles`. Their credit (OpenFreeMap, © OpenMapTiles, © OpenStreetMap
+    /// contributors) goes with the 3D view.
+    pub fn town_tilejson_url(&self) -> String {
+        towns::TILEJSON_URL.to_owned()
+    }
+
+    /// The vector tiles with the towns on the resort's land, once prepared, from OpenFreeMap's
+    /// TileJSON as fetched; none when it names no tiles. Fetch each (decompressed) and
+    /// `provide_town` it; any that can't be had are left out.
+    pub fn town_tiles(&self, tilejson: String) -> Result<Vec<TileRequest>, CoreError> {
+        let prepared = self.prepared();
+        let Some(p) = prepared.as_ref() else { return Err(CoreError::Usage { detail: "prepare comes before the towns".into() }) };
+        let Some(template) = towns::tile_template(&tilejson) else { return Ok(Vec::new()) };
+        let land = &p.view.land;
+        Ok(towns::tiles_over(land.origin, land.unit_m, land.centre, land.half_m / land.ground_scale)
+            .into_iter()
+            .map(|tile @ [zoom, x, y]| TileRequest { zoom, x, y, url: towns::tile_url(&template, tile) })
+            .collect())
+    }
+
+    /// A town tile's protobuf, decompressed; false when it can't be read (and is left out).
+    pub fn provide_town(&self, zoom: u32, x: u32, y: u32, pbf: Vec<u8>) -> bool {
+        let Some(town) = towns::decode(&pbf, [zoom, x, y]) else { return false };
+        if let Some(p) = self.prepared().as_mut() {
+            p.town.extend(town);
+        }
+        true
+    }
+
     /// The scene, once no more elevation tiles are wanted, in a world (the realistic one is meant),
     /// lit as on `date` (YYYY-MM-DD) with the clock `utc_offset_s` from UTC.
     pub fn scene(&self, world: World, date: String, utc_offset_s: i32) -> Result<Arc<Scene>, CoreError> {
         let prepared = self.prepared();
         let Some(p) = prepared.as_ref() else { return Err(CoreError::Usage { detail: "prepare comes before the scene".into() }) };
-        Ok(Arc::new(Scene::build_resort(&p.view, p.builder.build(), world, &date, utc_offset_s)))
+        let land = &p.view.land;
+        let square = Square {
+            origin: land.origin,
+            unit_m: land.unit_m,
+            centre: land.centre,
+            half: land.half_m / land.ground_scale,
+            ground_scale: land.ground_scale,
+        };
+        let villages = towns::villages(&p.town.buildings, &p.town.areas, &square);
+        let labels = towns::labels(&p.town.places, &square, &villages);
+        let grid = p.builder.build();
+        Ok(Arc::new(Scene::build_resort(&p.view, grid, &villages, &p.town.roads, &labels, world, &date, utc_offset_s)))
     }
 }

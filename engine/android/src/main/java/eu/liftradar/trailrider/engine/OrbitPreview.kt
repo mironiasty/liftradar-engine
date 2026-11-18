@@ -5,11 +5,27 @@ import android.opengl.GLSurfaceView
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -17,6 +33,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import eu.liftradar.trailrider.core.Picked
 import eu.liftradar.trailrider.core.Scene
+import eu.liftradar.trailrider.core.ScreenLabel
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
@@ -27,7 +44,8 @@ import kotlin.math.hypot
  * round the point between them, and moved up or down together they tip the view; a double tap glides closer
  * there, a two-finger tap further. The core keeps the camera (Scene's orbit_* calls); this only hands it the
  * fingers, in density-independent pixels. A tap asks the core what is under it (Scene's pick: a lift or a piste,
- * or nothing) and tells `onPick` on the main thread.
+ * or nothing) and tells `onPick` on the main thread. The places' names each frame has (Frame's labels) are written
+ * over the land.
  */
 @SuppressLint("ClickableViewAccessibility")
 @Composable
@@ -41,16 +59,24 @@ fun OrbitPreview(
     val density = LocalDensity.current.density
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val view = remember(scene) { arrayOfNulls<GLSurfaceView>(1) }
-    key(scene) {
+    var labels by remember(scene) { mutableStateOf(emptyList<ScreenLabel>()) }
+    Box(modifier) {
+        key(scene) {
         AndroidView(
-            modifier = modifier,
+            modifier = Modifier.fillMaxSize(),
             factory = { context ->
                 GLSurfaceView(context).apply {
                     setEGLContextClientVersion(3)
                     preserveEGLContextOnPause = true
                     var drawn = false
                     val surface = this
-                    setRenderer(DayRenderer(scene, density) {
+                    var shown = emptyList<ScreenLabel>()
+                    setRenderer(DayRenderer(scene, density) { f ->
+                        if (f.labels != shown) {
+                            shown = f.labels
+                            val now = shown
+                            surface.post { labels = now }
+                        }
                         if (!drawn) {
                             drawn = true
                             surface.post { onDrawn?.invoke() }
@@ -62,6 +88,8 @@ fun OrbitPreview(
                 }
             },
         )
+    }
+    PlaceLabels(labels)
     }
     DisposableEffect(lifecycle, scene) {
         val observer = LifecycleEventObserver { _, event ->
@@ -75,6 +103,33 @@ fun OrbitPreview(
         onDispose {
             lifecycle.removeObserver(observer)
             view[0]?.onPause()
+        }
+    }
+}
+
+/** The places' names over the land, each in a pale pill centred where the core says (density-independent pixels). */
+@Composable
+private fun PlaceLabels(labels: List<ScreenLabel>) {
+    for (label in labels) {
+        key(label.name) {
+            BasicText(
+                label.name,
+                style = TextStyle(
+                    fontSize = if (label.major) 13.sp else 11.sp,
+                    fontWeight = if (label.major) FontWeight.SemiBold else FontWeight.Medium,
+                    color = Color(0xFF1A1A1A),
+                ),
+                maxLines = 1,
+                modifier = Modifier
+                    .layout { measurable, _ ->
+                        val placeable = measurable.measure(Constraints())
+                        layout(placeable.width, placeable.height) {
+                            placeable.place(label.x.dp.roundToPx() - placeable.width / 2, label.y.dp.roundToPx() - placeable.height / 2)
+                        }
+                    }
+                    .background(Color.White.copy(alpha = 0.82f), CircleShape)
+                    .padding(horizontal = 7.dp, vertical = 2.dp),
+            )
         }
     }
 }

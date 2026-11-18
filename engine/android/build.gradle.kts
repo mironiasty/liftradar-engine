@@ -122,6 +122,8 @@ androidComponents {
 dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
+    // The places' names over a resort's view.
+    implementation(libs.compose.foundation)
     // UniFFI's Kotlin calls the core through JNA.
     implementation(libs.jna) { artifact { type = "aar" } }
 }

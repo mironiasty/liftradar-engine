@@ -6,7 +6,7 @@ import SwiftUI
 /// both round the point between them, and moved up or down together they tip the view; a double tap glides
 /// closer there, a two-finger tap further. The core keeps the camera (Scene's orbit_* calls); this only hands it
 /// the fingers, in points. A tap asks the core what is under it (Scene's pick: a lift or a piste, or nothing) and
-/// tells `onPick` on the main thread.
+/// tells `onPick` on the main thread. The places' names each frame has (Frame's labels) are written over the land.
 struct OrbitPreview: UIViewRepresentable {
     let scene: Scene
     /// Once the first frame is on screen, on the main thread: until then the GPU is still getting it ready.
@@ -125,10 +125,15 @@ struct OrbitPreview: UIViewRepresentable {
         view.preferredFramesPerSecond = 60
         view.isMultipleTouchEnabled = true
         let c = context.coordinator
+        let names = PlaceLabelsView(frame: view.bounds)
+        names.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(names)
         if let device = view.device {
             var drawn = false
             let onDrawn = onDrawn
-            c.renderer = DayRenderer(scene: scene, device: device) { _ in
+            c.renderer = DayRenderer(scene: scene, device: device) { [weak names] f in
+                let labels = f.labels
+                if Thread.isMainThread { names?.labels = labels } else { DispatchQueue.main.async { names?.labels = labels } }
                 guard !drawn else { return }
                 drawn = true
                 DispatchQueue.main.async { onDrawn?() }
@@ -156,5 +161,42 @@ struct OrbitPreview: UIViewRepresentable {
 
     func updateUIView(_ view: MTKView, context: Context) {
         context.coordinator.onPick = onPick
+    }
+}
+
+/// The places' names over the land (Frame's labels), each in a pale pill centred where the core says.
+final class PlaceLabelsView: UIView {
+    var labels: [ScreenLabel] = [] {
+        didSet { if labels != oldValue { setNeedsDisplay() } }
+    }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isOpaque = false
+        backgroundColor = .clear
+        isUserInteractionEnabled = false
+        contentMode = .redraw
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not from a storyboard") }
+
+    private static let ink = UIColor(red: 0x1A / 255, green: 0x1A / 255, blue: 0x1A / 255, alpha: 1)
+    private static let pill = UIColor(white: 1, alpha: 0.82)
+
+    override func draw(_: CGRect) {
+        for label in labels {
+            let font = label.major ? UIFont.systemFont(ofSize: 13, weight: .semibold) : UIFont.systemFont(ofSize: 11, weight: .medium)
+            let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: Self.ink]
+            let text = label.name as NSString
+            let size = text.size(withAttributes: attributes)
+            let box = CGRect(
+                x: CGFloat(label.x) - size.width / 2 - 7, y: CGFloat(label.y) - size.height / 2 - 2,
+                width: size.width + 14, height: size.height + 4
+            )
+            Self.pill.setFill()
+            UIBezierPath(roundedRect: box, cornerRadius: box.height / 2).fill()
+            text.draw(at: CGPoint(x: box.minX + 7, y: box.minY + 2), withAttributes: attributes)
+        }
     }
 }
