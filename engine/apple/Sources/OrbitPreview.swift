@@ -113,16 +113,25 @@ struct OrbitPreview: UIViewRepresentable {
             scene.orbitZoomGlide(scale: 0.5, x: Double(at.x), y: Double(at.y), width: Double(view.bounds.width), height: Double(view.bounds.height))
         }
 
+        /// A finger on the map: back to the full rate at once, rather than at the still view's next frame.
+        @objc func touched(_ g: UIGestureRecognizer) {
+            (g.view as? MTKView)?.preferredFramesPerSecond = OrbitPreview.movingFps
+        }
+
         // Moving, pinching and twisting at once.
         func gestureRecognizer(_: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith _: UIGestureRecognizer) -> Bool { true }
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(scene: scene) }
 
+    /// Frames a second while the camera moves, and while it stands still (as the web's resort view).
+    static let movingFps = 60
+    static let stillFps = 20
+
     func makeUIView(context: Context) -> MTKView {
         let view = MTKView(frame: .zero, device: MTLCreateSystemDefaultDevice())
         view.colorPixelFormat = .bgra8Unorm
-        view.preferredFramesPerSecond = 60
+        view.preferredFramesPerSecond = Self.movingFps
         view.isMultipleTouchEnabled = true
         let c = context.coordinator
         let names = PlaceLabelsView(frame: view.bounds)
@@ -131,7 +140,13 @@ struct OrbitPreview: UIViewRepresentable {
         if let device = view.device {
             var drawn = false
             let onDrawn = onDrawn
-            c.renderer = DayRenderer(scene: scene, device: device) { [weak names] f in
+            c.renderer = DayRenderer(scene: scene, device: device) { [weak names, weak view] f in
+                // While the camera stands still only the chairs go round: stillFps is smooth enough for them
+                // (Frame's still), till a finger or a glide moves it.
+                let fps = f.still ? Self.stillFps : Self.movingFps
+                if let view, view.preferredFramesPerSecond != fps {
+                    if Thread.isMainThread { view.preferredFramesPerSecond = fps } else { DispatchQueue.main.async { view.preferredFramesPerSecond = fps } }
+                }
                 let labels = f.labels
                 if Thread.isMainThread { names?.labels = labels } else { DispatchQueue.main.async { names?.labels = labels } }
                 guard !drawn else { return }
@@ -154,6 +169,7 @@ struct OrbitPreview: UIViewRepresentable {
         tap.require(toFail: double)
         for g in [pan, pinch, twist, double, twoFingers, tap] as [UIGestureRecognizer] {
             g.delegate = c
+            g.addTarget(c, action: #selector(Coordinator.touched(_:)))
             view.addGestureRecognizer(g)
         }
         return view

@@ -19,7 +19,7 @@ use trailrider_core::props::{PisteTest, Prop, scatter_pines, scatter_props};
 use trailrider_core::ski::{LiftFacts, LiftInfo, Piste, PisteColour, PisteInfo, ResortView};
 use trailrider_core::sun::{sun_light, sun_position};
 use trailrider_core::terrain_look::terrain_look;
-use trailrider_core::towns::{self, PlaceClass, PlaceLabel, Road, RoadClass, Villages};
+use trailrider_core::towns::{self, PlaceClass, PlaceLabel, Road, Villages};
 use trailrider_core::{Activity, Day, DayKind, DayMeta};
 
 /// Which world the day is drawn in.
@@ -171,6 +171,10 @@ pub struct Frame {
     pub whereabout: i32,
     /// A resort on its own: the places' names to write over the land this frame, none on a day.
     pub labels: Vec<ScreenLabel>,
+    /// A resort on its own, its camera where it was the frame before and not on its way anywhere (no
+    /// glide, no turning by itself): only the chairs move, so the phone can draw it less often (the
+    /// web's resort view draws it at 20 fps) till a finger or a glide moves it. False on a day.
+    pub still: bool,
 }
 
 /// A place's name over the land, where it stands on the picture (density-independent pixels, as
@@ -213,6 +217,8 @@ struct Live {
     /// A zoom on its way (a double tap's, a two-finger tap's): what's left of it as a logarithm, round a point
     /// `x`, `y` of a picture `w` by `h`.
     glide: Option<Glide>,
+    /// A resort on its own: the camera and the picture's size as the last frame had them, for `still`.
+    drawn: Option<(View, f64, f64)>,
 }
 
 #[derive(Clone, Copy)]
@@ -502,6 +508,7 @@ impl Scene {
                 hold: Hold::default(),
                 touched: false,
                 first_distance: 0.0,
+                drawn: None,
                 glide: None,
             }),
             places: Whereabouts::default(),
@@ -560,42 +567,6 @@ fn road_shapes(
         })
         .collect()
 }
-
-/// The roads that matter round a resort: in a village or beside one, any road, its streets; else a
-/// tertiary road or bigger, or a minor one that reaches a lift's station (within `STATION_ROAD_M`), up
-/// to the treeline (look.json's `pines.treelineM`) or a little over the highest village, whichever is
-/// higher. Above it a road is mostly a closed pass or a summer lane, and a lane anywhere would be taken
-/// for a piste.
-fn valley_roads(
-    roads: &[Road],
-    villages: &Villages,
-    stations: &[trailrider_core::lift_scene::Station],
-    square: &towns::Square,
-    ground_at: &dyn Fn([f64; 2]) -> f64,
-) -> Vec<Road> {
-    let treeline_m = trailrider_core::look::look().pines.treeline_m;
-    let highest = villages.cells.iter().map(|&c| ground_at(c) + VILLAGE_ROAD_RISE_M).fold(f64::MIN, f64::max);
-    let ceiling = treeline_m.max(highest);
-    let by_station: Vec<bool> = roads
-        .iter()
-        .map(|road| {
-            road.class == RoadClass::Minor
-                && road.line.iter().any(|&p| {
-                    let [x, z] = square.ground(p);
-                    stations.iter().any(|s| (s.at[0] - x).hypot(s.at[2] - z) < STATION_ROAD_M)
-                })
-        })
-        .collect();
-    towns::kept(roads, |k, p| {
-        let at = square.ground(p);
-        villages.near(at) || ((roads[k].class > RoadClass::Minor || by_station[k]) && ground_at(at) <= ceiling)
-    })
-}
-
-/// A minor road this near a lift's station is its way there, and kept.
-const STATION_ROAD_M: f64 = 120.0;
-/// Roads go up this far over the highest village's cell, as far as it has roads.
-const VILLAGE_ROAD_RISE_M: f64 = 100.0;
 
 /// The villages as the piste map's areas, under the roads: each one's smoothed outline (Villages::outlines).
 fn village_shapes(villages: &Villages, half_m: f64, size: f64) -> Vec<PisteShape> {
@@ -1034,6 +1005,7 @@ impl Scene {
                 live.hold.at(&self.places, sample, playing, clip_now * 1000.0)
             },
             labels: Vec::new(),
+            still: false,
         }
     }
 
@@ -1310,7 +1282,8 @@ impl Scene {
             .collect();
         let ground_at = |[x, z]: [f64; 2]| grid.at(cx + x / ground_scale, cy + z / ground_scale);
         let square = towns::Square { origin: land.origin, unit_m: land.unit_m, centre, half, ground_scale };
-        let valley = valley_roads(roads, villages, &lifts.stations, &square, &ground_at);
+        let stations: Vec<[f64; 2]> = lifts.stations.iter().map(|s| [s.at[0], s.at[2]]).collect();
+        let valley = towns::valley_roads(roads, villages, &stations, &square, &ground_at);
         let mut under = village_shapes(villages, half_m, piste_px);
         under.extend(road_shapes(&valley, land.origin, land.unit_m, centre, half, ground_scale, piste_px));
         let pistes = (!painted.is_empty() || !under.is_empty()).then(|| {
@@ -1438,6 +1411,7 @@ impl Scene {
                 hold: Hold::default(),
                 touched: false,
                 first_distance: 0.0,
+                drawn: None,
                 glide: None,
             }),
         }
@@ -1484,6 +1458,8 @@ impl Scene {
             (light.dir, light.color)
         });
         let view = live.cam;
+        let still = live.glide.is_none() && (live.touched || r.turn == 0.0) && live.drawn == Some((view, w, h));
+        live.drawn = Some((view, w, h));
         Frame {
             view_proj: for_gl(view_projection(&view, w / h)),
             view_proj_unit_depth: view_projection(&view, w / h).iter().map(|&v| v as f32).collect(),
@@ -1508,6 +1484,7 @@ impl Scene {
             playing: true,
             whereabout: -1,
             labels: screen_labels(r, &view, w, h, live.wide_distance),
+            still,
         }
     }
 }

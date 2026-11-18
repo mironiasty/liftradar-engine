@@ -521,6 +521,46 @@ pub fn villages(buildings: &[Outline], areas: &[Outline], square: &Square) -> Vi
     Villages { cells: order.into_iter().map(middle).collect(), houses, set: kept }
 }
 
+/// The roads that matter round a resort: in a village or beside one, any road, its streets; else a
+/// tertiary road or bigger, or a minor one that reaches a lift's station (within `STATION_ROAD_M`), up
+/// to the treeline (look.json's `pines.treelineM`) or a little over the highest village, whichever is
+/// higher. Above it a road is mostly a closed pass or a summer lane, and a lane anywhere would be taken
+/// for a piste.
+///
+/// `stations` are the lifts' stations in ground metres from the land's middle (x east, z south), and
+/// `ground_at` the land's height there. The apps' scene (trailrider-ffi) and the web's resort viewer
+/// (trailrider-wasm) both paint these.
+pub fn valley_roads(
+    roads: &[Road],
+    villages: &Villages,
+    stations: &[[f64; 2]],
+    square: &Square,
+    ground_at: &dyn Fn([f64; 2]) -> f64,
+) -> Vec<Road> {
+    let treeline_m = crate::look::look().pines.treeline_m;
+    let highest = villages.cells.iter().map(|&c| ground_at(c) + VILLAGE_ROAD_RISE_M).fold(f64::MIN, f64::max);
+    let ceiling = treeline_m.max(highest);
+    let by_station: Vec<bool> = roads
+        .iter()
+        .map(|road| {
+            road.class == RoadClass::Minor
+                && road.line.iter().any(|&p| {
+                    let [x, z] = square.ground(p);
+                    stations.iter().any(|s| (s[0] - x).hypot(s[1] - z) < STATION_ROAD_M)
+                })
+        })
+        .collect();
+    kept(roads, |k, p| {
+        let at = square.ground(p);
+        villages.near(at) || ((roads[k].class > RoadClass::Minor || by_station[k]) && ground_at(at) <= ceiling)
+    })
+}
+
+/// A minor road this near a lift's station is its way there, and kept.
+const STATION_ROAD_M: f64 = 120.0;
+/// Roads go up this far over the highest village's cell, as far as it has roads.
+const VILLAGE_ROAD_RISE_M: f64 = 100.0;
+
 /// A place's name to show over the land, where it stands in ground metres from the middle.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PlaceLabel {

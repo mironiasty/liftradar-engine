@@ -550,8 +550,8 @@ export function createSolidPropStage(pines: Pine[], unit: () => number, ride = f
       const houseLayers = kit.houses.map((name, roof) => {
         const mine = built.filter((p) => roofOf(p.shade) === roof);
         const layer = createMeshLayer(root, model(name), mine.length, unit, depthFormat);
-        mine.forEach(({ foot, size }) => {
-          layer.add({ at: foot, yaw: turn(foot), size: size / PROP_SIZE });
+        mine.forEach(({ foot, size, yaw }) => {
+          layer.add({ at: foot, yaw: yaw ?? turn(foot), size: size / PROP_SIZE });
         });
         return layer;
       });

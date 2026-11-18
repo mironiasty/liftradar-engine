@@ -8,13 +8,25 @@ import { LOOK } from './look.ts';
 const ORDER: PisteColour[] = ['green', 'blue', 'red', 'orange', 'black'];
 
 /**
+ * What goes on the picture under the pistes, in the same units: the villages' patches, and over them the
+ * roads that matter, the smaller first (towns.ts), as the apps paint them (trailrider-ffi scene.rs).
+ */
+export type UnderPistes = { villages: [number, number][][]; roads: { widthM: number; line: [number, number][] }[] };
+
+/** A village's patch: pale cream, which the land's shader washes the snow with only partly, so it stays light. */
+const VILLAGE_FILL = '#f6f0e6';
+/** A road: cleared tarmac, and its edge. */
+const ROAD_FILL = '#736f69';
+const ROAD_EDGE = '#4e4b47';
+
+/**
  * The pistes of `meta` over the square of half-width `half` (in the samples' units) around (cx, cy),
  * `size` pixels wide, north up, as the street map is. `groundScale` turns those units into metres on
- * the ground. Null when there are none.
+ * the ground. `under`: the villages and roads round a resort, painted first. Null when there's nothing.
  */
-export function paintPistes(meta: DayMeta, cx: number, cy: number, half: number, groundScale: number, size: number) {
-  const pistes = meta.pistes;
-  if (!pistes?.length) return null;
+export function paintPistes(meta: DayMeta, cx: number, cy: number, half: number, groundScale: number, size: number, under?: UnderPistes) {
+  const pistes = meta.pistes ?? [];
+  if (!pistes.length && !under?.villages.length && !under?.roads.length) return null;
   const canvas = new OffscreenCanvas(size, size);
   const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
   ctx.fillStyle = '#ffffff';
@@ -31,6 +43,23 @@ export function paintPistes(meta: DayMeta, cx: number, cy: number, half: number,
   };
   const width = (LOOK.pistes.widthM / groundScale) * px;
   ctx.lineJoin = ctx.lineCap = 'round';
+  for (const ring of under?.villages ?? []) {
+    path(ring, true);
+    ctx.fillStyle = ctx.strokeStyle = VILLAGE_FILL;
+    ctx.lineWidth = 1;
+    ctx.fill();
+    ctx.stroke();
+  }
+  for (const road of under?.roads ?? []) {
+    const w = (road.widthM / groundScale) * px;
+    path(road.line, false);
+    ctx.strokeStyle = ROAD_EDGE;
+    ctx.lineWidth = Math.max(2, w * 1.3);
+    ctx.stroke();
+    ctx.strokeStyle = ROAD_FILL;
+    ctx.lineWidth = Math.max(1.5, w);
+    ctx.stroke();
+  }
   const byColour = (piste: Piste) => ORDER.indexOf(piste.colour);
   for (const piste of [...pistes].sort((a, b) => byColour(a) - byColour(b))) {
     const fill = LOOK.pistes[piste.colour];

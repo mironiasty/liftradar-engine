@@ -12,7 +12,7 @@ export type Pylon = { foot: Vec3; top: Vec3; side: Vec3; yaw: number; pitch?: nu
 export type Station = { at: Vec3; yaw: number; pitch?: number; middle?: boolean; variant?: number }; // middle: two lifts meet here; variant: which of its kind's
 /** A model standing on its own on a resort's land (the core's lift_scene::Mark), facing (+z) `yaw`. */
 export type Mark = { at: Vec3; yaw: number; model: ModelName };
-export type Pine = { foot: Vec3; size: number; house?: boolean; shade?: number }; // or a house, with its roof shade, 0 to 1
+export type Pine = { foot: Vec3; size: number; house?: boolean; shade?: number; yaw?: number }; // or a house, with its roof shade, 0 to 1, and its own turn if it has one
 /** The kinds of lift there are models for (meshes.ts LIFT_KITS). */
 export type LiftType = 'chair' | 'gondola' | 'tbar' | 'platter' | 'jbar' | 'ropetow' | 'carpet' | 'tram' | 'funicular';
 

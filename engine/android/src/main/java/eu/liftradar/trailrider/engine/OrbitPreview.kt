@@ -71,7 +71,16 @@ fun OrbitPreview(
                     var drawn = false
                     val surface = this
                     var shown = emptyList<ScreenLabel>()
+                    val redraw = Runnable { requestRender() }
                     setRenderer(DayRenderer(scene, density) { f ->
+                        // Drawn again at once while the camera moves; while it stands still only the chairs
+                        // go round, STILL_MS later is smooth enough for them (Frame's still), till a finger moves it.
+                        if (f.still) {
+                            surface.removeCallbacks(redraw)
+                            surface.postDelayed(redraw, STILL_MS)
+                        } else {
+                            surface.requestRender()
+                        }
                         if (f.labels != shown) {
                             shown = f.labels
                             val now = shown
@@ -82,8 +91,12 @@ fun OrbitPreview(
                             surface.post { onDrawn?.invoke() }
                         }
                     })
-                    renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
-                    setOnTouchListener(OrbitTouches(scene, density, context) { onPick })
+                    renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
+                    val touches = OrbitTouches(scene, density, context) { onPick }
+                    setOnTouchListener { v, e ->
+                        requestRender()
+                        touches.onTouch(v, e)
+                    }
                     view[0] = this
                 }
             },
@@ -95,7 +108,8 @@ fun OrbitPreview(
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_PAUSE -> view[0]?.onPause()
-                Lifecycle.Event.ON_RESUME -> view[0]?.onResume()
+                // Drawing again, which keeps itself going (STILL_MS).
+                Lifecycle.Event.ON_RESUME -> view[0]?.run { onResume(); requestRender() }
                 else -> {}
             }
         }
@@ -106,6 +120,9 @@ fun OrbitPreview(
         }
     }
 }
+
+/** While the camera stands still, a frame this often (20 a second, as the web's resort view). */
+private const val STILL_MS = 50L
 
 /** The places' names over the land, each in a pale pill centred where the core says (density-independent pixels). */
 @Composable

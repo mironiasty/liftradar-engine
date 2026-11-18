@@ -23,6 +23,7 @@ import { createDayScene } from './scene.ts';
 import type { Vec3 } from './stage.ts';
 import { sunLight, sunPosition } from './sun.ts';
 import { loadHeightGrid } from './terrain.ts';
+import { buildTowns, fetchTowns, type ScreenLabel, screenLabels } from './towns.ts';
 
 export interface ResortViewOptions {
   /** `<country>/<id>`, as liftradar has it. */
@@ -47,8 +48,10 @@ export interface ResortViewOptions {
   /** Turns of the camera a minute until it's touched; 0 stands still. */
   turnsPerMinute?: number;
   onStatus(status: 'tiles' | 'terrain' | 'ready' | { error: string }): void;
-  /** Once ready: what was found, for the page to show. */
-  onInfo?(info: { name: string; lifts: number; pistes: number; halfM: number }): void;
+  /** Once ready: what was found, for the page to show; `towns` when OpenFreeMap's villages and roads are drawn (their credit goes with it). */
+  onInfo?(info: { name: string; lifts: number; pistes: number; halfM: number; towns: boolean }): void;
+  /** The places' names to write over the canvas, when they change (as the camera moves): each centred at its `x, y` (CSS pixels). */
+  onLabels?(labels: ScreenLabel[]): void;
   /** A click (not a drag) on a lift or piste, where on the canvas in CSS pixels; null on neither. */
   onPick?(picked: ResortPick | null): void;
   /** While something is picked, where the point of it that was clicked is now on the canvas, when the
@@ -79,6 +82,10 @@ export interface ResortView {
 }
 
 const GLIDE_S = 0.25; // the + and − and north glide this fast to where they go
+// Drawn at the screen's rate while the camera moves. While it stands still only the chairs go round, and
+// this many frames a second is smooth enough for them at a fraction of the work (the fans and the battery
+// noticed); none at all while the canvas is out of view.
+const IDLE_FPS = 20;
 const ZOOM_RANGE = [0.02, 4]; // ...never closer or further than this many times the first view's distance
 
 /** What the core makes of a resort on its tiles (ski::ResortView): its land, outline, lifts and pistes. */
@@ -142,6 +149,8 @@ export function createResortViewer(canvas: HTMLCanvasElement, options: ResortVie
     const liftM = options.liftM ?? R.liftM;
     const resort = await loadResort(options.resort, options.marginM ?? R.marginM, options.base);
     if (destroyed) return;
+    // The towns round it, while the land loads (towns.ts); without them (offline, OpenFreeMap down) it's drawn bare.
+    const townTiles = fetchTowns(resort.land).catch(() => null);
 
     // The land the core worked out: square round the outline, in local units from its north-west corner.
     const { land } = resort;
@@ -174,20 +183,40 @@ export function createResortViewer(canvas: HTMLCanvasElement, options: ResortVie
       idleRate: options.idleRate ?? R.idleRate,
     });
     cleanups.push(lifts.free);
+    const fetched = await townTiles;
+    if (destroyed) return fetched?.free();
+    const towns =
+      fetched &&
+      buildTowns(
+        fetched,
+        resort.land,
+        grid,
+        lifts.stations.map((s) => s.at),
+      );
+    fetched?.free();
+    // The villages and roads in the pistes' picture, in its units, under the pistes.
+    const inPicture = ([x, z]: [number, number]): [number, number] => [cx + x / groundScale, cy + z / groundScale];
+    const under = towns
+      ? {
+          villages: towns.villages.map((ring) => ring.map(inPicture)),
+          roads: towns.roads.map((r) => ({ widthM: r.widthM, line: r.line.map(inPicture) })),
+        }
+      : undefined;
+    const houses = towns?.houses ?? [];
     // On the snow, the pistes but their tunnels' stretches: the trees grow over those.
     const open = lifts.openPistes ?? pistes;
-    const pisteMap = paintPistes(lifts.openPistes ? { ...meta, pistes: open } : meta, cx, cy, half, groundScale, R.pisteMapPx);
+    const pisteMap = paintPistes(lifts.openPistes ? { ...meta, pistes: open } : meta, cx, cy, half, groundScale, R.pisteMapPx, under);
     const pines = scatterPines(
       grid,
       none,
-      lifts.paths,
+      [...lifts.paths, ...houses.map((h) => h.foot)],
       groundScale,
       treeM,
       0,
       open.length ? { pistes: open, centre: [cx, cy], groundScale, pixelM: (2 * halfM) / R.pisteMapPx } : undefined,
     );
     const stage = withLift(
-      createSolidPropStage(pines, () => treeM, false, REALISTIC_PROPS),
+      createSolidPropStage([...pines, ...houses], () => treeM, false, REALISTIC_PROPS),
       withMarks(createLiftsStage(lifts.parts, liftM, 'realistic'), lifts.marks, liftM),
     );
     // No route: one point, far off, and a run that never starts, so nothing of it is drawn.
@@ -355,15 +384,26 @@ export function createResortViewer(canvas: HTMLCanvasElement, options: ResortVie
       },
     };
     let turned = Number.POSITIVE_INFINITY; // the turn last said: none yet, so the first frame says it
-    options.onInfo?.({ name: resort.name, lifts: resortLifts.length, pistes: pistes.length, halfM });
+    options.onInfo?.({ name: resort.name, lifts: resortLifts.length, pistes: pistes.length, halfM, towns: Boolean(towns) });
+    const labels = towns?.labels ?? [];
+    let written = '';
     options.onStatus('ready');
 
     const turn = ((options.turnsPerMinute ?? R.turnsPerMinute) * 2 * Math.PI) / 60;
     const hourAt = () => (REAL.hour >= 0 ? REAL.hour : R.hour) * 3600;
     let last = performance.now();
     let t = 0;
+    let visible = true;
+    const watch = new IntersectionObserver(([entry]) => {
+      visible = entry?.isIntersecting ?? true;
+    });
+    watch.observe(canvas);
+    cleanups.push(() => watch.disconnect());
+    let pose = ''; // the camera and the canvas's size, as last drawn
+    let drawnAt = Number.NEGATIVE_INFINITY;
     const frame = (now: number) => {
       if (destroyed) return;
+      frameId = requestAnimationFrame(frame);
       const dt = Math.min((now - last) / 1000, 0.1);
       last = now;
       t += dt;
@@ -382,10 +422,25 @@ export function createResortViewer(canvas: HTMLCanvasElement, options: ResortVie
       }
       const w = canvas.clientWidth,
         h = canvas.clientHeight;
-      const { viewProj, eye } = cameraMatrices(cam, w / h);
+      const at = `${cam.target.join()} ${cam.distance} ${cam.yaw} ${cam.pitch} ${w} ${h}`;
+      const moved = at !== pose;
+      if (!visible || (!moved && now - drawnAt < 1000 / IDLE_FPS - 2)) return;
+      const since = Math.min((now - drawnAt) / 1000, 0.1);
+      drawnAt = now;
+      pose = at;
+      const { viewProj, eye, raw } = cameraMatrices(cam, w / h);
+      // The names only move with the camera.
+      if (moved && labels.length && options.onLabels) {
+        const shown = screenLabels(labels, raw, [eye.x, eye.y, eye.z], w, h, wideDistance, heightAt);
+        const key = JSON.stringify(shown);
+        if (key !== written) {
+          written = key;
+          options.onLabels(shown);
+        }
+      }
       const sun = sunPosition(meta.date, lat, lng, hourAt(), meta.utc_offset_s / 3600);
       stage.clear();
-      lifts.placeChairs(stage, t, 0, t, true, dt);
+      lifts.placeChairs(stage, t, 0, t, true, since);
       follow();
       scene.render(
         {
@@ -416,7 +471,6 @@ export function createResortViewer(canvas: HTMLCanvasElement, options: ResortVie
         [],
         now / 1000,
       );
-      frameId = requestAnimationFrame(frame);
     };
     frameId = requestAnimationFrame(frame);
   };

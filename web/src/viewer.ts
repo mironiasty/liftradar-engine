@@ -14,8 +14,17 @@ export interface MountOptions {
   /** The site the ski tiles come from: https://liftradar.eu when unset. */
   base?: string;
   onStatus?(status: ResortStatus): void;
-  /** Once ready: the resort's name as the tiles have it, and how many lifts and pistes are drawn. */
-  onInfo?(info: { name: string; lifts: number; pistes: number }): void;
+  /**
+   * Once ready: the resort's name as the tiles have it, how many lifts and pistes are drawn, and whether
+   * the villages and roads round it are (from OpenFreeMap: credit OpenFreeMap, © OpenMapTiles, © OpenStreetMap contributors).
+   */
+  onInfo?(info: { name: string; lifts: number; pistes: number; towns: boolean }): void;
+  /**
+   * The places' names to write over the canvas, whenever they change as the camera moves: each centred
+   * at `x, y` (CSS pixels on the canvas), `major` for a village or bigger (the apps write it larger, in a
+   * pale pill). Not told without towns.
+   */
+  onLabels?(labels: PlaceLabel[]): void;
   /** A click (not a drag) on a lift or piste, null on neither. */
   onPick?(picked: Picked | null): void;
   /** While something is picked, where its clicked point now is on the canvas, as the camera moves; null while off it. */
@@ -33,6 +42,9 @@ export type Picked = { x: number; y: number } & (
   | ({ kind: 'lift'; type?: string; seats?: number; capacity?: number; tunnel?: boolean } & LiftInfo)
   | ({ kind: 'piste'; colour: string } & PisteInfo)
 );
+
+/** A place's name over the land. */
+export type PlaceLabel = { name: string; x: number; y: number; major: boolean };
 
 export interface MountedResort {
   /** Glides `by` times closer (below 1 further back), as a map's + and − do. */
@@ -59,7 +71,8 @@ export function mountResort(canvas: HTMLCanvasElement, options: MountOptions): M
     resort: options.resort,
     ...(options.base ? { base: options.base } : {}),
     onStatus: (status) => options.onStatus?.(status),
-    onInfo: ({ name, lifts, pistes }) => options.onInfo?.({ name, lifts, pistes }),
+    onInfo: ({ name, lifts, pistes, towns }) => options.onInfo?.({ name, lifts, pistes, towns }),
+    ...(options.onLabels ? { onLabels: (labels: PlaceLabel[]) => options.onLabels?.(labels) } : {}),
     onPickMove: (at) => options.onPickMove?.(at),
     onTurn: (yaw) => options.onTurn?.(yaw),
     onPick: (picked) => {
