@@ -12,6 +12,8 @@ struct OrbitPreview: UIViewRepresentable {
     /// Once the first frame is on screen, on the main thread: until then the GPU is still getting it ready.
     var onDrawn: (() -> Void)?
     var onPick: ((Picked?) -> Void)?
+    /// When a finger starts moving the camera (a drag, a pinch or a twist; not a tap), on the main thread.
+    var onMove: (() -> Void)?
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         /// What two fingers are doing, once they've moved enough to tell: tipping the view (both up or down,
@@ -21,6 +23,7 @@ struct OrbitPreview: UIViewRepresentable {
         let scene: Scene
         var renderer: DayRenderer?
         var onPick: ((Picked?) -> Void)?
+        var onMove: (() -> Void)?
         private var lastPan = CGPoint.zero
         private var lastTouches = 0
         private var lastPinch: CGFloat = 1
@@ -116,6 +119,7 @@ struct OrbitPreview: UIViewRepresentable {
         /// A finger on the map: back to the full rate at once, rather than at the still view's next frame.
         @objc func touched(_ g: UIGestureRecognizer) {
             (g.view as? MTKView)?.preferredFramesPerSecond = OrbitPreview.movingFps
+            if g.state == .began, !(g is UITapGestureRecognizer) { onMove?() }
         }
 
         // Moving, pinching and twisting at once.
@@ -156,6 +160,7 @@ struct OrbitPreview: UIViewRepresentable {
         }
         view.delegate = c.renderer
         c.onPick = onPick
+        c.onMove = onMove
         let pan = UIPanGestureRecognizer(target: c, action: #selector(Coordinator.panned(_:)))
         pan.maximumNumberOfTouches = 2
         let pinch = UIPinchGestureRecognizer(target: c, action: #selector(Coordinator.pinched(_:)))
@@ -177,6 +182,7 @@ struct OrbitPreview: UIViewRepresentable {
 
     func updateUIView(_ view: MTKView, context: Context) {
         context.coordinator.onPick = onPick
+        context.coordinator.onMove = onMove
     }
 }
 

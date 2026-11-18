@@ -54,6 +54,8 @@ fun OrbitPreview(
     modifier: Modifier = Modifier,
     /** Once the first frame is on screen, on the main thread: until then the GPU is still getting it ready. */
     onDrawn: (() -> Unit)? = null,
+    /** When a finger starts moving the camera (a drag, a pinch or a twist; not a tap), on the main thread. */
+    onMove: (() -> Unit)? = null,
     onPick: ((Picked?) -> Unit)? = null,
 ) {
     val density = LocalDensity.current.density
@@ -92,7 +94,7 @@ fun OrbitPreview(
                         }
                     })
                     renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
-                    val touches = OrbitTouches(scene, density, context) { onPick }
+                    val touches = OrbitTouches(scene, density, context, { onMove }) { onPick }
                     setOnTouchListener { v, e ->
                         requestRender()
                         touches.onTouch(v, e)
@@ -156,6 +158,7 @@ private class OrbitTouches(
     private val scene: Scene,
     private val density: Float,
     context: android.content.Context,
+    private val onMove: () -> (() -> Unit)?,
     private val onPick: () -> ((Picked?) -> Unit)?,
 ) : android.view.View.OnTouchListener {
     /** What two fingers are doing, once they've moved enough to tell: tipping the view (both up or down, side by
@@ -175,6 +178,11 @@ private class OrbitTouches(
     /** A two-finger tap: when the second finger went down, and whether the fingers then moved or pinched. */
     private var twoDownAt = 0L
     private var twoMoved = false
+    /** Where the first finger went down, and whether the fingers have since moved the camera (told once to onMove). */
+    private var downX = 0f
+    private var downY = 0f
+    private var moving = false
+    private val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
 
     private val pinch = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
         override fun onScale(detector: ScaleGestureDetector): Boolean {
@@ -218,6 +226,12 @@ private class OrbitTouches(
         y /= count
         val angle = if (count >= 2) atan2((e.getY(1) - e.getY(0)).toDouble(), (e.getX(1) - e.getX(0)).toDouble()) else 0.0
         when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = x
+                downY = y
+                moving = false
+                twoMoved = false
+            }
             MotionEvent.ACTION_POINTER_DOWN -> if (count == 2) {
                 two = Two.UNDECIDED
                 twoStart = floatArrayOf(e.getX(0), e.getY(0), e.getX(1), e.getY(1))
@@ -261,6 +275,12 @@ private class OrbitTouches(
                     }
                 }
             }
+        }
+        if (!moving && e.actionMasked == MotionEvent.ACTION_MOVE &&
+            (twoMoved || (count == 1 && hypot(x - downX, y - downY) > slop))
+        ) {
+            moving = true
+            onMove()?.invoke()
         }
         // A finger more or less moves the middle: start again from where it now is, so the land doesn't jump.
         lastX = x
