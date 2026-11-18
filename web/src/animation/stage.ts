@@ -8,7 +8,7 @@ import type { ModelLookValue } from './realistic.ts';
 export type Vec3 = readonly [number, number, number];
 
 export type Pylon = { foot: Vec3; top: Vec3; side: Vec3; yaw: number; pitch?: number }; // side: half the way to a cable; pitch: a magic carpet's belt up the slope
-export type Station = { at: Vec3; yaw: number; pitch?: number; middle?: boolean; variant?: number }; // middle: two lifts meet here; variant: which of its kind's
+export type Station = { at: Vec3; yaw: number; pitch?: number; middle?: boolean; exit?: boolean; variant?: number }; // middle: two lifts meet here; exit: not a station, the lift goes on past the land's edge this way; variant: which of its kind's
 export type Pine = { foot: Vec3; size: number; house?: boolean; shade?: number }; // or a house, with its roof shade, 0 to 1
 /** The kinds of lift there are models for (meshes.ts LIFT_KITS). */
 export type LiftType = 'chair' | 'gondola' | 'tbar' | 'platter' | 'jbar' | 'ropetow' | 'carpet' | 'tram' | 'funicular';

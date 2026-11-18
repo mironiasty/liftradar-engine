@@ -13,6 +13,7 @@ use super::shapes::{Mesh, Shapes, build, build_with};
 use crate::lift_scene::WIDE_GAP;
 use crate::lift_scene::{CARPET_HEIGHT, CARPET_PIECE, RAIL_HEIGHT, ROPE_TOW_GAP, ROPE_TOW_HEIGHT, TRACK_PIECE, TRAM_GAP, TRAM_HEIGHT};
 use crate::look::look;
+use crate::ski::LiftKind;
 use std::f64::consts::PI;
 
 use super::lift::SEAT_Y;
@@ -88,6 +89,24 @@ const SMALL_CABIN: Cabin = Cabin { half: 4.6, depth: 4.8, floor: -19.2, sill: 0.
 const BIG_CABIN: Cabin = Cabin { half: 6.6, depth: 6.8, floor: -22.6, sill: 0.0, roof: -6.4 };
 const LARGE_CABIN: Cabin = Cabin { half: 7.2, depth: 7.8, floor: -23.6, sill: 0.0, roof: -6.5 }; // the hanger bends at -3.6: the roof keeps below it
 
+/// How far below the cable a lift's carriers reach, in model units, to the bottom of a cabin's
+/// floor pan or a chair's footrests (lift_scene keeps the cables this high over the land).
+pub fn carrier_reach(kind: LiftKind, variant: u8) -> f64 {
+    let cabin = |c: &Cabin| -c.floor + CABIN_PAN;
+    let chair = -(SEAT_Y - 4.8) + 0.36;
+    match (kind, variant) {
+        (LiftKind::Gondola, 1) => cabin(&SMALL_CABIN),
+        (LiftKind::Gondola, 2) => cabin(&BIG_CABIN),
+        (LiftKind::Gondola, 3) => cabin(&LARGE_CABIN),
+        (LiftKind::Gondola, 4) => cabin(&CABIN).max(chair), // cabins among chairs
+        (LiftKind::Gondola, _) => cabin(&CABIN),
+        _ => chair,
+    }
+}
+
+/// How far a cabin's floor pan reaches below its floor.
+const CABIN_PAN: f64 = 1.4;
+
 /// The gondola in a `cabin` of its size (its sill is the gondola's own, low).
 fn draw_gondola_of(s: Shapes, skis: bool, cabin: &Cabin) {
     let w = cabin.half;
@@ -99,7 +118,7 @@ fn draw_gondola_of(s: Shapes, skis: bool, cabin: &Cabin) {
     s.bx([-1.2, roof + 1.2, -3.8], [1.2, roof + 2.2, 3.8], "liftSteel", 0.4);
     // Roof, rounded, and the floor pan.
     s.bx([-w - 0.2, roof - 0.6, -d - 0.2], [w + 0.2, roof + 1.3, d + 0.2], "liftCabin", 1.4);
-    s.bx([-w, floor - 1.4, -d], [w, sill, d], "liftCabin", 1.5);
+    s.bx([-w, floor - CABIN_PAN, -d], [w, sill, d], "liftCabin", 1.5);
     s.bx([-w - 0.1, sill - 1.2, -d - 0.1], [w + 0.1, sill - 0.3, d + 0.1], "liftAccent", 0.3);
     // Glass all round between thin corner posts.
     s.bx([-w + 0.1, sill, -d + 0.1], [w - 0.1, roof - 0.5, d - 0.1], "liftGlass", 1.2);
@@ -635,4 +654,24 @@ fn draw_rail_station(s: Shapes) {
 }
 pub fn rail_station() -> Mesh {
     build(draw_rail_station)
+}
+
+/// Where a lift goes on past the land's edge: a tall post topped by a red arrow pointing on (+z) the
+/// way it goes, its foot on the ground. The arrow is two, one flat and one upright, so it shows from
+/// above and from the side, whichever way it's seen.
+fn draw_lift_exit(s: Shapes) {
+    const K: f64 = 1.7; // as big as a gondola's pylon, to be seen from the resort's wide view
+    const TOP: f64 = 46.0 * K;
+    let head = [[-11.0 * K, 5.0 * K], [11.0 * K, 5.0 * K], [0.0, 24.0 * K]];
+    s.lathe([0.0, -1.0, 0.0], [0.0, 1.0, 0.0], &[[0.0, 0.0], [3.2 * K, 0.0], [3.2 * K, 2.2 * K], [0.0, 2.2 * K]], "liftConcrete", 12);
+    s.rod([0.0, 0.0, 0.0], [0.0, TOP + 8.0 * K, 0.0], 1.1 * K, "liftSteel");
+    // Flat: the shaft, and its head tipped down into the level.
+    s.bx([-5.0 * K, TOP - 0.6, -18.0 * K], [5.0 * K, TOP + 0.6, 5.0 * K], "liftAccent", 0.6);
+    s.turned(0.0, [0.0, TOP, 0.0], PI / 2.0).prism(&head, -0.6, 0.6, "liftAccent");
+    // Upright: the same, stood on edge along it.
+    s.bx([-0.6, TOP - 5.0 * K, -18.0 * K], [0.6, TOP + 5.0 * K, 5.0 * K], "liftAccent", 0.6);
+    s.turned(-PI / 2.0, [0.0, TOP, 0.0], 0.0).prism(&[[5.0 * K, -11.0 * K], [24.0 * K, 0.0], [5.0 * K, 11.0 * K]], -0.6, 0.6, "liftAccent");
+}
+pub fn lift_exit() -> Mesh {
+    build(draw_lift_exit)
 }

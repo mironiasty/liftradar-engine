@@ -293,6 +293,8 @@ pub struct Picked {
 /// How near a tap must be to a lift's line, then a piste's, in density-independent pixels (the web's resortPick.ts).
 const PICK_LIFT_PX: f64 = 12.0;
 const PICK_PISTE_PX: f64 = 9.0;
+/// The model that says where a lift goes on past the land's edge (lift_scene::Station::exit).
+const LIFT_EXIT: &str = "realLiftExit";
 
 /// A day ready to draw. Its getters are for uploading once; `frame` moves it on.
 #[derive(uniffi::Object)]
@@ -397,7 +399,13 @@ impl Scene {
             }
             for station in &lifts.stations {
                 let kit = lift_look(station.kind, station.variant, world);
-                let mesh = if station.middle { kit.middle_station } else { kit.station };
+                let mesh = if station.exit {
+                    LIFT_EXIT
+                } else if station.middle {
+                    kit.middle_station
+                } else {
+                    kit.station
+                };
                 put(mesh, false, instance(station.at, station.yaw, station.pitch.unwrap_or(0.0), 0.0, 1.0));
             }
         }
@@ -936,11 +944,8 @@ impl Scene {
             }
             holds
         };
-        let piste = nearest(
-            &mut r.piste_lines.iter().enumerate().filter_map(|(k, l)| l.as_ref().map(|l| (k, distance(l)))),
-            PICK_PISTE_PX,
-        )
-        .or_else(|| r.piste_rings.iter().position(|ring| ring.as_ref().is_some_and(|ring| inside(ring))))?;
+        let piste = nearest(&mut r.piste_lines.iter().enumerate().filter_map(|(k, l)| l.as_ref().map(|l| (k, distance(l)))), PICK_PISTE_PX)
+            .or_else(|| r.piste_rings.iter().position(|ring| ring.as_ref().is_some_and(|ring| inside(ring))))?;
         let (colour, info) = &r.pistes[piste];
         Some(Picked {
             kind: PickedKind::Piste,
@@ -1078,7 +1083,13 @@ impl Scene {
         }
         for station in &lifts.stations {
             let kit = lift_look(station.kind, station.variant, world);
-            let mesh = if station.middle { kit.middle_station } else { kit.station };
+            let mesh = if station.exit {
+                LIFT_EXIT
+            } else if station.middle {
+                kit.middle_station
+            } else {
+                kit.station
+            };
             put(mesh, false, instance(station.at, station.yaw, station.pitch.unwrap_or(0.0), 0.0, 1.0));
         }
         let kit = prop_kit(world);
@@ -1145,8 +1156,11 @@ impl Scene {
         let lift_lines: Vec<Vec<[f64; 3]>> =
             view.lifts.iter().map(|l| along(if l.path.is_empty() { &l.line } else { &l.path }, lift_up)).collect();
         let piste_lines: Vec<Option<Vec<[f64; 3]>>> = view.pistes.iter().map(|p| p.line.as_ref().map(|l| along(l, 0.0))).collect();
-        let piste_rings: Vec<Option<Vec<[f64; 3]>>> =
-            view.pistes.iter().map(|p| p.areas.as_ref().and_then(|a| a.first()).map(|ring| ring.iter().map(|&q| on_land(q)).collect())).collect();
+        let piste_rings: Vec<Option<Vec<[f64; 3]>>> = view
+            .pistes
+            .iter()
+            .map(|p| p.areas.as_ref().and_then(|a| a.first()).map(|ring| ring.iter().map(|&q| on_land(q)).collect()))
+            .collect();
         let pick_lifts = view.lifts.iter().map(|l| l.facts.clone()).zip(view.lift_info.iter().cloned()).collect();
         let pick_pistes = view.pistes.iter().map(|p| p.colour).zip(view.piste_info.iter().cloned()).collect();
         let resort = ResortFrame {

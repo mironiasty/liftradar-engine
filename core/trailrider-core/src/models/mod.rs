@@ -22,6 +22,7 @@ mod skier;
 mod snowboarder;
 
 pub use lift::{SEAT_X, SEAT_Y};
+pub use realistic_lift::carrier_reach;
 pub use rig::{Figure, FigurePose, M4};
 pub use scenery::PROP_SIZE;
 pub use shapes::{MESH_FLOATS, Mesh, slot};
@@ -30,7 +31,7 @@ use crate::math::Vec3;
 use parts::{FANTASY, MODERN};
 
 /// Every model that stands still or moves whole, by name.
-pub const MESHES: [&str; 99] = [
+pub const MESHES: [&str; 100] = [
     "chair",
     "riddenChair",
     "gondola",
@@ -130,6 +131,7 @@ pub const MESHES: [&str; 99] = [
     "realRailStation",
     "realCarpetRib",
     "realCarpetGallery",
+    "realLiftExit",
 ];
 
 /// A model by its name in MESHES.
@@ -234,6 +236,7 @@ pub fn mesh(name: &str) -> Option<Mesh> {
         "realRailStation" => realistic_lift::rail_station(),
         "realCarpetRib" => realistic_lift::carpet_rib(),
         "realCarpetGallery" => realistic_lift::carpet_gallery(),
+        "realLiftExit" => realistic_lift::lift_exit(),
         _ => return None,
     })
 }

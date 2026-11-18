@@ -341,11 +341,14 @@ export function createLiftStage(
       const stationLayer = createMeshLayer(root, model(kit.station), stations.length, unit, depthFormat);
       const middleLayer = createMeshLayer(root, model(kit.middleStation), stations.length, unit, depthFormat);
       const fixed = [pylonLayer, stationLayer, middleLayer];
+      const exits = stations.filter((s) => s.exit);
+      const exitLayer = exits.length ? createMeshLayer(root, model('realLiftExit'), exits.length, unit, depthFormat) : null;
+      if (exitLayer) fixed.push(exitLayer);
       pylons.forEach(({ foot, top, yaw, pitch }) => {
         pylonLayer.add({ at: top, yaw, pitch, stretch: (top[1] - foot[1]) / unit - LOOK.lift3d.cableHeight });
       });
-      stations.forEach(({ at, yaw, pitch, middle }) => {
-        (middle ? middleLayer : stationLayer).add({ at, yaw, pitch });
+      stations.forEach(({ at, yaw, pitch, middle, exit }) => {
+        (exit ? exitLayer! : middle ? middleLayer : stationLayer).add({ at, yaw, pitch });
       });
       if (cable.length) {
         const cableLayer = createMeshLayer(root, cableLoop(cable, kit.rope), 1, unit, depthFormat);

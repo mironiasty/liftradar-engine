@@ -211,7 +211,11 @@ fn a_resort_stands_on_its_own() {
     assert!(scene.pistes().is_some_and(|p| !p.shapes.is_empty()), "the pistes on the snow");
     assert!(!floats(&scene.cables()).is_empty(), "cables");
     assert!(scene.layers().iter().any(|l| l.sizing == trailrider_ffi::Sizing::Prop), "trees");
-    assert!(scene.layers().iter().any(|l| l.mesh.contains("ylon")), "pylons: {:?}", scene.layers().iter().map(|l| &l.mesh).collect::<Vec<_>>());
+    assert!(
+        scene.layers().iter().any(|l| l.mesh.contains("ylon")),
+        "pylons: {:?}",
+        scene.layers().iter().map(|l| &l.mesh).collect::<Vec<_>>()
+    );
     for layer in scene.layers() {
         assert!(!scene.mesh(layer.mesh.clone()).is_empty(), "{} is built", layer.mesh);
     }
@@ -260,7 +264,8 @@ fn a_resort_stands_on_its_own() {
 
     // Taps all over the picture find lifts, with their length, and pistes, with their colour.
     use trailrider_ffi::PickedKind;
-    let picks: Vec<_> = (0..40).flat_map(|i| (0..80).map(move |j| (f64::from(i) * 10.0, f64::from(j) * 10.0)))
+    let picks: Vec<_> = (0..40)
+        .flat_map(|i| (0..80).map(move |j| (f64::from(i) * 10.0, f64::from(j) * 10.0)))
         .filter_map(|(x, y)| scene.pick(x, y, 400.0, 800.0))
         .collect();
     let lift = picks.iter().find(|p| p.kind == PickedKind::Lift).expect("a lift under some tap");

@@ -7,6 +7,7 @@ use crate::DayMeta;
 use crate::heights::HeightGrid;
 use crate::look::look;
 use crate::math::{Vec3, js_round};
+use crate::models::carrier_reach;
 use crate::samples::{Samples, lift_stretches};
 use crate::ski::{LiftFacts, LiftKind, RecognisedLift};
 use serde::Serialize;
@@ -33,6 +34,12 @@ const TRAM_CLEAR: f64 = 0.8; // ...standing where its ropes would come closer th
 const TRAM_TOWERS: usize = 8; // ...at most this many
 const TRAM_SAG: f64 = 0.035; // its ropes sag this part of a span in the span's middle
 const TRAM_SAMPLES: usize = 160; // where along it the ropes' clearance is looked at
+const EXIT_IN_M: f64 = 60.0; // a lift going on past the land's edge says so this far inside it
+const HUNG_CLEAR: f64 = 1.5; // a chair's or cabin's lowest point keeps this many model units over the land (LiftStyle::follow_ground)
+const HUNG_SAMPLE_M: f64 = 5.0; // ...looked at this many metres apart along the lift
+const HUNG_NEAR: f64 = 2.0; // ...but not within this many times cable_height of a station, whose cable comes in as it is
+const HUNG_TALLEST: f64 = 4.0; // where it wouldn't, the pylons either side are raised, up to this many times cable_height; past that a pylon is added
+const HUNG_EXTRA: usize = 256; // ...at most this many times
 const PASSING_HALF: f64 = 0.07; // a funicular's passing loop: this part of its line each side of the middle,
 const PASSING_EASE: f64 = 0.05; // ...and this part either end of it, where its tracks part and meet again
 const DASHES_M: f64 = 4.0; // a tunnel's dashes, this many times cable_height long (and the gaps between them)
@@ -243,6 +250,9 @@ pub struct Station {
     pub pitch: Option<f64>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub middle: bool,
+    /// Not a station: where the lift goes on past the land's edge (exits), its yaw the way it goes.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub exit: bool,
     pub kind: LiftKind,
     /// Which of its kind's (variant_of).
     #[serde(default, skip_serializing_if = "is_first")]
@@ -413,7 +423,8 @@ struct Lift {
     spans: usize,
     /// Its track, where it bends (Line::path).
     path: Option<Path>,
-    /// An aerial tramway's ropes: [f, height] at its stations and towers, bottom first (tram_knots). Empty for the others.
+    /// Its cable's [f, height] at its stations and pylons, bottom first: an aerial tramway's ropes
+    /// (tram_knots), or a chairlift's or gondola's following the ground (hung_knots). Empty for the others.
     knots: Vec<[f64; 2]>,
     /// How far its cable runs while a shuttle's cars wait at each end.
     wait: f64,
@@ -613,7 +624,11 @@ impl Lifts {
         let place = Place { ground: &ground, sizes: &sizes, centre, ground_scale, land };
         let mut stations = place_middle_stations(&mut lines, &place);
         let Rigging { lifts, mut pylons, chairs, segments } = rig_lifts(&lines, &mut rides, &place, &mut stations);
-        // Cut at the land's edge, as the land is: what stands off it is not drawn (nor framed).
+        // Cut at the land's edge, as the land is: what stands off it is not drawn (nor framed), but a
+        // resort's lift says where it goes on.
+        if style.follow_ground {
+            stations.extend(lifts.iter().filter_map(|lift| exit(lift, &place)));
+        }
         stations.retain(|st| land.holds(st.at));
         pylons.retain(|p| land.holds(p.foot));
         let progress = progress_of(&rides, &lifts, s);
@@ -852,8 +867,9 @@ fn cable_line(ground: &HeightGrid, sizes: &LiftSizes, lift: &Lift, f: f64) -> (P
     let p = on(f);
     let below = ground.at(p[0], p[1]);
     let height = sizes.height(lift.kind);
-    if lift.kind == LiftKind::Tram && lift.knots.len() >= 2 {
-        return (p, sagging(&lift.knots, f, lift.length).max(below + height / 2.0));
+    if lift.knots.len() >= 2 {
+        let sag = if lift.kind == LiftKind::Tram { TRAM_SAG } else { 0.0 };
+        return (p, sagging(&lift.knots, f, lift.length, sag).max(below + height / 2.0));
     }
     let on_ground = lift.kind.on_ground();
     if !sizes.follow_ground && !on_ground {
@@ -870,13 +886,13 @@ fn cable_line(ground: &HeightGrid, sizes: &LiftSizes, lift: &Lift, f: f64) -> (P
     (p, (knot(f0) + (knot(f1) - knot(f0)) * k).max(below + if on_ground { height } else { height / 2.0 }))
 }
 
-/// An aerial tramway's rope's height at f between its knots ([f, height], the first at 0 and the
-/// last at 1): straight from tower to tower, sagging TRAM_SAG of a span in the span's middle.
-fn sagging(knots: &[[f64; 2]], f: f64, length: f64) -> f64 {
+/// A rope's height at f between its knots ([f, height], the first at 0 and the last at 1): straight
+/// from tower to tower, sagging `sag` of a span in the span's middle (an aerial tramway's TRAM_SAG).
+fn sagging(knots: &[[f64; 2]], f: f64, length: f64, sag: f64) -> f64 {
     let k = knots.partition_point(|k| k[0] <= f).clamp(1, knots.len() - 1);
     let ([f0, h0], [f1, h1]) = (knots[k - 1], knots[k]);
     let t = if f1 > f0 { ((f - f0) / (f1 - f0)).clamp(0.0, 1.0) } else { 0.0 };
-    h0 + (h1 - h0) * t - TRAM_SAG * (f1 - f0) * length * 4.0 * t * (1.0 - t)
+    h0 + (h1 - h0) * t - sag * (f1 - f0) * length * 4.0 * t * (1.0 - t)
 }
 
 /// Where an aerial tramway's towers stand, as its ropes' knots: one wherever they would come closer
@@ -889,7 +905,7 @@ fn tram_knots(lift: &Lift, place: &Place) -> Vec<[f64; 2]> {
         let worst = (1..TRAM_SAMPLES)
             .map(|k| k as f64 / TRAM_SAMPLES as f64)
             .filter(|f| knots.iter().all(|k| (k[0] - f).abs() * lift.length > height * 2.0))
-            .map(|f| (f, ground(f) + height * TRAM_CLEAR - sagging(&knots, f, lift.length)))
+            .map(|f| (f, ground(f) + height * TRAM_CLEAR - sagging(&knots, f, lift.length, TRAM_SAG)))
             .max_by(|a, b| a.1.total_cmp(&b.1));
         let Some((f, short)) = worst else { break };
         if short <= 0.0 {
@@ -900,11 +916,100 @@ fn tram_knots(lift: &Lift, place: &Place) -> Vec<[f64; 2]> {
     knots
 }
 
+/// A chairlift or gondola whose cable follows the ground (LiftStyle::follow_ground), its chairs or
+/// cabins hanging from it: a drag lift's reach down to the snow, and a tramway has its own towers.
+fn hangs(lift: &Lift, sizes: &LiftSizes) -> bool {
+    sizes.follow_ground && !lift.tunnel && !lift.kind.on_ground() && !lift.kind.drags() && lift.kind != LiftKind::Tram
+}
+
+/// Where a hanging lift's pylons stand, as its cable's knots: every spacing, cable_height tall, and
+/// raised wherever a chair or cabin (carrier_reach) would come closer than HUNG_CLEAR to the land
+/// under either line, straight from pylon to pylon, as over a ridge or a knoll: the two either side
+/// of it alike (the one, beside a station), up to HUNG_TALLEST; a pylon is added only where they'd
+/// have to stand taller. Not by the stations, whose cables come in as they are.
+fn hung_knots(lift: &Lift, place: &Place) -> Vec<[f64; 2]> {
+    let sizes = place.sizes;
+    let height = sizes.height(lift.kind);
+    let clear = (carrier_reach(lift.kind, lift.variant) + HUNG_CLEAR) * sizes.px_m;
+    let gap = sizes.gap(lift.kind, lift.variant) / place.ground_scale;
+    let under = |f: f64| place.ground_at(lift.point(f));
+    // As high as the land under either line, or between them, is, and clear of it.
+    let need = |f: f64| {
+        let (p, n) = (lift.point(f), lift.normal_at(f));
+        [-1.0, 0.0, 1.0].map(|w| place.ground_at(add(p, scale(n, w * gap)))).into_iter().fold(f64::NEG_INFINITY, f64::max) + clear
+    };
+    let spans = lift.spans as f64;
+    let mut knots: Vec<[f64; 2]> = (0..=lift.spans).map(|k| k as f64 / spans).map(|f| [f, under(f) + height]).collect();
+    let last = knots.len() - 1;
+    knots[0][1] = lift.hb;
+    knots[last][1] = lift.ht;
+    let near = HUNG_NEAR * sizes.cable_height / lift.length;
+    let count = (lift.length / HUNG_SAMPLE_M).ceil().max(2.0) as usize;
+    let samples: Vec<(f64, f64)> =
+        (1..count).map(|k| k as f64 / count as f64).filter(|f| f.min(1.0 - f) > near).map(|f| (f, need(f))).collect();
+    for _ in 0..HUNG_EXTRA {
+        let worst = samples.iter().map(|&(f, need)| (f, need - sagging(&knots, f, lift.length, 0.0))).max_by(|a, b| a.1.total_cmp(&b.1));
+        let Some((f, short)) = worst else { break };
+        if short <= 0.0 {
+            break;
+        }
+        let k = knots.partition_point(|k| k[0] <= f);
+        let ([f0, _], [f1, _]) = (knots[k - 1], knots[k]);
+        let t = (f - f0) / (f1 - f0);
+        let station = |i: usize| i == 0 || i == knots.len() - 1;
+        // Both pylons up by what's short (the line between them rises as much everywhere), or the one beside a station by what it takes.
+        let raise: Vec<(usize, f64)> = match (station(k - 1), station(k)) {
+            (false, false) => vec![(k - 1, short), (k, short)],
+            (true, false) => vec![(k, short / t)],
+            (false, true) => vec![(k - 1, short / (1.0 - t))],
+            (true, true) => Vec::new(),
+        };
+        let fits = |&(i, by): &(usize, f64)| knots[i][1] + by - under(knots[i][0]) <= HUNG_TALLEST * height;
+        if !raise.is_empty() && raise.iter().all(fits) {
+            for (i, by) in raise {
+                knots[i][1] += by;
+            }
+        } else {
+            knots.insert(k, [f, (under(f) + height).max(need(f))]);
+        }
+    }
+    knots
+}
+
 /// A point on a cable: `way` 1 the one going up, -1 the one coming down, 0 between them.
 fn at(ground: &HeightGrid, sizes: &LiftSizes, centre: Point, ground_scale: f64, lift: &Lift, f: f64, way: f64) -> Vec3 {
     let (p, h) = cable_line(ground, sizes, lift, f);
     let q = add(p, scale(lift.normal_at(f), way * sizes.gap(lift.kind, lift.variant) / ground_scale));
     [(q[0] - centre[0]) * ground_scale, h, (q[1] - centre[1]) * ground_scale]
+}
+
+/// Where a lift with one end off the land goes on past its edge: EXIT_IN_M inside it, on the line, on
+/// the ground, facing the way out. None for a lift on the land, or off it at both ends.
+fn exit(lift: &Lift, place: &Place) -> Option<Station> {
+    let on = |f: f64| place.land.holds(place.world(lift.point(f), 0.0));
+    let (inside, outside) = match (on(0.0), on(1.0)) {
+        (true, false) => (0.0, 1.0),
+        (false, true) => (1.0, 0.0),
+        _ => return None,
+    };
+    let (mut a, mut b) = (inside, outside);
+    for _ in 0..40 {
+        let m = (a + b) / 2.0;
+        if on(m) { a = m } else { b = m }
+    }
+    let f = a + (inside - a).signum() * (EXIT_IN_M / lift.length).min((a - inside).abs());
+    let p = lift.point(f);
+    let out = if outside > inside { 0.0 } else { PI };
+    Some(Station {
+        at: place.world(p, place.ground_at(p)),
+        yaw: lift.yaw_at(f) + out,
+        pitch: None,
+        middle: false,
+        exit: true,
+        kind: lift.kind,
+        variant: lift.variant,
+        ridden: false,
+    })
 }
 
 /// Where the lifts go: the land under them, their sizes, and the scene's centre and scale.
@@ -1196,6 +1301,7 @@ fn place_middle_stations(lines: &mut [Line], place: &Place) -> Vec<Station> {
             yaw: way[0].atan2(way[1]),
             pitch: Some((high - low).atan2(sizes.middle_gap)),
             middle: true,
+            exit: false,
             kind: lines[lower].kind,
             variant: lines[lower].variant,
             ridden: !lines[lower].group.is_empty() || !lines[upper].group.is_empty(),
@@ -1230,6 +1336,7 @@ fn rig_lifts(lines: &[Line], rides: &mut [Ride], place: &Place, stations: &mut V
                 yaw: lift.yaw,
                 pitch: None,
                 middle: false,
+                exit: false,
                 kind: line.kind,
                 variant: line.variant,
                 ridden: !line.group.is_empty(),
@@ -1241,6 +1348,7 @@ fn rig_lifts(lines: &[Line], rides: &mut [Ride], place: &Place, stations: &mut V
                 yaw: lift.yaw + PI,
                 pitch: None,
                 middle: false,
+                exit: false,
                 kind: line.kind,
                 variant: line.variant,
                 ridden: !line.group.is_empty(),
@@ -1332,6 +1440,9 @@ fn lift_on(line: &Line, rides: &[Ride], place: &Place) -> (Lift, f64) {
     if lift.kind == LiftKind::Tram {
         lift.knots = tram_knots(&lift, place);
         lift.spans = lift.knots.len() - 1;
+    } else if hangs(&lift, sizes) {
+        lift.knots = hung_knots(&lift, place);
+        lift.spans = lift.knots.len() - 1;
     }
     (lift, chairs_round)
 }
@@ -1385,16 +1496,29 @@ fn cable_segments(lift: &Lift, place: &Place, segments: &mut Vec<f32>) {
         }
         return;
     }
-    let pieces = if lift.kind == LiftKind::Tram {
-        lift.spans * LIFT_PIECES
-    } else if place.sizes.follow_ground {
-        lift.spans * LIFT_PIECES.div_ceil(lift.spans).max(1)
+    // Where it bends: a hanging lift's cable at each pylon, wherever they stand, and a few times between.
+    let fs: Vec<f64> = if hangs(lift, place.sizes) {
+        let between = LIFT_PIECES.div_ceil(lift.spans).max(1);
+        let mut fs: Vec<f64> = lift
+            .knots
+            .windows(2)
+            .flat_map(|w| (0..between).map(move |k| w[0][0] + (w[1][0] - w[0][0]) * k as f64 / between as f64))
+            .collect();
+        fs.push(1.0);
+        fs
     } else {
-        LIFT_PIECES
+        let pieces = if lift.kind == LiftKind::Tram {
+            lift.spans * LIFT_PIECES
+        } else if place.sizes.follow_ground {
+            lift.spans * LIFT_PIECES.div_ceil(lift.spans).max(1)
+        } else {
+            LIFT_PIECES
+        };
+        (0..=pieces).map(|k| k as f64 / pieces as f64).collect()
     };
     for way in [1.0, -1.0] {
-        for k in 0..pieces {
-            let Some((a, b)) = place.land.clip(on(k as f64 / pieces as f64, way), on((k + 1) as f64 / pieces as f64, way)) else {
+        for w in fs.windows(2) {
+            let Some((a, b)) = place.land.clip(on(w[0], way), on(w[1], way)) else {
                 continue;
             };
             for p in [a, b] {
@@ -1445,7 +1569,7 @@ fn pylons_of(lift: &Lift, place: &Place, pylons: &mut Vec<Pylon>) {
         }
         return;
     }
-    if lift.kind == LiftKind::Tram {
+    if !lift.knots.is_empty() {
         for knot in &lift.knots[1..lift.knots.len() - 1] {
             put_at(knot[0], 0.0, 0.0);
         }
@@ -1535,10 +1659,47 @@ mod tests {
     #[test]
     fn a_tramways_ropes_sag_between_towers() {
         let knots = [[0.0, 100.0], [0.5, 300.0], [1.0, 100.0]];
-        assert_eq!(sagging(&knots, 0.0, 2000.0), 100.0);
-        assert_eq!(sagging(&knots, 0.5, 2000.0), 300.0);
+        assert_eq!(sagging(&knots, 0.0, 2000.0, TRAM_SAG), 100.0);
+        assert_eq!(sagging(&knots, 0.5, 2000.0, TRAM_SAG), 300.0);
         // In the middle of a 1000 m span, TRAM_SAG of it below the straight line.
-        assert!((sagging(&knots, 0.25, 2000.0) - (200.0 - TRAM_SAG * 1000.0)).abs() < 1e-9);
+        assert!((sagging(&knots, 0.25, 2000.0, TRAM_SAG) - (200.0 - TRAM_SAG * 1000.0)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_gondolas_cabins_clear_a_ridge() {
+        // Land rising north to south, metres a unit, with a sharp ridge across it halfway up.
+        let (n, step) = (201, 10.0);
+        let ground_at = |y: f64| 0.3 * y + 60.0 * (-((y - 1000.0) / 80.0).powi(2)).exp();
+        let heights = (0..n * n).map(|i| ground_at((i / n) as f64 * step) as f32).collect();
+        let ground = HeightGrid { n, heights, x0: 0.0, y0: 0.0, step };
+        let style = LiftStyle { follow_ground: true, pylon_m: Some(150.0), idle_rate: Some(1.0), all_kinds: true };
+        let sizes = LiftSizes::of(0.6, style);
+        let centre = [1000.0, 1000.0];
+        let place = Place { ground: &ground, sizes: &sizes, centre, ground_scale: 1.0, land: Land::of(&ground, centre, 1.0) };
+        let (bottom, top) = ([1000.0, 100.0], [1000.0, 1900.0]);
+        let line = Line {
+            group: Vec::new(),
+            kind: LiftKind::Gondola,
+            variant: 3,
+            axis: unit(sub(top, bottom)),
+            bottom,
+            top,
+            middle_bottom: false,
+            middle_top: false,
+            usual_bottom: bottom,
+            usual_top: top,
+            map: None,
+            facts: None,
+            path: Vec::new(),
+            tunnel: false,
+        };
+        let (lift, _) = lift_on(&line, &[], &place);
+        let reach = carrier_reach(LiftKind::Gondola, 3) * sizes.px_m;
+        for k in 1..400 {
+            let f = k as f64 / 400.0;
+            let (p, h) = cable_line(&ground, &sizes, &lift, f);
+            assert!(h - ground.at(p[0], p[1]) >= reach, "a cabin in the land at {f}");
+        }
     }
 
     #[test]

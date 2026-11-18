@@ -27,7 +27,8 @@ pub use loader::{DayLoader, DayStats, MapTileRequest, PisteMetres, StreetMapRequ
 pub use realistic::{DetailTile, detail_tile};
 pub use resort::{ResortFound, ResortLoader};
 pub use scene::{
-    FigureInfo, Frame, Ground, MeshLayer, MovingLayer, PaceSetting, Picked, PickedKind, PisteMap, PisteShape, Run, Scene, Sizing, StreetPicture, Terrain, World,
+    FigureInfo, Frame, Ground, MeshLayer, MovingLayer, PaceSetting, Picked, PickedKind, PisteMap, PisteShape, Run, Scene, Sizing,
+    StreetPicture, Terrain, World,
 };
 
 uniffi::setup_scaffolding!();
