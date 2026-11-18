@@ -2,7 +2,7 @@
 //! (web/src/core/ski/pistes.ts). Runs are their index in the merged data.
 
 use super::geo::{Frame, inside, metres_apart, sample_bounds, to_segment};
-use super::types::{ColourMetres, DescentStretch, Descents, Piste, PisteColour, PisteInfo, Point2, SkiRun};
+use super::types::{ColourMetres, DescentStretch, Descents, Piste, PisteColour, PisteInfo, PisteTunnel, Point2, SkiRun};
 use crate::Day;
 use crate::samples::{Samples, State};
 use std::collections::HashMap;
@@ -29,6 +29,15 @@ pub fn piste_colour(difficulty: Option<&str>, conv: Option<&str>) -> Option<Pist
     }
 }
 
+/// Whether a run goes through a tunnel: the map's tunnel=yes, or a name with a tunnel in it.
+fn tunnel_of(run: &SkiRun) -> Option<PisteTunnel> {
+    if run.tunnel == Some(true) {
+        return Some(PisteTunnel::Whole);
+    }
+    let name = run.name.as_deref()?.to_lowercase();
+    ["tunnel", "tunel", "túnel", "galleria"].iter().any(|w| name.contains(w)).then_some(PisteTunnel::Named)
+}
+
 /// A piste's colour, if it's one: downhill, or a connection between pistes, of a known difficulty.
 fn colour_of(run: &SkiRun) -> Option<PisteColour> {
     let piste = run.uses.as_ref().is_some_and(|uses| uses.iter().any(|u| u == "downhill" || u == "connection"));
@@ -49,12 +58,12 @@ pub(super) fn pistes_of(day: &Day, runs: &[SkiRun]) -> Vec<Piste> {
         if let Some(poly) = run.poly.as_ref().filter(|p| !p.is_empty()) {
             let areas: Vec<Vec<Point2>> = poly.iter().map(|ring| to_local(ring)).collect();
             if areas.iter().any(|ring| near(ring)) {
-                out.push(Piste { colour, line: None, areas: Some(areas), also });
+                out.push(Piste { colour, line: None, areas: Some(areas), also, tunnel: None });
             }
         } else if let Some(c) = run.c.as_ref().filter(|c| c.len() >= 2) {
             let line = to_local(c);
             if near(&line) {
-                out.push(Piste { colour, line: Some(line), areas: None, also });
+                out.push(Piste { colour, line: Some(line), areas: None, also, tunnel: tunnel_of(run) });
             }
         }
     }
@@ -77,10 +86,16 @@ pub(super) fn pistes_of_resort(frame: &Frame, runs: &[SkiRun], lr: &str) -> Vec<
             length_m,
         };
         if let Some(poly) = run.poly.as_ref().filter(|p| !p.is_empty()) {
-            out.push((Piste { colour, line: None, areas: Some(poly.iter().map(|ring| to_local(ring)).collect()), also }, info(None)));
+            out.push((
+                Piste { colour, line: None, areas: Some(poly.iter().map(|ring| to_local(ring)).collect()), also, tunnel: None },
+                info(None),
+            ));
         } else if let Some(c) = run.c.as_ref().filter(|c| c.len() >= 2) {
             let length: f64 = c.windows(2).map(|w| metres_apart(w[0], w[1])).sum();
-            out.push((Piste { colour, line: Some(to_local(c)), areas: None, also }, info(Some(crate::math::js_round(length)))));
+            out.push((
+                Piste { colour, line: Some(to_local(c)), areas: None, also, tunnel: tunnel_of(run) },
+                info(Some(crate::math::js_round(length))),
+            ));
         }
     }
     out

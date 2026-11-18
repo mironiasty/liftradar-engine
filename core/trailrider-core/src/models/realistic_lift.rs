@@ -675,3 +675,29 @@ fn draw_lift_exit(s: Shapes) {
 pub fn lift_exit() -> Mesh {
     build(draw_lift_exit)
 }
+
+/// A piste's tunnel's portal: a concrete mouth facing (+z) the piste, dark inside, its body going
+/// back into the slope, its foot on the ground and a little under it. Bare concrete on top, so it
+/// shows on the snow from above.
+fn draw_tunnel_portal(s: Shapes) {
+    const K: f64 = 1.5; // big enough to be seen from a resort's wide view
+    let (half, high, deep, sunk, wall) = (13.0 * K, 19.0 * K, 34.0 * K, 6.0 * K, 2.6 * K);
+    // The walls, the lintel, and the body behind, all one block of concrete round the opening.
+    s.bx([-half - wall, -sunk, -deep], [-half, high, 0.0], "liftConcrete", 0.6);
+    s.bx([half, -sunk, -deep], [half + wall, high, 0.0], "liftConcrete", 0.6);
+    s.bx([-half - wall, high, -deep], [half + wall, high + wall, 0.0], "liftConcrete", 0.6);
+    // A face round the opening, standing out a little, and wing walls holding back the slope.
+    let face = wall + K;
+    s.bx([-half - face, -sunk, -0.2], [-half, high + face, 1.5 * K], "liftConcrete", 0.4);
+    s.bx([half, -sunk, -0.2], [half + face, high + face, 1.5 * K], "liftConcrete", 0.4);
+    s.bx([-half, high, -0.2], [half, high + face, 1.5 * K], "liftConcrete", 0.4);
+    for side in [-1.0, 1.0] {
+        let x = side * (half + face - K);
+        s.bx([x - K, -sunk, 1.5 * K], [x + K, high * 0.45, 10.0 * K], "liftConcrete", 0.4);
+    }
+    // Dark inside, a little back from the mouth.
+    s.bx([-half, -sunk, -deep + 1.0], [half, high, -1.5], "liftDark", 0.2);
+}
+pub fn tunnel_portal() -> Mesh {
+    build(draw_tunnel_portal)
+}

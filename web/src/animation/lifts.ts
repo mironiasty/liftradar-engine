@@ -7,7 +7,7 @@ import * as core from '../core/wasm/core.js';
 import type { DayMeta } from './common.ts';
 import type { HeightGrid } from './heights.ts';
 import { type LiftParts, partKey } from './meshes.ts';
-import type { LiftType, Pylon, Stage, Station, Vec3 } from './stage.ts';
+import type { LiftType, Mark, Pylon, Stage, Station, Vec3 } from './stage.ts';
 
 const KINDS: LiftType[] = ['chair', 'gondola', 'tbar', 'platter', 'jbar', 'ropetow', 'carpet', 'tram', 'funicular']; // the core's numbers
 
@@ -51,10 +51,18 @@ export function buildLifts(
       ...style,
     }),
   );
-  const { stations, pylons, kinds } = JSON.parse(lifts.json()) as {
+  const {
+    stations,
+    pylons,
+    kinds,
+    marks = [],
+    openPistes,
+  } = JSON.parse(lifts.json()) as {
     stations: (Station & { kind: LiftType })[];
     pylons: (Pylon & { kind: LiftType; variant?: number })[];
     kinds: [LiftType, number, number][];
+    marks?: Mark[];
+    openPistes?: NonNullable<DayMeta['pistes']>;
   };
   // Each kind of lift's models, each variant on its own (partKey), for createLiftsStage.
   const parts: Record<string, LiftParts> = {};
@@ -96,7 +104,21 @@ export function buildLifts(
     return { at: [x!, y!, z!] as Vec3, heading: [hx!, hz!] as const };
   };
 
-  return { parts, stations, paths, cables: lifts.cables(), placeChairs, riderAt, riderPlace, handle: lifts, free: () => lifts.free() };
+  return {
+    parts,
+    stations,
+    paths,
+    cables: lifts.cables(),
+    // A resort's: its lifts' ways off the land and its pistes' tunnels' portals, and its pistes as the
+    // snow shows them when some go through tunnels.
+    marks,
+    openPistes,
+    placeChairs,
+    riderAt,
+    riderPlace,
+    handle: lifts,
+    free: () => lifts.free(),
+  };
 }
 
 export type Lifts = ReturnType<typeof buildLifts>;

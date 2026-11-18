@@ -11,7 +11,7 @@ import { hexToVec3, vec3Of } from './common.ts';
 import { LOOK } from './look.ts';
 import { cableLoop, MESH_FLOATS, type Mesh, type ModelName, model, PROP_SIZE, painted } from './models.ts';
 import { ModelLook, realModelColor, TOON_LOOK } from './realistic.ts';
-import type { FigureFrame, LiftType, Pine, Pylon, Stage, Station, Vec3 } from './stage.ts';
+import type { FigureFrame, LiftType, Mark, Pine, Pylon, Stage, Station, Vec3 } from './stage.ts';
 import { SAMPLES } from './terrainLayer.ts';
 
 const FLOATS = 8;
@@ -341,14 +341,11 @@ export function createLiftStage(
       const stationLayer = createMeshLayer(root, model(kit.station), stations.length, unit, depthFormat);
       const middleLayer = createMeshLayer(root, model(kit.middleStation), stations.length, unit, depthFormat);
       const fixed = [pylonLayer, stationLayer, middleLayer];
-      const exits = stations.filter((s) => s.exit);
-      const exitLayer = exits.length ? createMeshLayer(root, model('realLiftExit'), exits.length, unit, depthFormat) : null;
-      if (exitLayer) fixed.push(exitLayer);
       pylons.forEach(({ foot, top, yaw, pitch }) => {
         pylonLayer.add({ at: top, yaw, pitch, stretch: (top[1] - foot[1]) / unit - LOOK.lift3d.cableHeight });
       });
-      stations.forEach(({ at, yaw, pitch, middle, exit }) => {
-        (exit ? exitLayer! : middle ? middleLayer : stationLayer).add({ at, yaw, pitch });
+      stations.forEach(({ at, yaw, pitch, middle }) => {
+        (middle ? middleLayer : stationLayer).add({ at, yaw, pitch });
       });
       if (cable.length) {
         const cableLayer = createMeshLayer(root, cableLoop(cable, kit.rope), 1, unit, depthFormat);
@@ -470,6 +467,36 @@ export function createLiftsStage(parts: Record<string, LiftParts>, unit: number,
 }
 
 /** The cartoon stage with its lift replaced by the solid one. */
+/** `stage` with marks standing beside what it draws, `unit` world metres per model unit: each mark its own model. */
+export function withMarks(stage: Stage, marks: Mark[], unit: number): Stage {
+  if (!marks.length) return stage;
+  return {
+    ...stage,
+    layers(root, depthFormat) {
+      const layers = stage.layers(root, depthFormat);
+      const models = [...new Set(marks.map((m) => m.model))];
+      const own = models.map((name) => {
+        const of = marks.filter((m) => m.model === name);
+        const layer = createMeshLayer(root, model(name), of.length, unit, depthFormat);
+        of.forEach(({ at, yaw }) => {
+          layer.add({ at, yaw });
+        });
+        layer.upload();
+        return layer;
+      });
+      return {
+        ...layers,
+        drawFixed: (frame, color, depth) => {
+          layers.drawFixed(frame, color, depth);
+          own.forEach((layer) => {
+            layer.draw(frame, color, depth);
+          });
+        },
+      };
+    },
+  };
+}
+
 export function withLift(toon: Stage, lift: Stage): Stage {
   return {
     clear() {

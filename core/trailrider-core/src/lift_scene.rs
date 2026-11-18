@@ -9,7 +9,8 @@ use crate::look::look;
 use crate::math::{Vec3, js_round};
 use crate::models::carrier_reach;
 use crate::samples::{Samples, lift_stretches};
-use crate::ski::{LiftFacts, LiftKind, RecognisedLift};
+use crate::ski::{LiftFacts, LiftKind, Piste, RecognisedLift};
+use crate::tunnels;
 use serde::Serialize;
 use std::f64::consts::PI;
 
@@ -34,6 +35,7 @@ const TRAM_CLEAR: f64 = 0.8; // ...standing where its ropes would come closer th
 const TRAM_TOWERS: usize = 8; // ...at most this many
 const TRAM_SAG: f64 = 0.035; // its ropes sag this part of a span in the span's middle
 const TRAM_SAMPLES: usize = 160; // where along it the ropes' clearance is looked at
+const SAME_TUNNEL_M: f64 = 50.0; // two pistes' tunnels whose ends are this close are one
 const EXIT_IN_M: f64 = 60.0; // a lift going on past the land's edge says so this far inside it
 const HUNG_CLEAR: f64 = 1.5; // a chair's or cabin's lowest point keeps this many model units over the land (LiftStyle::follow_ground)
 const HUNG_SAMPLE_M: f64 = 5.0; // ...looked at this many metres apart along the lift
@@ -250,9 +252,6 @@ pub struct Station {
     pub pitch: Option<f64>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub middle: bool,
-    /// Not a station: where the lift goes on past the land's edge (exits), its yaw the way it goes.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub exit: bool,
     pub kind: LiftKind,
     /// Which of its kind's (variant_of).
     #[serde(default, skip_serializing_if = "is_first")]
@@ -261,6 +260,19 @@ pub struct Station {
     #[serde(skip)]
     pub ridden: bool,
 }
+
+/// A model standing on its own on a resort's land: where a lift goes on past its edge (LIFT_EXIT),
+/// or a piste's tunnel's way in or out (TUNNEL_PORTAL), facing (+z) the way it says.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Mark {
+    pub at: Vec3,
+    pub yaw: f64,
+    pub model: &'static str,
+}
+
+/// The models of the marks.
+pub const LIFT_EXIT: &str = "realLiftExit";
+pub const TUNNEL_PORTAL: &str = "realTunnelPortal";
 
 /// A pylon between the stations, as tall as the cable is above the ground there; `side` is half the
 /// way to a cable.
@@ -556,8 +568,14 @@ pub struct Lifts {
     /// Every station, middle ones first.
     pub stations: Vec<Station>,
     pub pylons: Vec<Pylon>,
-    /// The cables, as the scene draws them: two points a piece, `x, y, z, 0` each.
+    /// The cables, as the scene draws them: two points a piece, `x, y, z, 0` each; and a resort's
+    /// pistes' tunnels, dashed over the land.
     pub cable_segments: Vec<f32>,
+    /// A resort's (LiftStyle::follow_ground) marks: its lifts' ways off the land, its pistes' tunnels' portals.
+    pub marks: Vec<Mark>,
+    /// A resort's pistes as the snow shows them, when some go through tunnels (tunnels::open_pistes):
+    /// paint these instead of the day's.
+    pub open_pistes: Option<Vec<Piste>>,
 }
 
 impl Lifts {
@@ -623,12 +641,30 @@ impl Lifts {
         }
         let place = Place { ground: &ground, sizes: &sizes, centre, ground_scale, land };
         let mut stations = place_middle_stations(&mut lines, &place);
-        let Rigging { lifts, mut pylons, chairs, segments } = rig_lifts(&lines, &mut rides, &place, &mut stations);
+        let Rigging { lifts, mut pylons, chairs, mut segments } = rig_lifts(&lines, &mut rides, &place, &mut stations);
         // Cut at the land's edge, as the land is: what stands off it is not drawn (nor framed), but a
-        // resort's lift says where it goes on.
+        // resort's lift says where it goes on, and its pistes' tunnels show where they go under.
+        let (mut marks, mut open_pistes) = (Vec::new(), None);
         if style.follow_ground {
-            stations.extend(lifts.iter().filter_map(|lift| exit(lift, &place)));
+            marks.extend(lifts.iter().filter_map(|lift| exit(lift, &place)));
+            if let Some(pistes) = &meta.pistes {
+                let found = tunnels::tunnels(pistes, &ground, ground_scale);
+                // Two pistes through one tunnel show it once.
+                let mut shown: Vec<[Point; 2]> = Vec::new();
+                for tunnel in &found {
+                    let ends = [tunnel.line[0], tunnel.line[tunnel.line.len() - 1]];
+                    let near = |a: Point, b: Point| hypot(sub(a, b)) * ground_scale < SAME_TUNNEL_M;
+                    if shown.iter().any(|s| ends.iter().all(|&e| near(e, s[0]) || near(e, s[1]))) {
+                        continue;
+                    }
+                    shown.push(ends);
+                    marks.extend(portals(&tunnel.line, &place));
+                    dash_line(&tunnel.line, &place, &mut segments);
+                }
+                open_pistes = (!found.is_empty()).then(|| tunnels::open_pistes(pistes, &found));
+            }
         }
+        marks.retain(|m| land.holds(m.at));
         stations.retain(|st| land.holds(st.at));
         pylons.retain(|p| land.holds(p.foot));
         let progress = progress_of(&rides, &lifts, s);
@@ -650,6 +686,8 @@ impl Lifts {
             stations,
             pylons,
             cable_segments: segments,
+            marks,
+            open_pistes,
         }
     }
 
@@ -985,7 +1023,7 @@ fn at(ground: &HeightGrid, sizes: &LiftSizes, centre: Point, ground_scale: f64, 
 
 /// Where a lift with one end off the land goes on past its edge: EXIT_IN_M inside it, on the line, on
 /// the ground, facing the way out. None for a lift on the land, or off it at both ends.
-fn exit(lift: &Lift, place: &Place) -> Option<Station> {
+fn exit(lift: &Lift, place: &Place) -> Option<Mark> {
     let on = |f: f64| place.land.holds(place.world(lift.point(f), 0.0));
     let (inside, outside) = match (on(0.0), on(1.0)) {
         (true, false) => (0.0, 1.0),
@@ -1000,16 +1038,56 @@ fn exit(lift: &Lift, place: &Place) -> Option<Station> {
     let f = a + (inside - a).signum() * (EXIT_IN_M / lift.length).min((a - inside).abs());
     let p = lift.point(f);
     let out = if outside > inside { 0.0 } else { PI };
-    Some(Station {
-        at: place.world(p, place.ground_at(p)),
-        yaw: lift.yaw_at(f) + out,
-        pitch: None,
-        middle: false,
-        exit: true,
-        kind: lift.kind,
-        variant: lift.variant,
-        ridden: false,
-    })
+    Some(Mark { at: place.world(p, place.ground_at(p)), yaw: lift.yaw_at(f) + out, model: LIFT_EXIT })
+}
+
+/// A piste's tunnel's portals, from its line down the piste: the way in facing back up it, the way
+/// out facing on down it, each on the ground, its opening on the piste's way.
+fn portals(line: &[Point], place: &Place) -> [Mark; 2] {
+    let way = |a: Point, b: Point| (b[0] - a[0]).atan2(b[1] - a[1]);
+    let (n, first, last) = (line.len(), line[0], line[line.len() - 1]);
+    let on = |p: Point, yaw: f64| Mark { at: place.world(p, place.ground_at(p)), yaw, model: TUNNEL_PORTAL };
+    [on(first, way(first, line[1]) + PI), on(last, way(line[n - 2], last))]
+}
+
+/// A line's dashes over the land, as maps draw a tunnel (cable_segments).
+fn dash_line(line: &[Point], place: &Place, segments: &mut Vec<f32>) {
+    let at: Vec<f64> = std::iter::once(0.0)
+        .chain(line.windows(2).scan(0.0, |s, w| {
+            *s += hypot(sub(w[1], w[0]));
+            Some(*s)
+        }))
+        .collect();
+    let length = at[at.len() - 1];
+    if length <= 0.0 {
+        return;
+    }
+    let over = |f: f64| {
+        let s = f * length;
+        let k = at.partition_point(|&a| a <= s).clamp(1, line.len() - 1);
+        let span = at[k] - at[k - 1];
+        let t = if span > 0.0 { ((s - at[k - 1]) / span).clamp(0.0, 1.0) } else { 0.0 };
+        let p = add(line[k - 1], scale(sub(line[k], line[k - 1]), t));
+        place.world(p, place.ground_at(p) + DASH_LIFT * place.sizes.px_m)
+    };
+    dashed(&over, length * place.ground_scale, place, segments);
+}
+
+/// Dashes along `over` (0 to 1 along, a point in the scene), `length_m` long: a few straight pieces
+/// each, cut at the land's edge.
+fn dashed(over: &dyn Fn(f64) -> Vec3, length_m: f64, place: &Place, segments: &mut Vec<f32>) {
+    let dashes = 3_usize.max(js_round(length_m / (place.sizes.cable_height * DASHES_M) / 2.0) as usize);
+    let (count, bits) = (2 * dashes - 1, 4);
+    for k in (0..count).step_by(2) {
+        for b in 0..bits {
+            let f = |i: usize| (k as f64 + i as f64 / bits as f64) / count as f64;
+            if let Some((a, b)) = place.land.clip(over(f(b)), over(f(b + 1))) {
+                for p in [a, b] {
+                    segments.extend([p[0] as f32, p[1] as f32, p[2] as f32, 0.0]);
+                }
+            }
+        }
+    }
 }
 
 /// Where the lifts go: the land under them, their sizes, and the scene's centre and scale.
@@ -1301,7 +1379,6 @@ fn place_middle_stations(lines: &mut [Line], place: &Place) -> Vec<Station> {
             yaw: way[0].atan2(way[1]),
             pitch: Some((high - low).atan2(sizes.middle_gap)),
             middle: true,
-            exit: false,
             kind: lines[lower].kind,
             variant: lines[lower].variant,
             ridden: !lines[lower].group.is_empty() || !lines[upper].group.is_empty(),
@@ -1336,7 +1413,6 @@ fn rig_lifts(lines: &[Line], rides: &mut [Ride], place: &Place, stations: &mut V
                 yaw: lift.yaw,
                 pitch: None,
                 middle: false,
-                exit: false,
                 kind: line.kind,
                 variant: line.variant,
                 ridden: !line.group.is_empty(),
@@ -1348,7 +1424,6 @@ fn rig_lifts(lines: &[Line], rides: &mut [Ride], place: &Place, stations: &mut V
                 yaw: lift.yaw + PI,
                 pitch: None,
                 middle: false,
-                exit: false,
                 kind: line.kind,
                 variant: line.variant,
                 ridden: !line.group.is_empty(),
@@ -1477,14 +1552,7 @@ fn cable_segments(lift: &Lift, place: &Place, segments: &mut Vec<f32>) {
             let p = lift.point(f);
             place.world(p, place.ground_at(p) + DASH_LIFT * place.sizes.px_m)
         };
-        let dashes = 3_usize.max(js_round(lift.length / (place.sizes.cable_height * DASHES_M) / 2.0) as usize);
-        let (count, bits) = (2 * dashes - 1, 4);
-        for k in (0..count).step_by(2) {
-            for b in 0..bits {
-                let f = |i: usize| (k as f64 + i as f64 / bits as f64) / count as f64;
-                piece(over(f(b)), over(f(b + 1)));
-            }
-        }
+        dashed(&over, lift.length, place, segments);
         return;
     }
     let on = |f: f64, way: f64| at(place.ground, place.sizes, place.centre, place.ground_scale, lift, f, way);

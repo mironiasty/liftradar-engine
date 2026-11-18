@@ -293,8 +293,6 @@ pub struct Picked {
 /// How near a tap must be to a lift's line, then a piste's, in density-independent pixels (the web's resortPick.ts).
 const PICK_LIFT_PX: f64 = 12.0;
 const PICK_PISTE_PX: f64 = 9.0;
-/// The model that says where a lift goes on past the land's edge (lift_scene::Station::exit).
-const LIFT_EXIT: &str = "realLiftExit";
 
 /// A day ready to draw. Its getters are for uploading once; `frame` moves it on.
 #[derive(uniffi::Object)]
@@ -399,13 +397,7 @@ impl Scene {
             }
             for station in &lifts.stations {
                 let kit = lift_look(station.kind, station.variant, world);
-                let mesh = if station.exit {
-                    LIFT_EXIT
-                } else if station.middle {
-                    kit.middle_station
-                } else {
-                    kit.station
-                };
+                let mesh = if station.middle { kit.middle_station } else { kit.station };
                 put(mesh, false, instance(station.at, station.yaw, station.pitch.unwrap_or(0.0), 0.0, 1.0));
             }
         }
@@ -1070,7 +1062,9 @@ impl Scene {
         let lift_m = r.lift_m;
         let lifts = Lifts::build_styled(&meta, &[], &[], centre, ground_scale, grid.clone(), 0.0, lift_m, 1, style);
         let piste_px = look::number(&["pistes", "mapPx"]);
-        let test = (!view.pistes.is_empty()).then(|| PisteTest::new(&view.pistes, centre, ground_scale, (2.0 * half_m) / piste_px));
+        // On the snow, the pistes but their tunnels' stretches (lifts::open_pistes): the trees grow over those.
+        let painted = lifts.open_pistes.as_ref().unwrap_or(&view.pistes);
+        let test = (!painted.is_empty()).then(|| PisteTest::new(painted, centre, ground_scale, (2.0 * half_m) / piste_px));
         let paths = lifts.paths();
         let pines = scatter_pines(&grid, &[], &paths, ground_scale, r.tree_m, 0.0, test.as_ref());
 
@@ -1083,14 +1077,12 @@ impl Scene {
         }
         for station in &lifts.stations {
             let kit = lift_look(station.kind, station.variant, world);
-            let mesh = if station.exit {
-                LIFT_EXIT
-            } else if station.middle {
-                kit.middle_station
-            } else {
-                kit.station
-            };
+            let mesh = if station.middle { kit.middle_station } else { kit.station };
             put(mesh, false, instance(station.at, station.yaw, station.pitch.unwrap_or(0.0), 0.0, 1.0));
+        }
+        // Where a lift goes on past the land's edge, and the pistes' tunnels' portals.
+        for mark in &lifts.marks {
+            put(mark.model, false, instance(mark.at, mark.yaw, 0.0, 0.0, 1.0));
         }
         let kit = prop_kit(world);
         for pine in &pines {
@@ -1108,7 +1100,7 @@ impl Scene {
                 instances: bytes(&instances),
             })
             .collect();
-        let pistes = (!view.pistes.is_empty()).then(|| piste_map(&view.pistes, centre, half, ground_scale, piste_px));
+        let pistes = (!painted.is_empty()).then(|| piste_map(painted, centre, half, ground_scale, piste_px));
 
         // Framed: the outline's points and the lifts' stations, on the land; seen from the way that
         // shows most of its stations and pistes, up its lifts (camera::best_resort_view).

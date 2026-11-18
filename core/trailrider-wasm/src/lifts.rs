@@ -2,7 +2,8 @@
 
 use crate::boundary::{day_of, from_json, grid_of, place_out, to_json};
 use serde::{Deserialize, Serialize};
-use trailrider_core::lift_scene::{LiftStyle, Pylon, Station};
+use trailrider_core::lift_scene::{LiftStyle, Mark, Pylon, Station};
+use trailrider_core::ski::Piste;
 use wasm_bindgen::prelude::*;
 
 #[derive(Deserialize)]
@@ -41,6 +42,12 @@ struct LiftsOut<'a> {
     stations: &'a [Station],
     pylons: &'a [Pylon],
     kinds: Vec<(&'static str, u8, usize)>,
+    /// A resort's marks: its lifts' ways off the land, its pistes' tunnels' portals.
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    marks: &'a [Mark],
+    /// A resort's pistes as the snow shows them, when some go through tunnels.
+    #[serde(rename = "openPistes", skip_serializing_if = "Option::is_none")]
+    open_pistes: Option<&'a Vec<Piste>>,
 }
 
 /// The lifts of a day: its meta, its plan's samples, its heights, the land's heights (row by row),
@@ -67,12 +74,14 @@ pub fn build_lifts(meta: &str, samples: &[f32], altitude: &[f32], land: Vec<f32>
 
 #[wasm_bindgen]
 impl Lifts {
-    /// The stations and pylons, with their kinds, and each kind's chair count, in the order the kinds first come, as JSON.
+    /// The stations and pylons, with their kinds, a resort's marks and open pistes, and each kind's chair count, in the order the kinds first come, as JSON.
     pub fn json(&self) -> String {
         to_json(&LiftsOut {
             stations: &self.lifts.stations,
             pylons: &self.lifts.pylons,
             kinds: self.lifts.kinds().into_iter().map(|k| (k.kind.as_str(), k.variant, k.chairs)).collect(),
+            marks: &self.lifts.marks,
+            open_pistes: self.lifts.open_pistes.as_ref(),
         })
     }
 

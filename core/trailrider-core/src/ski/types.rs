@@ -147,6 +147,9 @@ pub struct SkiRun {
     pub c: Option<Vec<Point2>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub poly: Option<Vec<Vec<Point2>>>,
+    /// Underground (OpenStreetMap's tunnel=yes on its way).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tunnel: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -280,6 +283,19 @@ pub struct Piste {
     /// A harder piste that runs along this one here (a stretch two pistes share): its edges.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub also: Option<PisteColour>,
+    /// Through a tunnel, all or some of it (crate::tunnels finds where).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tunnel: Option<PisteTunnel>,
+}
+
+/// How a piste is known to go through a tunnel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PisteTunnel {
+    /// The map says its way is underground: all of it is the tunnel.
+    Whole,
+    /// Its name says so ("Vronitunnel"), not where: the land over it does.
+    Named,
 }
 
 /// What the map says a lift is, beyond the kind the engine draws it as: OpenSkiData's type, its

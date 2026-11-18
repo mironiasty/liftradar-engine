@@ -31,7 +31,7 @@ use crate::math::Vec3;
 use parts::{FANTASY, MODERN};
 
 /// Every model that stands still or moves whole, by name.
-pub const MESHES: [&str; 100] = [
+pub const MESHES: [&str; 101] = [
     "chair",
     "riddenChair",
     "gondola",
@@ -132,6 +132,7 @@ pub const MESHES: [&str; 100] = [
     "realCarpetRib",
     "realCarpetGallery",
     "realLiftExit",
+    "realTunnelPortal",
 ];
 
 /// A model by its name in MESHES.
@@ -237,6 +238,7 @@ pub fn mesh(name: &str) -> Option<Mesh> {
         "realCarpetRib" => realistic_lift::carpet_rib(),
         "realCarpetGallery" => realistic_lift::carpet_gallery(),
         "realLiftExit" => realistic_lift::lift_exit(),
+        "realTunnelPortal" => realistic_lift::tunnel_portal(),
         _ => return None,
     })
 }

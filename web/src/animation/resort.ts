@@ -13,7 +13,7 @@ import { autoResize, projection } from './common.ts';
 import { terrainSize } from './heights.ts';
 import { buildLifts } from './lifts.ts';
 import { LOOK } from './look.ts';
-import { createLiftsStage, createSolidPropStage, REALISTIC_PROPS, withLift } from './meshes.ts';
+import { createLiftsStage, createSolidPropStage, REALISTIC_PROPS, withLift, withMarks } from './meshes.ts';
 import { cameraMatrices, createMapOrbit, FOVY, projectToScreen } from './orbit.ts';
 import { paintPistes } from './pistes.ts';
 import { scatterPines } from './props.ts';
@@ -166,7 +166,6 @@ export function createResortViewer(canvas: HTMLCanvasElement, options: ResortVie
     const { n: gridN, zoom } = terrainSize({ halfM, groundScale });
     const grid = await loadHeightGrid(meta, cx, cy, half, gridN, zoom);
     if (destroyed) return;
-    const pisteMap = paintPistes(meta, cx, cy, half, groundScale, R.pisteMapPx);
     const none = new Float32Array(0);
     const lifts = buildLifts(meta, none, none, cx, cy, groundScale, grid, 0, liftM, 1, {
       followGround: true,
@@ -175,6 +174,9 @@ export function createResortViewer(canvas: HTMLCanvasElement, options: ResortVie
       idleRate: options.idleRate ?? R.idleRate,
     });
     cleanups.push(lifts.free);
+    // On the snow, the pistes but their tunnels' stretches: the trees grow over those.
+    const open = lifts.openPistes ?? pistes;
+    const pisteMap = paintPistes(lifts.openPistes ? { ...meta, pistes: open } : meta, cx, cy, half, groundScale, R.pisteMapPx);
     const pines = scatterPines(
       grid,
       none,
@@ -182,11 +184,11 @@ export function createResortViewer(canvas: HTMLCanvasElement, options: ResortVie
       groundScale,
       treeM,
       0,
-      pistes.length ? { pistes, centre: [cx, cy], groundScale, pixelM: (2 * halfM) / R.pisteMapPx } : undefined,
+      open.length ? { pistes: open, centre: [cx, cy], groundScale, pixelM: (2 * halfM) / R.pisteMapPx } : undefined,
     );
     const stage = withLift(
       createSolidPropStage(pines, () => treeM, false, REALISTIC_PROPS),
-      createLiftsStage(lifts.parts, liftM, 'realistic'),
+      withMarks(createLiftsStage(lifts.parts, liftM, 'realistic'), lifts.marks, liftM),
     );
     // No route: one point, far off, and a run that never starts, so nothing of it is drawn.
     const nowhere = Float32Array.of(1e7, 0, 1e7, 0);

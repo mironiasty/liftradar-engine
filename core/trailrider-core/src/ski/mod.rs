@@ -19,7 +19,7 @@ pub use resort::ResortFinding;
 pub use resort_view::{ResortPlace, ResortView, find_resort, outline_tiles, resort_view};
 pub use types::{
     AreaResort, ColourMetres, DescentStretch, Descents, LiftFacts, LiftInfo, LiftKind, LiftRide, Piste, PisteColour, PisteInfo,
-    RecognisedLift, Resort, ResortLift, SkiArea, SkiLift, SkiLiftOut, SkiRun,
+    PisteTunnel, RecognisedLift, Resort, ResortLift, SkiArea, SkiLift, SkiLiftOut, SkiRun,
 };
 
 use crate::Day;
