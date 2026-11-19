@@ -3,6 +3,7 @@
 // core's WebAssembly, no app around it. Its API is viewer/viewer.d.ts, shipped with it.
 
 import { LOOK } from './animation/look';
+import type { LabelLayers, ScreenLabel } from './animation/mapLabels';
 import { REAL } from './animation/realistic';
 import { createResortViewer, type LiftInfo, type PisteInfo } from './animation/resort';
 
@@ -15,16 +16,25 @@ export interface MountOptions {
   base?: string;
   onStatus?(status: ResortStatus): void;
   /**
-   * Once ready: the resort's name as the tiles have it, how many lifts and pistes are drawn, and whether
-   * the villages and roads round it are (from OpenFreeMap: credit OpenFreeMap, © OpenMapTiles, © OpenStreetMap contributors).
+   * Once ready: the resort's name as the tiles have it, how many lifts and pistes are drawn, whether
+   * the villages and roads round it are (from OpenFreeMap: credit OpenFreeMap, © OpenMapTiles, © OpenStreetMap contributors),
+   * and `daylight`: the local hours (in quarters) between which the sun is over the horizon there today, for setHour.
    */
-  onInfo?(info: { name: string; lifts: number; pistes: number; towns: boolean }): void;
+  onInfo?(info: { name: string; lifts: number; pistes: number; towns: boolean; daylight: [number, number] }): void;
+  /** The sun as at this local hour today (11.5: half past eleven); the look's, 11.5, when unset. setHour changes it. */
+  hour?: number;
   /**
-   * The places' names to write over the canvas, whenever they change as the camera moves: each centred
-   * at `x, y` (CSS pixels on the canvas), `major` for a village or bigger (the apps write it larger, in a
-   * pale pill). Not told without towns.
+   * Which names are written over the land at first (setLabels changes it): the places' only when unset.
+   * A layer that's on shows by the zoom, as a map's names do: the places' always, every lift's from
+   * closer, every piste's from closer still.
    */
-  onLabels?(labels: PlaceLabel[]): void;
+  labels?: LabelLayers;
+  /**
+   * The names to write over the canvas, whenever they change as the camera moves or the layers change:
+   * each centred at `x, y` (CSS pixels on the canvas). Places' (`major` for a village or bigger: the apps
+   * write it larger, in a pale pill; none without towns), and lifts' and pistes' where those are on.
+   */
+  onLabels?(labels: MapLabel[]): void;
   /** A click (not a drag) on a lift or piste, null on neither. */
   onPick?(picked: Picked | null): void;
   /** While something is picked, where its clicked point now is on the canvas, as the camera moves; null while off it. */
@@ -43,14 +53,23 @@ export type Picked = { x: number; y: number } & (
   | ({ kind: 'piste'; colour: string } & PisteInfo)
 );
 
-/** A place's name over the land. */
-export type PlaceLabel = { name: string; x: number; y: number; major: boolean };
+export type { LabelLayers };
+
+/** A name over the land: a place's, a lift's or a piste's (mapLabels.ts's ScreenLabel). */
+export type MapLabel = ScreenLabel;
+
+/** A place's name over the land (a MapLabel of kind `place`; the name before lifts and pistes had theirs). */
+export type PlaceLabel = MapLabel;
 
 export interface MountedResort {
   /** Glides `by` times closer (below 1 further back), as a map's + and − do. */
   zoom(by: number): void;
   /** Glides round to look north. */
   faceNorth(): void;
+  /** Which names are written over the land: onLabels is told the new ones at the next frame. */
+  setLabels(layers: LabelLayers): void;
+  /** The sun as at this local hour today (11.5: half past eleven), from the next frame: shadows and light move with it. */
+  setHour(hour: number): void;
   destroy(): void;
 }
 
@@ -66,13 +85,14 @@ export async function supported(): Promise<boolean> {
 /** The resort drawn on `canvas`, sized as the canvas is laid out, the camera still until moved. */
 export function mountResort(canvas: HTMLCanvasElement, options: MountOptions): MountedResort {
   REAL.pisteFill = LOOK.resort.pisteFill;
-  REAL.hour = LOOK.resort.hour;
+  REAL.hour = options.hour ?? LOOK.resort.hour;
   const view = createResortViewer(canvas, {
     resort: options.resort,
     ...(options.base ? { base: options.base } : {}),
     onStatus: (status) => options.onStatus?.(status),
-    onInfo: ({ name, lifts, pistes, towns }) => options.onInfo?.({ name, lifts, pistes, towns }),
-    ...(options.onLabels ? { onLabels: (labels: PlaceLabel[]) => options.onLabels?.(labels) } : {}),
+    onInfo: ({ name, lifts, pistes, towns, daylight }) => options.onInfo?.({ name, lifts, pistes, towns, daylight }),
+    ...(options.labels ? { labels: options.labels } : {}),
+    ...(options.onLabels ? { onLabels: (labels: MapLabel[]) => options.onLabels?.(labels) } : {}),
     onPickMove: (at) => options.onPickMove?.(at),
     onTurn: (yaw) => options.onTurn?.(yaw),
     onPick: (picked) => {
@@ -84,5 +104,11 @@ export function mountResort(canvas: HTMLCanvasElement, options: MountOptions): M
       options.onPick({ kind: 'lift', type, seats, capacity, tunnel, ...picked.info, x, y });
     },
   });
-  return { zoom: (by) => view.zoom(by), faceNorth: () => view.faceNorth(), destroy: () => view.destroy() };
+  return {
+    zoom: (by) => view.zoom(by),
+    faceNorth: () => view.faceNorth(),
+    setLabels: (layers) => view.setLabels(layers),
+    setHour: (hour) => view.setHour(hour),
+    destroy: () => view.destroy(),
+  };
 }

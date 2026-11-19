@@ -13,6 +13,18 @@ import { autoResize, projection } from './common.ts';
 import { terrainSize } from './heights.ts';
 import { buildLifts } from './lifts.ts';
 import { LOOK } from './look.ts';
+import {
+  inside,
+  LABEL_ZOOM,
+  type LabelLayers,
+  type LabelZoom,
+  type MapLabel,
+  midway,
+  PLACES_ONLY,
+  placeLabels,
+  type ScreenLabel,
+  screenLabels,
+} from './mapLabels.ts';
 import { createLiftsStage, createSolidPropStage, REALISTIC_PROPS, withLift, withMarks } from './meshes.ts';
 import { cameraMatrices, createMapOrbit, FOVY, projectToScreen } from './orbit.ts';
 import { paintPistes } from './pistes.ts';
@@ -23,7 +35,7 @@ import { createDayScene } from './scene.ts';
 import type { Vec3 } from './stage.ts';
 import { sunLight, sunPosition } from './sun.ts';
 import { loadHeightGrid } from './terrain.ts';
-import { buildTowns, fetchTowns, type ScreenLabel, screenLabels } from './towns.ts';
+import { buildTowns, fetchTowns } from './towns.ts';
 
 export interface ResortViewOptions {
   /** `<country>/<id>`, as liftradar has it. */
@@ -49,8 +61,16 @@ export interface ResortViewOptions {
   turnsPerMinute?: number;
   onStatus(status: 'tiles' | 'terrain' | 'ready' | { error: string }): void;
   /** Once ready: what was found, for the page to show; `towns` when OpenFreeMap's villages and roads are drawn (their credit goes with it). */
-  onInfo?(info: { name: string; lifts: number; pistes: number; halfM: number; towns: boolean }): void;
-  /** The places' names to write over the canvas, when they change (as the camera moves): each centred at its `x, y` (CSS pixels). */
+  /** Once ready: what was found, and `daylight`, the local hours (quarters) between which the sun is over the horizon there today. */
+  onInfo?(info: { name: string; lifts: number; pistes: number; halfM: number; towns: boolean; daylight: [number, number] }): void;
+  /** Which names are written over the land at first (setLabels changes it): the places' only when unset. */
+  labels?: LabelLayers;
+  /** The zoom closer than which the lifts' names, and the pistes', are written: mapLabels.ts's LABEL_ZOOM when unset. */
+  labelZoom?: LabelZoom;
+  /** The camera's zoom when it changes: metres a CSS pixel at its target. */
+  onZoom?(metresPerPx: number): void;
+  /** The names to write over the canvas (places', and lifts' and pistes' where those are on), when they
+   * change (as the camera moves): each centred at its `x, y` (CSS pixels). */
   onLabels?(labels: ScreenLabel[]): void;
   /** A click (not a drag) on a lift or piste, where on the canvas in CSS pixels; null on neither. */
   onPick?(picked: ResortPick | null): void;
@@ -78,6 +98,10 @@ export interface ResortView {
   zoom(by: number): void;
   /** Glides round to look north. */
   faceNorth(): void;
+  /** Which names are written over the land, told to onLabels at the next frame. */
+  setLabels(layers: LabelLayers): void;
+  /** The sun as at this local hour (11.5: half past eleven) today, from the next frame. */
+  setHour(hour: number): void;
   destroy(): void;
 }
 
@@ -86,7 +110,9 @@ const GLIDE_S = 0.25; // the + and − and north glide this fast to where they g
 // this many frames a second is smooth enough for them at a fraction of the work (the fans and the battery
 // noticed); none at all while the canvas is out of view.
 const IDLE_FPS = 20;
-const ZOOM_RANGE = [0.02, 4]; // ...never closer or further than this many times the first view's distance
+const ZOOM_RANGE = [0.02, 4];
+// The sun counts as up from this high (radians, 2°): lower, the land is mostly in shadow.
+const DAYLIGHT_RAD = (2 * Math.PI) / 180; // ...never closer or further than this many times the first view's distance
 
 /** What the core makes of a resort on its tiles (ski::ResortView): its land, outline, lifts and pistes. */
 type ResortViewData = {
@@ -140,6 +166,9 @@ export function createResortViewer(canvas: HTMLCanvasElement, options: ResortVie
   let steer: { zoom(by: number): void; north(): void } | null = null;
   let frameId = 0;
   let treeM = options.treeM ?? LOOK.resort.treeM;
+  let layers = options.labels ?? PLACES_ONLY;
+  // The layers changed: the names written again, though the camera hasn't moved.
+  let relabel = false;
   const cleanups: (() => void)[] = [];
 
   const start = async () => {
@@ -384,8 +413,34 @@ export function createResortViewer(canvas: HTMLCanvasElement, options: ResortVie
       },
     };
     let turned = Number.POSITIVE_INFINITY; // the turn last said: none yet, so the first frame says it
-    options.onInfo?.({ name: resort.name, lifts: resortLifts.length, pistes: pistes.length, halfM, towns: Boolean(towns) });
-    const labels = towns?.labels ?? [];
+    // The day there: the first and last quarter hour with the sun a little over the horizon.
+    const up = (hour: number) => sunPosition(meta.date, lat, lng, hour * 3600, meta.utc_offset_s / 3600).elevation > DAYLIGHT_RAD;
+    const quarters = Array.from({ length: 24 * 4 + 1 }, (_, k) => k / 4).filter(up);
+    const daylight: [number, number] = quarters.length ? [quarters[0]!, quarters[quarters.length - 1]!] : [R.hour, R.hour];
+    options.onInfo?.({ name: resort.name, lifts: resortLifts.length, pistes: pistes.length, halfM, towns: Boolean(towns), daylight });
+    // The names: the places', each lift's halfway along it (the longer first), each piste's halfway along
+    // its line or in the middle of its area; a lift or piste with neither name nor number has none.
+    const labels: MapLabel[] = placeLabels(towns?.labels ?? []);
+    resortLifts.forEach((lift, k) => {
+      const info = resort.liftInfo[k];
+      const name = info?.name || info?.ref;
+      const at = midway(shapes.lifts[k]!);
+      if (!name || !at) return;
+      labels.push({ kind: 'lift', name, at, rank: info.lengthM / 1000, reach: 2, ...(lift.type ? { liftType: lift.type } : {}) });
+    });
+    pistes.forEach((piste, k) => {
+      const info = resort.pisteInfo[k];
+      const name = info?.name || info?.ref;
+      const ring = shapes.pisteAreas[k]?.[0];
+      const middle = ring && inside(ring);
+      const at: Vec3 | null = shapes.pisteLines[k]
+        ? midway(shapes.pisteLines[k])
+        : middle
+          ? [middle[0], heightAt(middle[0], middle[1]), middle[1]]
+          : null;
+      if (!name || !at) return;
+      labels.push({ kind: 'piste', name, at, rank: 0, reach: 1.3, colour: piste.colour });
+    });
     let written = '';
     options.onStatus('ready');
 
@@ -430,8 +485,12 @@ export function createResortViewer(canvas: HTMLCanvasElement, options: ResortVie
       pose = at;
       const { viewProj, eye, raw } = cameraMatrices(cam, w / h);
       // The names only move with the camera.
-      if (moved && labels.length && options.onLabels) {
-        const shown = screenLabels(labels, raw, [eye.x, eye.y, eye.z], w, h, wideDistance, heightAt);
+      if ((moved || relabel) && labels.length && options.onLabels) {
+        relabel = false;
+        const metresPerPx = (cam.distance * 2 * Math.tan(FOVY / 2)) / h;
+        options.onZoom?.(metresPerPx);
+        const zoom = options.labelZoom ?? LABEL_ZOOM;
+        const shown = screenLabels(labels, layers, raw, [eye.x, eye.y, eye.z], w, h, wideDistance, heightAt, metresPerPx, zoom);
         const key = JSON.stringify(shown);
         if (key !== written) {
           written = key;
@@ -487,6 +546,13 @@ export function createResortViewer(canvas: HTMLCanvasElement, options: ResortVie
     },
     zoom: (by) => steer?.zoom(by),
     faceNorth: () => steer?.north(),
+    setLabels(next) {
+      layers = next;
+      relabel = true;
+    },
+    setHour(hour) {
+      REAL.hour = hour;
+    },
     destroy() {
       destroyed = true;
       cancelAnimationFrame(frameId);
