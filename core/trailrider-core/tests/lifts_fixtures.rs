@@ -122,4 +122,27 @@ fn stands_the_resorts_other_lifts() {
         let chairs = many.place_chairs(t, 0, 0.0, true, 1.0 / 30.0);
         assert!(chairs.len() > few.place_chairs(t, 0, 0.0, true, 1.0 / 30.0).len());
     }
+    // Each piece of cable says whose it is: a ridden lift's nobody's, a standing one's its index in resort_lifts,
+    // and runs along that lift's own line.
+    assert_eq!(few.cable_lifts.len() * 8, few.cable_segments.len());
+    assert!(few.cable_lifts.iter().all(Option::is_none));
+    assert_eq!(many.cable_lifts.len() * 8, many.cable_segments.len());
+    let world = |p: [f64; 2]| [(p[0] - plan.centre[0]) * plan.ground_scale, (p[1] - plan.centre[1]) * plan.ground_scale];
+    let off = |[a, b]: [[f64; 2]; 2], x: f64, z: f64| {
+        let ([ax, az], [bx, bz]) = (world(a), world(b));
+        let (dx, dz) = (bx - ax, bz - az);
+        let t = (((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)).clamp(0.0, 1.0);
+        (x - ax - dx * t).hypot(z - az - dz * t)
+    };
+    let mut owners: Vec<usize> = many.cable_lifts.iter().flatten().copied().collect();
+    owners.dedup();
+    assert!(owners.len() > 1, "the standing lifts' cables: {owners:?}");
+    for (k, owner) in many.cable_lifts.iter().enumerate() {
+        let Some(owner) = *owner else { continue };
+        let piece = &many.cable_segments[k * 8..k * 8 + 8];
+        for (x, z) in [(piece[0], piece[2]), (piece[4], piece[6])] {
+            let d = off(standing[owner].line, f64::from(x), f64::from(z));
+            assert!(d < 40.0, "piece {k} is {d} m off lift {owner}'s line");
+        }
+    }
 }

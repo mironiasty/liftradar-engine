@@ -89,6 +89,45 @@ export function paintPistes(meta: DayMeta, cx: number, cy: number, half: number,
   return { image: ctx.getImageData(0, 0, size, size) };
 }
 
+/**
+ * The pistes' mask (a picked piste's pieces), white on black, `size` pixels a side over the same square as paintPistes's picture
+ * (the terrain's): its areas filled, its line a little wider than painted, so the picture's own edges
+ * bound it where the terrain draws it in full colour (terrainLayer's setPicked).
+ */
+export function paintPicked(picked: Piste[], cx: number, cy: number, half: number, groundScale: number, size: number) {
+  const canvas = new OffscreenCanvas(size, size);
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(0, 0, size, size);
+  const px = size / (2 * half);
+  const at = ([x, y]: [number, number]): [number, number] => [(x - cx + half) * px, (y - cy + half) * px];
+  const path = (points: [number, number][], close: boolean) => {
+    ctx.beginPath();
+    points.forEach((p, k) => {
+      if (k) ctx.lineTo(...at(p));
+      else ctx.moveTo(...at(p));
+    });
+    if (close) ctx.closePath();
+  };
+  ctx.fillStyle = ctx.strokeStyle = '#ffffff';
+  ctx.lineJoin = ctx.lineCap = 'round';
+  const width = (LOOK.pistes.widthM / groundScale) * px;
+  for (const piste of picked) {
+    for (const ring of piste.areas ?? []) {
+      path(ring, true);
+      ctx.fill();
+      ctx.lineWidth = Math.max(2, width * 0.3);
+      ctx.stroke();
+    }
+    if (piste.line) {
+      path(piste.line, false);
+      ctx.lineWidth = Math.max(3, width * 1.6);
+      ctx.stroke();
+    }
+  }
+  return ctx.getImageData(0, 0, size, size);
+}
+
 function darker(hex: string, by: number) {
   const channel = (i: number) =>
     Math.round(parseInt(hex.slice(i, i + 2), 16) * by)

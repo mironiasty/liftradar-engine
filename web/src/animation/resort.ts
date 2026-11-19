@@ -27,7 +27,7 @@ import {
 } from './mapLabels.ts';
 import { createLiftsStage, createSolidPropStage, REALISTIC_PROPS, withLift, withMarks } from './meshes.ts';
 import { cameraMatrices, createMapOrbit, FOVY, projectToScreen } from './orbit.ts';
-import { paintPistes } from './pistes.ts';
+import { paintPicked, paintPistes } from './pistes.ts';
 import { scatterPines } from './props.ts';
 import { REAL, terrainLook } from './realistic.ts';
 import { type PickShapes, pickAt } from './resortPick.ts';
@@ -35,6 +35,7 @@ import { createDayScene } from './scene.ts';
 import type { Vec3 } from './stage.ts';
 import { sunLight, sunPosition } from './sun.ts';
 import { loadHeightGrid } from './terrain.ts';
+import { PICKED_PX } from './terrainLayer.ts';
 import { buildTowns, fetchTowns } from './towns.ts';
 
 export interface ResortViewOptions {
@@ -98,6 +99,8 @@ export interface ResortView {
   zoom(by: number): void;
   /** Glides round to look north. */
   faceNorth(): void;
+  /** What was picked is no longer marked (as a click on nothing does), when its card is closed. */
+  unpick(): void;
   /** Which names are written over the land, told to onLabels at the next frame. */
   setLabels(layers: LabelLayers): void;
   /** The sun as at this local hour (11.5: half past eleven) today, from the next frame. */
@@ -163,7 +166,7 @@ export function createResortViewer(canvas: HTMLCanvasElement, options: ResortVie
   let destroyed = false;
   // The camera's goal while it glides (zoom, faceNorth), till it's there or you take it.
   let glide: { distance: number; yaw: number } | null = null;
-  let steer: { zoom(by: number): void; north(): void } | null = null;
+  let steer: { zoom(by: number): void; north(): void; unpick(): void } | null = null;
   let frameId = 0;
   let treeM = options.treeM ?? LOOK.resort.treeM;
   let layers = options.labels ?? PLACES_ONLY;
@@ -366,6 +369,25 @@ export function createResortViewer(canvas: HTMLCanvasElement, options: ResortVie
       }
       return null;
     };
+    // What was picked, marked in the scene: a lift's cables wider and amber (the pieces the core says are
+    // its), a piste in its colour in full (its mask, paintPicked).
+    const pickedCables = (k: number) => {
+      const kept: number[] = [];
+      lifts.cableLifts.forEach((owner, piece) => {
+        if (owner === k) for (let i = piece * 8; i < piece * 8 + 8; i++) kept.push(lifts.cables[i]!);
+      });
+      return Float32Array.from(kept);
+    };
+    // A piste as a skier knows it: every piece the map has with its name and number (one of no name nor number alone).
+    const pisteRun = (k: number) => {
+      const { name, ref } = resort.pisteInfo[k] ?? {};
+      if (!name && !ref) return [pistes[k]!];
+      return pistes.filter((_, j) => resort.pisteInfo[j]?.name === name && resort.pisteInfo[j]?.ref === ref);
+    };
+    const mark = (hit: { kind: 'lift' | 'piste'; index: number } | null) => {
+      scene.setPickedCables(hit?.kind === 'lift' ? pickedCables(hit.index) : null);
+      scene.setPickedPiste(hit?.kind === 'piste' ? paintPicked(pisteRun(hit.index), cx, cy, half, groundScale, PICKED_PX) : null);
+    };
     // The point of what was picked that was clicked, followed on screen as the camera moves.
     let anchor: Vec3 | null = null;
     let shown = { x: Number.NaN, y: Number.NaN };
@@ -392,6 +414,7 @@ export function createResortViewer(canvas: HTMLCanvasElement, options: ResortVie
       const hit = pickAt(shapes, (p) => projectToScreen(raw, [p[0], p[1], p[2]], w, h), x, y);
       anchor = hit ? (hit.at ?? groundUnder(x, y, w, h)) : null;
       shown = { x, y };
+      mark(hit);
       if (!hit) options.onPick(null);
       else if (hit.kind === 'lift')
         options.onPick({ kind: 'lift', lift: resortLifts[hit.index]!, info: resort.liftInfo[hit.index]!, x, y });
@@ -405,6 +428,10 @@ export function createResortViewer(canvas: HTMLCanvasElement, options: ResortVie
         touched = true;
         const from = glide ?? cam;
         glide = { yaw: from.yaw, distance: Math.min(first * ZOOM_RANGE[1]!, Math.max(first * ZOOM_RANGE[0]!, from.distance / by)) };
+      },
+      unpick() {
+        anchor = null;
+        mark(null);
       },
       north() {
         touched = true;
@@ -546,6 +573,7 @@ export function createResortViewer(canvas: HTMLCanvasElement, options: ResortVie
     },
     zoom: (by) => steer?.zoom(by),
     faceNorth: () => steer?.north(),
+    unpick: () => steer?.unpick(),
     setLabels(next) {
       layers = next;
       relabel = true;

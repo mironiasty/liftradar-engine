@@ -109,6 +109,8 @@ export function buildLifts(
     stations,
     paths,
     cables: lifts.cables(),
+    // Whose each piece of the cables is: its lift's index in the meta's resort_lifts, -1 for none.
+    cableLifts: lifts.cableLifts(),
     // A resort's: its lifts' ways off the land and its pistes' tunnels' portals, and its pistes as the
     // snow shows them when some go through tunnels.
     marks,

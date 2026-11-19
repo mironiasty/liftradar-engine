@@ -364,6 +364,8 @@ struct Line {
     path: Vec<Point>,
     /// Under the ground (LiftStyle::all_kinds only): only its stations are drawn, and a dashed line between them.
     tunnel: bool,
+    /// Which of meta.resort_lifts it is, for one of the resort's lifts nobody rode (standing_lines).
+    resort: Option<usize>,
 }
 
 /// A line that bends, in local units: its points, and how far along it each is, 0 to 1.
@@ -571,6 +573,9 @@ pub struct Lifts {
     /// The cables, as the scene draws them: two points a piece, `x, y, z, 0` each; and a resort's
     /// pistes' tunnels, dashed over the land.
     pub cable_segments: Vec<f32>,
+    /// Whose each piece of cable_segments is: its lift's index in meta.resort_lifts, for one of the resort's
+    /// lifts nobody rode; none for a lift ridden, or a piste's tunnel.
+    pub cable_lifts: Vec<Option<usize>>,
     /// A resort's (LiftStyle::follow_ground) marks: its lifts' ways off the land, its pistes' tunnels' portals.
     pub marks: Vec<Mark>,
     /// A resort's pistes as the snow shows them, when some go through tunnels (tunnels::open_pistes):
@@ -641,7 +646,7 @@ impl Lifts {
         }
         let place = Place { ground: &ground, sizes: &sizes, centre, ground_scale, land };
         let mut stations = place_middle_stations(&mut lines, &place);
-        let Rigging { lifts, mut pylons, chairs, mut segments } = rig_lifts(&lines, &mut rides, &place, &mut stations);
+        let Rigging { lifts, mut pylons, chairs, mut segments, mut cable_lifts } = rig_lifts(&lines, &mut rides, &place, &mut stations);
         // Cut at the land's edge, as the land is: what stands off it is not drawn (nor framed), but a
         // resort's lift says where it goes on, and its pistes' tunnels show where they go under.
         let (mut marks, mut open_pistes) = (Vec::new(), None);
@@ -664,6 +669,8 @@ impl Lifts {
                 open_pistes = (!found.is_empty()).then(|| tunnels::open_pistes(pistes, &found));
             }
         }
+        // The pistes' tunnels, after the lifts' cables: nobody's.
+        cable_lifts.resize(segments.len() / 8, None);
         marks.retain(|m| land.holds(m.at));
         stations.retain(|st| land.holds(st.at));
         pylons.retain(|p| land.holds(p.foot));
@@ -686,6 +693,7 @@ impl Lifts {
             stations,
             pylons,
             cable_segments: segments,
+            cable_lifts,
             marks,
             open_pistes,
         }
@@ -1241,11 +1249,12 @@ fn standing_lines(meta: &DayMeta, ridden: &[Line], land: &Land, centre: Point, g
     let Some(lifts) = &meta.resort_lifts else { return Vec::new() };
     lifts
         .iter()
-        .filter(|lift| {
+        .enumerate()
+        .filter(|(_, lift)| {
             let [bottom, top] = lift.line;
             hypot(sub(top, bottom)) > 0.0 && land.clip(world(bottom), world(top)).is_some() && !alongside(bottom, top)
         })
-        .map(|lift| {
+        .map(|(index, lift)| {
             let [bottom, top] = lift.line;
             Line {
                 group: Vec::new(),
@@ -1262,6 +1271,7 @@ fn standing_lines(meta: &DayMeta, ridden: &[Line], land: &Land, centre: Point, g
                 facts: Some(lift.facts.clone()),
                 path: lift.path.clone(),
                 tunnel: false,
+                resort: Some(index),
             }
         })
         .collect()
@@ -1310,6 +1320,7 @@ fn matched_line(rides: &[Ride], group: Vec<usize>, m: &RecognisedLift) -> Line {
         facts: Some(m.facts.clone()),
         path: m.path.clone(),
         tunnel: false,
+        resort: None,
         group,
     }
 }
@@ -1344,6 +1355,7 @@ fn fitted_line(rides: &[Ride], group: Vec<usize>) -> Line {
         facts: None,
         path: Vec::new(),
         tunnel: false,
+        resort: None,
         group,
     }
 }
@@ -1393,12 +1405,14 @@ struct Rigging {
     pylons: Vec<Pylon>,
     chairs: Vec<ChairSlot>,
     segments: Vec<f32>,
+    /// Whose each piece of segments is (Lifts::cable_lifts).
+    cable_lifts: Vec<Option<usize>>,
 }
 
 /// Each line's lift, its cables, pylons, end stations (after the middle ones) and chairs; each ride
 /// learns its lift.
 fn rig_lifts(lines: &[Line], rides: &mut [Ride], place: &Place, stations: &mut Vec<Station>) -> Rigging {
-    let mut out = Rigging { lifts: Vec::new(), pylons: Vec::new(), chairs: Vec::new(), segments: Vec::new() };
+    let mut out = Rigging { lifts: Vec::new(), pylons: Vec::new(), chairs: Vec::new(), segments: Vec::new(), cable_lifts: Vec::new() };
     for line in lines {
         let index = out.lifts.len();
         for &r in &line.group {
@@ -1406,6 +1420,7 @@ fn rig_lifts(lines: &[Line], rides: &mut [Ride], place: &Place, stations: &mut V
         }
         let (lift, chairs_round) = lift_on(line, rides, place);
         cable_segments(&lift, place, &mut out.segments);
+        out.cable_lifts.resize(out.segments.len() / 8, line.resort);
         pylons_of(&lift, place, &mut out.pylons);
         if !line.middle_bottom {
             stations.push(Station {
@@ -1760,6 +1775,7 @@ mod tests {
             facts: None,
             path: Vec::new(),
             tunnel: false,
+            resort: None,
         };
         let (lift, _) = lift_on(&line, &[], &place);
         let reach = carrier_reach(LiftKind::Gondola, 3) * sizes.px_m;

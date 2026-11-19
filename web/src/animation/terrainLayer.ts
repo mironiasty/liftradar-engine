@@ -124,6 +124,8 @@ const isoLine = (v: number, width: number) => {
 
 export const SAMPLES = 4; // per pixel on screen, so edges are smooth
 const LIGHT_FORMAT = 'rgba8unorm';
+/** The picked piste's mask, this many pixels a side over the terrain square (the pistes' own picture is finer). */
+export const PICKED_PX = 2048;
 const SHADOW_STEPS = 48;
 
 /**
@@ -176,11 +178,21 @@ export function createTerrainLayer(
     const wrapped = cell.sub(std.floor(cell.div(DETAIL.size)).mul(DETAIL.size));
     return std.textureLoad(detailView.$, d.vec2i(wrapped), 0).w;
   };
+  // The piste that was picked, white on black over the terrain square (setPicked): drawn in its colour in
+  // full, not the others' paler wash. Black, none, till something is picked.
+  const pickedTexture = root.createTexture({ size: [PICKED_PX, PICKED_PX], format: LIGHT_FORMAT }).$usage('sampled', 'render');
+  pickedTexture.clear([0, 0, 0, 1]);
+  const pickedView = pickedTexture.createView();
   const trackMap = tracks;
   const trackStep = 1.5 / tracks.size; // how far apart the groove's slope is measured, in uv
   let draw: ((color: GPUTextureView, depth: GPUTextureView) => void) | null = null;
 
   return {
+    /** The picked piste's mask, PICKED_PX square over the terrain square (pistes.ts paintPicked); null for none. */
+    setPicked(mask: ImageData | null) {
+      if (mask) pickedTexture.write(mask.data.buffer as ArrayBuffer);
+      else pickedTexture.clear([0, 0, 0, 1]);
+    },
     /** Replace the terrain with an n x n row-major height grid. */
     /** `forest` (realistic map only): how dense the forest is over the terrain square, in red. */
     /** `look` (realistic map only): the core's texture over the land, n x n (realistic.ts terrainLook). */
@@ -536,7 +548,10 @@ export function createTerrainLayer(
         const accent = std.pow(hue, d.vec3f(4 * 2.2));
         // The whole piste in a paler wash of it, lit as the snow is (pisteFill; none on a day): up to
         // 1 how much of it, above 1 the wash deeper too.
-        const wash = std.mix(d.vec3f(1), std.pow(hue, d.vec3f(1.5 * 2.2 * std.max(R.pisteFill, 1))), piste * std.min(R.pisteFill, 1));
+        const paler = std.mix(d.vec3f(1), std.pow(hue, d.vec3f(1.5 * 2.2 * std.max(R.pisteFill, 1))), piste * std.min(R.pisteFill, 1));
+        // The picked piste in its colour in full, as its edge is (within the piste's own edges: the picture's are finer).
+        const picked = std.textureSample(pickedView.$, linear.$, uv).x * piste;
+        const wash = std.mix(paler, accent, picked);
 
         // Forest below the treeline, in patches, never on a piste or a cliff: from afar only, where
         // the trees themselves are too small to see (close up, the tree models are the forest).

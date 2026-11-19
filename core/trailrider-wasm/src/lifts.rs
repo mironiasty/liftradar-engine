@@ -90,6 +90,13 @@ impl Lifts {
         self.lifts.cable_segments.clone()
     }
 
+    /// Whose each piece of `cables` is: its lift's index in the meta's resort_lifts, -1 for none (a lift
+    /// ridden, a piste's tunnel).
+    #[wasm_bindgen(js_name = cableLifts)]
+    pub fn cable_lifts(&self) -> Vec<i32> {
+        self.lifts.cable_lifts.iter().map(|lift| lift.map_or(-1, |k| k as i32)).collect()
+    }
+
     /// Every lift's line, sampled, `x, y, z` each.
     pub fn paths(&self) -> Vec<f64> {
         self.lifts.paths().into_iter().flatten().collect()

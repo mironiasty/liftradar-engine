@@ -213,15 +213,29 @@ export async function createDayScene(
 
   // Lift cables, as thin lines in the scene.
   const liftColor = hexToVec3(fantasy ? LOOK.fantasyMap.rope : LOOK.lift.cable);
+  // A picked lift's cable: amber, on a dark edge, so it shows on snow, rock and the pistes' colours alike.
+  const PICKED_CABLE = hexToVec3('#ffb400');
+  const PICKED_EDGE = hexToVec3('#1a1a1a');
   let cables: { draw: (color: GPUTextureView, depth: GPUTextureView) => void } | null = null;
+
+  // A picked lift's cables over the others', wider and in a strong colour on a dark edge (setPickedCables).
+  let pickedCables: { draw: (color: GPUTextureView, depth: GPUTextureView) => void }[] = [];
 
   /** `segments` holds two vec4 (x, y, z, 0) per straight piece of cable. */
   const setCables = (segments: Float32Array) => {
+    cables = cableLayer(segments, 1.1, liftColor, 0.9);
+  };
+  /** A picked lift's cables (as setCables's), drawn over the others; none for none. */
+  const setPickedCables = (segments: Float32Array | null) => {
+    pickedCables = segments?.length
+      ? [cableLayer(segments, 3.2, PICKED_EDGE, 1), cableLayer(segments, 2, PICKED_CABLE, 1)].filter((layer) => layer !== null)
+      : [];
+  };
+
+  /** Cables as lines `halfPx` CSS pixels each side of their middle, in `rgb` at `alpha`; null for none. */
+  function cableLayer(segments: Float32Array, halfPx: number, rgb: d.v3f, alpha: number) {
     const count = segments.length / 8;
-    if (count === 0) {
-      cables = null;
-      return;
-    }
+    if (count === 0) return null;
     const buffer = root.createBuffer(d.arrayOf(d.vec4f, count * 2)).$usage('storage');
     buffer.write(segments.buffer as ArrayBuffer);
     const ends = buffer.as('readonly');
@@ -250,7 +264,7 @@ export async function createDayScene(
       const c = std.select(c0, c1, cy > 0);
       const offset = d
         .vec2f(-dir.y, dir.x)
-        .mul(2 * 1.1 * cx)
+        .mul(2 * halfPx * cx)
         .div(params.$.viewPx);
       return { pos: d.vec4f(c.xy.add(offset.mul(c.w)), c.z, c.w), across: cx };
     });
@@ -260,7 +274,7 @@ export async function createDayScene(
       out: d.vec4f,
     })(({ across }) => {
       'use gpu';
-      return d.vec4f(liftColor, 0.9 * std.smoothstep(1, 0.3, std.abs(across)));
+      return d.vec4f(rgb, alpha * std.smoothstep(1, 0.3, std.abs(across)));
     });
 
     const cablePipeline = root.createRenderPipeline({
@@ -277,14 +291,14 @@ export async function createDayScene(
       multisample: { count: SAMPLES },
     });
 
-    cables = {
-      draw: (color, depth) =>
+    return {
+      draw: (color: GPUTextureView, depth: GPUTextureView) =>
         cablePipeline
           .withColorAttachment({ view: color, loadOp: 'load', storeOp: 'store' })
           .withDepthStencilAttachment({ view: depth, depthLoadOp: 'load', depthStoreOp: 'store' })
           .draw(6, count),
     };
-  };
+  }
 
   // Tracks in the snow: every piece of every run skied so far as a capsule in the texture over
   // the terrain square. Max blending, so crossing tracks do not dig deeper than one.
@@ -372,6 +386,9 @@ export async function createDayScene(
     pixels: targets.pixels,
     setTerrain: terrain.set,
     setCables,
+    setPickedCables,
+    /** The picked piste's mask over the terrain (pistes.ts paintPicked); null for none. */
+    setPickedPiste: terrain.setPicked,
     render(
       value: d.Infer<typeof Params>,
       land: d.Infer<typeof TerrainParams>,
@@ -406,6 +423,7 @@ export async function createDayScene(
       if (showLifts) {
         figures.drawFixed(frame, color, depth);
         cables?.draw(color, depth);
+        for (const layer of pickedCables) layer.draw(color, depth);
       }
       pipeline
         .withColorAttachment({ view: color, loadOp: 'load', storeOp: 'store' })
