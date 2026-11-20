@@ -1,8 +1,10 @@
 # Specyfikacja wyglądu renderu
 
 Jak silnik ma narysować dzień, żeby web (WGSL), iOS (Metal) i Android (GLSL ES) wyglądały tak samo.
-Liczby są w `shared/look.json`, a tu są wzory, które ich używają. Kod nie jest tu powtarzany, ale
-każda sekcja wskazuje, gdzie wzór siedzi dziś w webie. Zmiana wyglądu to zmiana `look.json`, nie
+Liczby są w `shared/look.json`, a tu są wzory, które ich używają. Shadery są napisane raz, w WGSL
+(`shared/shaders/`, `docs/shared-shaders-plan.md`), a Metal i GLSL ES powstają z nich
+(`core/trailrider-shaders`). Kod nie jest tu powtarzany, ale każda sekcja wskazuje plik, w którym
+wzór siedzi. Zmiana wyglądu to zmiana `look.json`, nie
 literału w shaderze. W shaderach zostają tylko liczby algorytmu (hash szumu, kroki ray-marchu,
 szerokość `isoLine`), opisane niżej.
 
@@ -32,19 +34,23 @@ Skróty: `S` to `look.json` → `shading`, `F` to `fantasyMap`. `smoothstep(a, b
 Siatka wysokości `n × n` z odstępem `spacing`, wyśrodkowana w zerze (x na wschód, y w górę, z na
 południe). Normalna w wierzchołku z różnic centralnych:
 `n = normalize(−(h[c+1] − h[c−1]), 2·spacing, −(h[r+1] − h[r−1]))`, z wysokościami przyciętymi do
-siatki. Web: `terrainLayer.ts`.
+siatki. Shader: `shared/shaders/terrain.wgsl`, wysokości z tekstury r32float (`heights.wgsl`).
 
 ### 2.1 Cienie gór (mapa światła)
 
 Tekstura `2(n − 1) × 2(n − 1)` nad kwadratem terenu, przeliczana w każdej klatce. Dla każdego
 tekselu promień idzie ku słońcu od punktu `(x, h(x, z) + spacing/2, z)`:
 
-- `t` zaczyna od `spacing`, a po każdym kroku `t = 1.1·t + spacing/2`, najwyżej 48 kroków,
+- `t` zaczyna od `spacing · (0.5 + j)`, gdzie `j` to szum gradientowy teksela (0 do 1), a po
+  każdym kroku `t = min(1.1·t + spacing/2, t + 1.5·spacing)`, najwyżej 128 kroków,
 - stop, gdy promień wyjdzie poza kwadrat terenu,
 - `light = min(light, 10·(p.y − h(p.x, p.z)) / t)`, gdzie `h` to wysokość interpolowana dwuliniowo,
 - wynik to `smoothstep(0, 1, clamp(light, 0, 1))`.
 
-Wartości 48, 1.1 i 10 należą do algorytmu i nie są w `look.json`.
+Wartości 128, 1.1, 1.5 i 10 należą do algorytmu i nie są w `look.json`. Krok nie rośnie ponad
+półtora oczka siatki, a losowy start rozbija to, co kroki gubią, na drobny szum: przy długich
+krokach, takich samych dla każdego teksela, miękkie brzegi cieni za ostrymi graniami rozpadały się
+na prążki (`docs/shared-shaders-plan.md`). Shader: `shared/shaders/shadow.wgsl`.
 
 ### 2.2 Pasma światła
 
@@ -117,8 +123,9 @@ zależy od kafli.
 ## 5. Modele i figury
 
 Siatki i pozy liczy rdzeń (`Scene::mesh`, `models`). Wierzchołek ma pozycję z rozciągnięciem,
-normalną z numerem kości, kolor palety z flagą kurtki i kierunek obrysu. Web: `meshes.ts` (wyciągi,
-drzewa, domy) i `rig.ts` (figury).
+normalną z numerem kości, kolor palety z flagą kurtki i kierunek obrysu. Shader:
+`shared/shaders/models.wgsl` (wierzchołki i instancje jako atrybuty, kości w teksturze, wiersz na
+instancję); w webie warstwy w `meshes.ts` (wyciągi, drzewa, domy) i `rig.ts` (figury).
 
 **Światło:** `s = normalize(n) · sunDir` (bez przycinania), a dalej
 `lit = S.models.shade + sunColor · S.models.sunTint`,
@@ -188,7 +195,7 @@ i białym tłem. Web: `pistes.ts`, telefony: `PisteShape` z `trailrider-ffi`.
 
 ## 7. Ślad przejazdu (jazda i bieg)
 
-Wstęga w pikselach ekranu wzdłuż próbek, od najnowszej do najstarszej (`scene.ts`). Kolor zależy od
+Wstęga w pikselach ekranu wzdłuż próbek, od najnowszej do najstarszej (`shared/shaders/lines.wgsl`). Kolor zależy od
 prędkości: `trail.speedColors` w progach `trail.speedStops` km/h, a na mapie fantasy `F.trail`.
 `age` to część długości śladu, 0 przy jeźdźcu. Krycie
 `max((1 − age)^trail.fadePower, trail.minAlpha) · 0.9`. Pod spodem obrys szerszy o 2.2 px (biały, na
@@ -215,7 +222,7 @@ Ta sama scena narysowana jak mapa w starej książce. Kolory są w `F`, a liczby
 - **Ulice:** mapa w sepii (jasność → od `F.rock` do papieru), lasy w `F.forest`, woda od `F.water`
   do `F.waterDeep` z liniami przy brzegu.
 - **Wykończenie całej klatki** (po rozwiązaniu MSAA): ton sepii 22%, ziarno papieru i przypalone,
-  nierówne brzegi. Stałe są w `FINISH_WGSL` w `terrainLayer.ts`.
+  nierówne brzegi. Stałe są w `shared/shaders/finish.wgsl`.
 
 ## 9. Tylko w webie
 
@@ -232,5 +239,6 @@ Gdy telefony dostaną te elementy, ich opis trafi tutaj.
   pikseli. Uwaga: jazda pobiera kafle OSM z sieci, a te zmieniają się z czasem (domy i drzewa na
   graniach przesuwają się między dniami), więc porównuj zrzuty zrobione blisko siebie albo przez
   `npm run golden`, które bierze kafle z fixtur (`shared/golden/README.md`).
-- Telefony: tekst shadera jest składany z `Look.Shading` (`tools/look.mjs`). Swift i Kotlin wypisują
-  liczby najkrótszym zapisem, jak JS.
+- Telefony: Metal i GLSL ES są tłumaczone z tego samego WGSL co web (`cd core && cargo run -p
+  trailrider-shaders`), a liczby z `look.json` przychodzą jako stałe `shared/shaders/look.wgsl`
+  (`tools/look.mjs`). Wygenerowane pliki muszą być aktualne: `-- --check`, w pre-push.

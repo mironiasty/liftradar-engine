@@ -51,10 +51,26 @@ class DayRenderer(
     private val longestRun = scene.longestRun().toInt()
 
     private lateinit var shadow: Program
+    private val shadowParams = GeneratedShaders.Shadow.ShadowParams()
+    private lateinit var shadowBuffer: UniformBuffer
     private lateinit var terrain: Program
+    private val landParams = GeneratedShaders.Terrain.TerrainParams()
+    private val realParams = GeneratedShaders.Terrain.RealParams()
+    private lateinit var landBuffer: UniformBuffer
+    private lateinit var realBuffer: UniformBuffer
     private lateinit var groove: Program
     private lateinit var trail: Program
     private lateinit var cable: Program
+    private val grooveParams = GeneratedShaders.Groove.GrooveParams()
+    private val trailParams = GeneratedShaders.Lines.TrailParams()
+    private val cableParams = GeneratedShaders.Lines.CableParams()
+    private lateinit var grooveBuffer: UniformBuffer
+    private val modelParams = GeneratedShaders.Models.ModelParams()
+    private lateinit var modelBuffer: UniformBuffer
+    private val finishParams = GeneratedShaders.Finish.FinishParams()
+    private lateinit var finishBuffer: UniformBuffer
+    private lateinit var trailBuffer: UniformBuffer
+    private lateinit var cableBuffer: UniformBuffer
     private lateinit var model: Program
     private lateinit var figure: Program
     private lateinit var finish: Program
@@ -74,7 +90,7 @@ class DayRenderer(
     /** What a tap picked, marked (Scene.pickedCables, pickedPiste): its cables, its piste's mask; and the
      * Frame's `marked` they're of, -1 till the first frame fetches them. */
     private var picked = 0
-    private var pickedCables: Mesh? = null
+    private var pickedCables: Cables? = null
     private var marked = -1L
     private var look = 0
     private var detail = 0
@@ -126,7 +142,7 @@ class DayRenderer(
     private val meshes = HashMap<String, Mesh>()
     private val farMeshes = HashMap<String, Mesh>()
     private val layers = ArrayList<Layer>()
-    private var cables: Mesh? = null
+    private var cables: Cables? = null
     private lateinit var figureMesh: Mesh
     private var figureBones = 0
     private var bonesTexture = 0
@@ -149,21 +165,35 @@ class DayRenderer(
     private val perf = Perf()
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-        shadow = Program(Shaders.FULL_SCREEN_VERTEX, Shaders.SHADOW_FRAGMENT)
-        val ground = if (snow) "SNOW" else "STREET"
-        terrain = Program(
-            Shaders.TERRAIN_VERTEX,
-            Shaders.TERRAIN_FRAGMENT,
-            listOfNotNull(ground, "FANTASY".takeIf { fantasy }, "REALISTIC".takeIf { realistic }),
+        shadow = Program(GeneratedShaders.Shadow.FULL_SCREEN, GeneratedShaders.Shadow.SHADOW_FRAGMENT)
+        shadowBuffer = UniformBuffer(shadowParams.floats.size)
+        // The land and the realistic map's sky, from shared/shaders/terrain.wgsl: a fragment shader a style.
+        val style = when {
+            !snow -> if (fantasy) GeneratedShaders.Terrain.FANTASY_STREET_FRAGMENT else GeneratedShaders.Terrain.STREET_FRAGMENT
+            fantasy -> GeneratedShaders.Terrain.FANTASY_SNOW_FRAGMENT
+            realistic -> GeneratedShaders.Terrain.REAL_SNOW_FRAGMENT
+            else -> GeneratedShaders.Terrain.TOON_FRAGMENT
+        }
+        terrain = Program(GeneratedShaders.Terrain.TERRAIN_VERTEX, style)
+        landBuffer = UniformBuffer(landParams.floats.size)
+        realBuffer = UniformBuffer(realParams.floats.size)
+        // The grooves, from shared/shaders/groove.wgsl; the trails and cables, from lines.wgsl.
+        groove = Program(GeneratedShaders.Groove.GROOVE_VERTEX, GeneratedShaders.Groove.GROOVE_FRAGMENT)
+        grooveBuffer = UniformBuffer(grooveParams.floats.size)
+        trail = Program(GeneratedShaders.Lines.TRAIL_VERTEX, GeneratedShaders.Lines.TRAIL_FRAGMENT)
+        cable = Program(GeneratedShaders.Lines.CABLE_VERTEX, GeneratedShaders.Lines.CABLE_FRAGMENT)
+        trailBuffer = UniformBuffer(trailParams.floats.size)
+        cableBuffer = UniformBuffer(cableParams.floats.size)
+        // The models and figures, from shared/shaders/models.wgsl; the fantasy and realistic finish, from finish.wgsl.
+        model = Program(GeneratedShaders.Models.MESH_VERTEX, GeneratedShaders.Models.MODEL_FRAGMENT)
+        figure = Program(GeneratedShaders.Models.FIGURE_VERTEX, GeneratedShaders.Models.MODEL_FRAGMENT)
+        modelBuffer = UniformBuffer(modelParams.floats.size)
+        finish = Program(
+            GeneratedShaders.Finish.FULL_SCREEN,
+            if (realistic) GeneratedShaders.Finish.REAL_FINISH_FRAGMENT else GeneratedShaders.Finish.FINISH_FRAGMENT,
         )
-        groove = Program(Shaders.GROOVE_VERTEX, Shaders.GROOVE_FRAGMENT)
-        trail = Program(Shaders.TRAIL_VERTEX, Shaders.TRAIL_FRAGMENT)
-        cable = Program(Shaders.CABLE_VERTEX, Shaders.CABLE_FRAGMENT)
-        val modelDefines = listOfNotNull("REALISTIC".takeIf { realistic })
-        model = Program(Shaders.MESH_VERTEX, Shaders.MODEL_FRAGMENT, modelDefines)
-        figure = Program(Shaders.FIGURE_VERTEX, Shaders.MODEL_FRAGMENT, modelDefines)
-        finish = Program(Shaders.FULL_SCREEN_VERTEX, if (realistic) Shaders.REAL_FINISH_FRAGMENT else Shaders.FINISH_FRAGMENT)
-        skyProgram = Program(Shaders.SKY_VERTEX, Shaders.SKY_FRAGMENT)
+        finishBuffer = UniformBuffer(finishParams.floats.size)
+        skyProgram = Program(GeneratedShaders.Terrain.SKY_VERTEX, GeneratedShaders.Terrain.SKY_FRAGMENT)
         empty = newVertexArray()
 
         // The land, and its light map at twice the grid's resolution.
@@ -320,14 +350,17 @@ class DayRenderer(
             glEnable(GL_BLEND)
             glBlendEquation(GL_MAX)
             glBlendFunc(GL_ONE, GL_ONE)
+            grooveParams.time = f.time
+            grooveParams.stagger = 1f
+            grooveParams.sampleS = sampleS
+            grooveParams.halfSize = halfSize
+            grooveParams.maxCount = maxCount
+            grooveParams.halfM = f.grooveHalfM
+            grooveBuffer.write(grooveParams.floats)
             groove.use()
-            groove.texture("u_points", 0, points)
-            groove.texture("u_runs", 1, runData)
-            groove.float("u_time", f.time)
-            groove.float("u_sampleS", sampleS)
-            groove.float("u_halfSize", halfSize)
-            groove.int("u_maxCount", maxCount)
-            groove.float("u_halfM", f.grooveHalfM)
+            groove.block(GeneratedShaders.Groove.BLOCK_GROOVE, 0, grooveBuffer)
+            groove.texture(GeneratedShaders.Groove.TEXTURE_POINTS, 0, points)
+            groove.texture(GeneratedShaders.Groove.TEXTURE_RUNS, 1, runData)
             glDrawArraysInstanced(GL_TRIANGLES, 0, 6, runs.size * maxCount)
             glBlendEquation(GL_FUNC_ADD)
             glDisable(GL_BLEND)
@@ -345,26 +378,29 @@ class DayRenderer(
         glEnable(GL_DEPTH_TEST)
         glDepthMask(true)
         glDepthFunc(GL_LESS)
+        landParams.viewProj(viewProj)
+        landParams.eye(eye)
+        landParams.spacing = spacing
+        landParams.sunDir(sunDir)
+        landParams.fogNear = f.fogNear
+        landParams.sunColor(sunColor)
+        landParams.fogFar = f.fogFar
+        landParams.time = timeS
+        landParams.trackStep = 1.5f / TRACKS_SIZE
+        landBuffer.write(landParams.floats)
+        if (realistic) {
+            android.opengl.Matrix.invertM(invViewProj, 0, viewProj, 0)
+            writeReal(invViewProj)
+            realBuffer.write(realParams.floats)
+        }
         terrain.use()
-        bindHeights(terrain)
-        terrain.mat4("u_viewProj", viewProj)
-        terrain.texture("u_light", 1, light)
-        terrain.texture("u_tracks", 2, tracks)
-        terrain.texture("u_map", 3, map)
-        terrain.texture("u_picked", 6, picked)
-        terrain.vec3("u_eye", eye)
-        terrain.vec3("u_sunDir", sunDir)
-        terrain.vec3("u_sunColor", sunColor)
-        terrain.float("u_fogNear", f.fogNear)
-        terrain.float("u_fogFar", f.fogFar)
-        terrain.float("u_trackStep", 1.5f / TRACKS_SIZE)
-        terrain.float("u_time", timeS)
-        terrain.texture("u_look", 4, look)
-        terrain.texture("u_detail", 5, detail)
-        terrain.float("u_detailCells", detailCells)
-        terrain.float("u_detailGain", detailGain)
-        terrain.float("u_pisteFill", pisteFill)
-        terrain.float("u_detailSide", detailSide)
+        bindLand(terrain)
+        terrain.texture(GeneratedShaders.Terrain.TEXTURE_LIGHT, 1, light)
+        terrain.texture(GeneratedShaders.Terrain.TEXTURE_TRACKS, 2, tracks)
+        terrain.texture(GeneratedShaders.Terrain.TEXTURE_MAP, 3, map)
+        terrain.texture(GeneratedShaders.Terrain.TEXTURE_LOOK, 4, look)
+        terrain.texture(GeneratedShaders.Terrain.TEXTURE_DETAIL, 5, detail)
+        terrain.texture(GeneratedShaders.Terrain.TEXTURE_PICKED, 6, picked)
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, gridIndices)
         if (!perf.skip("terrain")) glDrawElements(GL_TRIANGLES, (n - 1) * (n - 1) * 6, GL_UNSIGNED_INT, 0)
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0)
@@ -372,21 +408,25 @@ class DayRenderer(
         if (realistic) {
             glDepthFunc(GL_LEQUAL)
             glDepthMask(false)
-            android.opengl.Matrix.invertM(invViewProj, 0, viewProj, 0)
             skyProgram.use()
-            skyProgram.mat4("u_invViewProj", invViewProj)
-            skyProgram.vec3("u_sunDir", sunDir)
-            skyProgram.vec3("u_sunColor", sunColor)
+            bindLand(skyProgram)
             glBindVertexArray(empty)
             glDrawArrays(GL_TRIANGLES, 0, 3)
             glDepthMask(true)
         }
 
         glDepthFunc(GL_LEQUAL)
+        val t = Look.Realistic.Tuning
+        modelParams.viewProj(viewProj)
+        modelParams.sunDir(sunDir)
+        modelParams.sunColor(sunColor)
+        modelParams.realistic = if (realistic) 1 else 0
+        modelParams.exposure = t.exposure.toFloat()
+        modelParams.tonemap = t.tonemap.toFloat()
+        modelParams.sunStrength = t.sunStrength.toFloat()
+        modelParams.skyStrength = t.skyStrength.toFloat()
+        modelParams.pxPerUnitDepth = PX_PER_UNIT_DEPTH
         model.use()
-        model.mat4("u_viewProj", viewProj)
-        model.vec3("u_sunDir", sunDir)
-        model.vec3("u_sunColor", sunColor)
         // Trees and houses, then the lifts that stand still: those in view.
         frustum(viewProj)
         for (layer in layers) if (layer.sizing == Sizing.PROP) drawLayer(layer, f.propUnit, viewProj)
@@ -419,8 +459,11 @@ class DayRenderer(
             glBindFramebuffer(GL_FRAMEBUFFER, 0)
             glViewport(0, 0, width, height)
             glBindVertexArray(empty)
+            finishParams.vignette = Look.Realistic.Tuning.vignette.toFloat()
+            finishBuffer.write(finishParams.floats)
             finish.use()
-            finish.texture("u_frame", 0, resolved)
+            finish.block(GeneratedShaders.Finish.BLOCK_FINISH, 0, finishBuffer)
+            finish.texture(GeneratedShaders.Finish.TEXTURE_FRAME, 0, resolved)
             glDrawArrays(GL_TRIANGLES, 0, 3)
         }
         glBindFramebuffer(GL_FRAMEBUFFER, 0)
@@ -444,9 +487,12 @@ class DayRenderer(
                 glViewport(0, 0, lightSize, lightSize)
                 glEnable(GL_SCISSOR_TEST)
                 shadow.use()
-                bindHeights(shadow)
-                shadow.float("u_lightSize", lightSize.toFloat())
-                shadow.vec3("u_sunDir", sunDir)
+                shadowParams.sunDir(sunDir)
+                shadowParams.spacing = spacing
+                shadowParams.lightSize = lightSize.toFloat()
+                shadowBuffer.write(shadowParams.floats)
+                shadow.block(GeneratedShaders.Shadow.BLOCK_SHADOW, 0, shadowBuffer)
+                shadow.texture(GeneratedShaders.Shadow.TEXTURE_HEIGHTS, 0, heights)
             }
             val from = lightSize * strip / SHADOW_STRIPS
             val to = lightSize * (strip + 1) / SHADOW_STRIPS
@@ -475,10 +521,38 @@ class DayRenderer(
         return buffer
     }
 
-    private fun bindHeights(program: Program) {
-        program.texture("u_heights", 0, heights)
-        program.int("u_n", n)
-        program.float("u_spacing", spacing)
+    /** The terrain program's uniforms and heights, for the land and the sky. */
+    private fun bindLand(program: Program) {
+        program.block(GeneratedShaders.Terrain.BLOCK_LAND, 0, landBuffer)
+        program.block(GeneratedShaders.Terrain.BLOCK_REAL, 1, realBuffer)
+        program.texture(GeneratedShaders.Terrain.TEXTURE_HEIGHTS, 0, heights)
+    }
+
+    /** The realistic map's numbers (look.json realistic.tuning), its sky's ray and its detail tile's frame. */
+    private fun writeReal(invViewProj: FloatArray) {
+        val t = Look.Realistic.Tuning
+        realParams.invViewProj(invViewProj)
+        realParams.exposure = t.exposure.toFloat()
+        realParams.tonemap = t.tonemap.toFloat()
+        realParams.sunStrength = t.sunStrength.toFloat()
+        realParams.skyStrength = t.skyStrength.toFloat()
+        realParams.wrap = t.wrap.toFloat()
+        realParams.aoStrength = t.aoStrength.toFloat()
+        realParams.rockFrom = t.rockFrom.toFloat()
+        realParams.rockTo = t.rockTo.toFloat()
+        realParams.gullySnow = t.gullySnow.toFloat()
+        realParams.northSnow = t.northSnow.toFloat()
+        realParams.forest = t.forest.toFloat()
+        realParams.detail = t.detail.toFloat()
+        realParams.haze = t.haze.toFloat()
+        realParams.sparkle = t.sparkle.toFloat()
+        realParams.pisteAccent = t.pisteAccent.toFloat()
+        realParams.pisteFill = pisteFill
+        realParams.groomed = t.groomed.toFloat()
+        realParams.sunDisc = t.sunDisc.toFloat()
+        realParams.detailCells = detailCells
+        realParams.detailGain = detailGain
+        realParams.detailSide = detailSide
     }
 
     /** The clip space's six planes, `a, b, c, d` each, from a column-major matrix: inside where all are ≥ 0. */
@@ -543,19 +617,29 @@ class DayRenderer(
         else -> (Look.Lift3d.farBelowPx * height / Look.wideViewPx).toFloat()
     }
 
+    /** A model pass's outline: `color` null for the body, else pushed out `grow` model units (a figure's at least `px`). */
+    private fun outline(color: FloatArray?, grow: Float, px: Float) {
+        modelParams.flat = if (color != null) 1 else 0
+        color?.let { modelParams.flatColor(it) }
+        modelParams.grow = grow
+        modelParams.inkPx = px
+    }
+
     /** The halo first, leaving no depth, then the body, then the ink outline (meshes.ts). */
     private fun drawModel(mesh: Mesh, count: Int, unit: Float) {
         if (count == 0 || perf.skip("models")) return
         glBindVertexArray(mesh.vao)
-        model.float("u_unit", unit)
+        modelParams.unit = unit
         glEnable(GL_CULL_FACE)
         // On the realistic map, no outline: only the body.
         for (pass in if (realistic) 1..1 else 0..2) {
             when (pass) {
-                0 -> { glCullFace(GL_FRONT); glDepthMask(false); model.int("u_flat", 1); model.vec3("u_flatColor", HALO); model.float("u_grow", INK_WIDTH + HALO_WIDTH) }
-                1 -> { glCullFace(GL_BACK); glDepthMask(true); model.int("u_flat", 0); model.float("u_grow", 0f) }
-                else -> { glCullFace(GL_FRONT); model.int("u_flat", 1); model.vec3("u_flatColor", INK); model.float("u_grow", INK_WIDTH) }
+                0 -> { glCullFace(GL_FRONT); glDepthMask(false); outline(HALO, INK_WIDTH + HALO_WIDTH, 0f) }
+                1 -> { glCullFace(GL_BACK); glDepthMask(true); outline(null, 0f, 0f) }
+                else -> { glCullFace(GL_FRONT); outline(INK, INK_WIDTH, 0f) }
             }
+            modelBuffer.write(modelParams.floats)
+            model.block(GeneratedShaders.Models.BLOCK_MODEL, 0, modelBuffer)
             glDrawArraysInstanced(GL_TRIANGLES, 0, mesh.count, count)
         }
         glDisable(GL_CULL_FACE)
@@ -569,23 +653,22 @@ class DayRenderer(
         glBufferData(GL_ARRAY_BUFFER, f.figures.size, direct(f.figures), GL_STREAM_DRAW)
         floatTexture(figureBones * 4, count, 4, direct(f.bones), bonesTexture)
         figure.use()
-        figure.texture("u_bones", 0, bonesTexture)
-        figure.mat4("u_viewProj", viewProj)
-        figure.vec2("u_viewPx", wDp, hDp)
-        figure.float("u_unit", figureUnit)
-        figure.float("u_height", figureHeight)
-        figure.vec3("u_sunDir", sunDir)
-        figure.vec3("u_sunColor", sunColor)
+        figure.texture(GeneratedShaders.Models.TEXTURE_BONES, 0, bonesTexture)
+        modelParams.unit = figureUnit
+        modelParams.viewPxY = hDp
+        modelParams.height = figureHeight
         glBindVertexArray(figureMesh.vao)
         glEnable(GL_CULL_FACE)
         val inkPx = Look.SkierMesh.inkMinPx.toFloat()
         val haloPx = (Look.SkierMesh.inkMinPx + Look.SkierMesh.haloMinPx).toFloat()
         for (pass in if (realistic) 1..1 else 0..2) {
             when (pass) {
-                0 -> { glCullFace(GL_FRONT); glDepthMask(false); figure.int("u_flat", 1); figure.vec3("u_flatColor", HALO); figure.float("u_ink", INK_WIDTH + HALO_WIDTH); figure.float("u_inkPx", haloPx) }
-                1 -> { glCullFace(GL_BACK); glDepthMask(true); figure.int("u_flat", 0); figure.float("u_ink", 0f); figure.float("u_inkPx", 0f) }
-                else -> { glCullFace(GL_FRONT); figure.int("u_flat", 1); figure.vec3("u_flatColor", INK); figure.float("u_ink", INK_WIDTH); figure.float("u_inkPx", inkPx) }
+                0 -> { glCullFace(GL_FRONT); glDepthMask(false); outline(HALO, INK_WIDTH + HALO_WIDTH, haloPx) }
+                1 -> { glCullFace(GL_BACK); glDepthMask(true); outline(null, 0f, 0f) }
+                else -> { glCullFace(GL_FRONT); outline(INK, INK_WIDTH, inkPx) }
             }
+            modelBuffer.write(modelParams.floats)
+            figure.block(GeneratedShaders.Models.BLOCK_MODEL, 0, modelBuffer)
             glDrawArraysInstanced(GL_TRIANGLES, 0, figureMesh.count, count)
         }
         glDisable(GL_CULL_FACE)
@@ -596,16 +679,19 @@ class DayRenderer(
     private fun drawCables(viewProj: FloatArray, wDp: Float, hDp: Float) {
         if (cables == null && pickedCables == null) return
         cable.use()
-        cable.mat4("u_viewProj", viewProj)
-        cable.vec2("u_viewPx", wDp, hDp)
         glEnable(GL_BLEND)
         glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
         glDepthMask(false)
-        fun lines(mesh: Mesh, halfPx: Float, rgb: FloatArray, alpha: Float) {
-            cable.float("u_halfPx", halfPx)
-            glUniform4f(cable.at("u_color"), rgb[0], rgb[1], rgb[2], alpha)
-            glBindVertexArray(mesh.vao)
-            glDrawArraysInstanced(GL_TRIANGLES, 0, 6, mesh.count)
+        glBindVertexArray(empty)
+        fun lines(pieces: Cables, halfPx: Float, rgb: FloatArray, alpha: Float) {
+            cableParams.viewProj(viewProj)
+            cableParams.viewPx(floatArrayOf(wDp, hDp))
+            cableParams.halfPx = halfPx
+            cableParams.color(floatArrayOf(rgb[0], rgb[1], rgb[2], alpha))
+            cableBuffer.write(cableParams.floats)
+            cable.block(GeneratedShaders.Lines.BLOCK_CABLE, 0, cableBuffer)
+            cable.texture(GeneratedShaders.Lines.TEXTURE_ENDS, 0, pieces.texture)
+            glDrawArraysInstanced(GL_TRIANGLES, 0, 6, pieces.count)
         }
         cables?.let { lines(it, 1.1f, cableColor, 0.9f) }
         pickedCables?.let {
@@ -619,10 +705,7 @@ class DayRenderer(
     /** What's marked changed (Frame's `marked`): the picked lift's cables and the picked piste's mask, fetched again. */
     private fun mark(now: Long) {
         marked = now
-        pickedCables?.let {
-            glDeleteVertexArrays(1, intArrayOf(it.vao), 0)
-            glDeleteBuffers(1, intArrayOf(it.instances), 0)
-        }
+        pickedCables?.let { glDeleteTextures(1, intArrayOf(it.texture), 0) }
         pickedCables = cableMesh(scene.pickedCables())
         val mask = scene.pickedPiste()
         if (mask == null) {
@@ -645,20 +728,24 @@ class DayRenderer(
         val colors = if (fantasy) Look.FantasyMap.trail else Look.Trail.speedColors
         val ramp = FloatArray(24)
         colors.forEachIndexed { i, c -> c.floats().copyInto(ramp, i * 4); ramp[i * 4 + 3] = Look.Trail.speedStops[i].toFloat() }
+        trailParams.viewProj(viewProj)
+        trailParams.viewPx(floatArrayOf(wDp, hDp))
+        trailParams.time = f.time
+        trailParams.stagger = 1f
+        trailParams.sampleS = sampleS
+        trailParams.trailCount = longestRun
+        trailParams.fadePower = Look.Trail.fadePower.toFloat()
+        trailParams.minAlpha = Look.Trail.minAlpha.toFloat()
+        trailParams.trailWidthPx = Look.Rides.trailWidthPx.toFloat()
+        trailParams.outlined = 1
+        trailParams.runCount = runs.size
+        trailParams.outline(if (fantasy) Look.FantasyMap.trailOutline.floats() else HALO)
+        trailParams.ramp(ramp)
+        trailBuffer.write(trailParams.floats)
         trail.use()
-        trail.texture("u_points", 0, points)
-        trail.texture("u_runs", 1, runData)
-        trail.mat4("u_viewProj", viewProj)
-        trail.vec2("u_viewPx", wDp, hDp)
-        trail.float("u_time", f.time)
-        trail.float("u_sampleS", sampleS)
-        trail.int("u_trailCount", longestRun)
-        trail.int("u_runCount", runs.size)
-        trail.float("u_fadePower", Look.Trail.fadePower.toFloat())
-        trail.float("u_minAlpha", Look.Trail.minAlpha.toFloat())
-        trail.float("u_trailWidthPx", Look.Rides.trailWidthPx.toFloat())
-        trail.vec4s("u_ramp", ramp)
-        trail.vec3("u_outline", if (fantasy) Look.FantasyMap.trailOutline.floats() else HALO)
+        trail.block(GeneratedShaders.Lines.BLOCK_TRAIL, 0, trailBuffer)
+        trail.texture(GeneratedShaders.Lines.TEXTURE_POINTS, 0, points)
+        trail.texture(GeneratedShaders.Lines.TEXTURE_RUNS, 1, runData)
         glEnable(GL_BLEND)
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA) // premultiplied "over"
         glDepthMask(false)
@@ -710,21 +797,13 @@ class DayRenderer(
     }
 
     /** The cables' straight pieces as instances: two points each. */
-    private fun cableMesh(segments: ByteArray): Mesh? {
+    /** A lift's cables: their straight pieces, two (x, y, z, 0) each, as a data texture (shared/shaders/lines.wgsl). */
+    private class Cables(val texture: Int, val count: Int)
+
+    private fun cableMesh(segments: ByteArray): Cables? {
         val count = segments.size / 32
         if (count == 0) return null
-        val vao = newVertexArray()
-        val vbo = newBuffer()
-        glBindVertexArray(vao)
-        glBindBuffer(GL_ARRAY_BUFFER, vbo)
-        glBufferData(GL_ARRAY_BUFFER, segments.size, direct(segments), GL_STATIC_DRAW)
-        for (k in 0 until 2) {
-            glEnableVertexAttribArray(k)
-            glVertexAttribPointer(k, 4, GL_FLOAT, false, 32, k * 16)
-            glVertexAttribDivisor(k, 1)
-        }
-        glBindVertexArray(0)
-        return Mesh(vao, vbo, count, Bound(0f, 0f, 0f))
+        return Cables(dataTexture(segments), count)
     }
 
     /**
@@ -812,6 +891,8 @@ class DayRenderer(
         val SKY = Look.Shading.sky.map { it.toFloat() }.toFloatArray()
         val INK = Look.Toon.ink.floats()
         val HALO = floatArrayOf(1f, 1f, 1f)
+        /** Pixels per unit at clip w 1, over the view's height: 0.5 / tan(fovy / 2), fovy 45°. */
+        val PX_PER_UNIT_DEPTH = (0.5 / kotlin.math.tan(Math.PI / 8)).toFloat()
         val INK_WIDTH = Look.Lift3d.inkWidth.toFloat()
         val HALO_WIDTH = Look.Lift3d.haloWidth.toFloat()
 

@@ -15,48 +15,6 @@ struct Playhead: Equatable {
     var fraction: Double { totalS > 0 ? min(max(clipS / totalS, 0), 1) : 0 }
 }
 
-// What the shaders are given, laid out as Shaders.swift's structs.
-private struct LandUniforms {
-    var viewProj: simd_float4x4
-    var eye: SIMD4<Float>
-    var sunDir: SIMD4<Float>
-    var sunColor: SIMD4<Float>
-    var fog: SIMD4<Float>
-    var grid: SIMD4<Float>
-    var real = SIMD4<Float>(1, 1, 1, 0)
-}
-
-private struct SkyUniforms {
-    var invViewProj: simd_float4x4
-    var sunDir: SIMD4<Float>
-    var sunColor: SIMD4<Float>
-}
-
-private struct GrooveUniforms {
-    var a: SIMD4<Float>
-    var b: SIMD4<Int32>
-}
-
-private struct LineUniforms {
-    var viewProj: simd_float4x4
-    var viewPx: SIMD4<Float>
-    var trail: SIMD4<Float>
-    var width: SIMD4<Float>
-    var counts: SIMD4<Int32>
-    var ramp: (SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>)
-    var outline: SIMD4<Float>
-    var color: SIMD4<Float>
-}
-
-private struct ModelUniforms {
-    var viewProj: simd_float4x4
-    var sunDir: SIMD4<Float>
-    var sunColor: SIMD4<Float>
-    var flatColor = SIMD4<Float>(0, 0, 0, 1)
-    var p = SIMD4<Float>(0, 0, 0, 0)
-    var fig = SIMD4<Float>(0, 0, 0, 0)
-}
-
 /// Draws a Scene from the core with Metal, a frame at a time, as the web engine does
 /// (web/src/animation/scene.ts) and Android's DayRenderer: the grooves skied so far into a texture
 /// over the land, the mountains' shadows into a light map, then the land, the trees and houses,
@@ -95,7 +53,8 @@ final class DayRenderer: NSObject, MTKViewDelegate {
     private let depthWrite: MTLDepthStencilState
     private let depthKeep: MTLDepthStencilState
 
-    private let heights: MTLBuffer
+    /// The heights as an r32Float texture, a texel a grid point.
+    private let heightsTexture: MTLTexture
     private let n: Int
     private let spacing: Float
     private let light: MTLTexture
@@ -104,16 +63,17 @@ final class DayRenderer: NSObject, MTKViewDelegate {
     private let look: MTLTexture
     private let detail: MTLTexture
     private var detailFrame = SIMD4<Float>(1, 1, 1, 0)
-    private let points: MTLBuffer
-    private let runs: MTLBuffer
-    private let cables: MTLBuffer?
+    /// The runs' samples, the runs and the cables' pieces, as data textures (shared/shaders/runs.wgsl).
+    private let points: MTLTexture
+    private let runs: MTLTexture
+    private let cables: MTLTexture?
     private let cableCount: Int
     private let cableColor: SIMD4<Float>
     private let liftUnit: Float
     /// A resort's picked lift's cables, drawn over the others wider and amber on a dark edge, and its picked
     /// piste's mask over the land (white on black), drawn in its colour in full; fetched again whenever the
     /// frame's `marked` changes.
-    private var pickedCables: MTLBuffer?
+    private var pickedCables: MTLTexture?
     private var pickedCableCount = 0
     private var pickedMask: MTLTexture
     private var marked: UInt32 = 0
@@ -143,6 +103,9 @@ final class DayRenderer: NSObject, MTKViewDelegate {
     private var last: CFTimeInterval = 0
 
     private static let samples = 4
+    /// The models' vertex and instance buffers, past the generated shaders' uniform slots.
+    private static let vertexSlot = 8
+    private static let instanceSlot = 9
     private static let shadowStrips = 8
     /// The sun further than this from a strip's (a seek): all strips at once, so they never show.
     private static let sunJump = Float(cos(Double.pi / 180))
@@ -165,29 +128,28 @@ final class DayRenderer: NSObject, MTKViewDelegate {
         maxCount = Int(runList.map(\.count).max() ?? 0)
         longestRun = Int(scene.longestRun())
 
+        // Every pass from shared/shaders (docs/shared-shaders-plan.md), a Metal library a program.
         do {
-            let library = try device.makeLibrary(source: Shaders.source, options: nil)
-            let constants = MTLFunctionConstantValues()
-            var snowFlag = snow
-            var fantasyFlag = scene.world() == .fantasy
-            var realisticFlag = scene.world() == .realistic
-            constants.setConstantValue(&snowFlag, type: .bool, index: 0)
-            constants.setConstantValue(&fantasyFlag, type: .bool, index: 1)
-            constants.setConstantValue(&realisticFlag, type: .bool, index: 2)
-            func pipeline(_ vertex: String, _ fragment: String, format: MTLPixelFormat = Self.colorFormat, samples: Int = Self.samples,
-                          depth: Bool = true, blend: ((MTLRenderPipelineColorAttachmentDescriptor) -> Void)? = nil) throws -> MTLRenderPipelineState {
+            func library(_ source: String) throws -> MTLLibrary { try device.makeLibrary(source: source, options: nil) }
+            /// A pipeline of a library's entry points; `attributes` for a vertex read from vertex buffers.
+            func pipeline(_ library: MTLLibrary, _ vertex: String, _ fragment: String, format: MTLPixelFormat = Self.colorFormat,
+                          samples: Int = Self.samples, depth: Bool = true, attributes: MTLVertexDescriptor? = nil,
+                          blend: ((MTLRenderPipelineColorAttachmentDescriptor) -> Void)? = nil) throws -> MTLRenderPipelineState {
                 let d = MTLRenderPipelineDescriptor()
                 d.vertexFunction = library.makeFunction(name: vertex)
-                d.fragmentFunction = fragment == "terrainFragment"
-                    ? try library.makeFunction(name: fragment, constantValues: constants) : library.makeFunction(name: fragment)
+                d.fragmentFunction = library.makeFunction(name: fragment)
+                d.vertexDescriptor = attributes
                 d.colorAttachments[0].pixelFormat = format
                 d.rasterSampleCount = samples
                 if depth { d.depthAttachmentPixelFormat = .depth32Float }
                 blend?(d.colorAttachments[0])
                 return try device.makeRenderPipelineState(descriptor: d)
             }
-            shadowPipeline = try pipeline("fullScreen", "shadowFragment", format: .rgba8Unorm, samples: 1, depth: false)
-            groovePipeline = try pipeline("grooveVertex", "grooveFragment", format: .rgba8Unorm, samples: 1, depth: false) { c in
+            // The light map, and the grooves skied so far, max-blended so crossing tracks don't dig deeper than one.
+            shadowPipeline = try pipeline(library(GeneratedShaders.Shadow.source), "fullScreen", "shadowFragment",
+                                          format: .rgba8Unorm, samples: 1, depth: false)
+            groovePipeline = try pipeline(library(GeneratedShaders.Groove.source), "grooveVertex", "grooveFragment",
+                                          format: .rgba8Unorm, samples: 1, depth: false) { c in
                 c.isBlendingEnabled = true
                 c.rgbBlendOperation = .max
                 c.alphaBlendOperation = .max
@@ -196,17 +158,37 @@ final class DayRenderer: NSObject, MTKViewDelegate {
                 c.sourceAlphaBlendFactor = .one
                 c.destinationAlphaBlendFactor = .one
             }
-            terrainPipeline = try pipeline("terrainVertex", "terrainFragment")
-            modelPipeline = try pipeline("meshVertex", "modelFragment")
-            figurePipeline = try pipeline("figureVertex", "modelFragment")
-            cablePipeline = try pipeline("cableVertex", "cableFragment") { c in
+            // The land, a fragment entry point a style, and the realistic map's sky.
+            let terrain = try library(GeneratedShaders.Terrain.source)
+            let style = scene.ground() != .snow
+                ? (scene.world() == .fantasy ? "fantasyStreetFragment" : "streetFragment")
+                : (scene.world() == .fantasy ? "fantasySnowFragment" : scene.world() == .realistic ? "realSnowFragment" : "toonFragment")
+            terrainPipeline = try pipeline(terrain, "terrainVertex", style)
+            skyPipeline = try pipeline(terrain, "skyVertex", "skyFragment")
+            // The models and figures: a vertex's 4 float4 and an instance's 2 as attributes, from the vertex and
+            // instance buffers.
+            let models = try library(GeneratedShaders.Models.source)
+            let attributes = MTLVertexDescriptor()
+            for k in 0..<6 {
+                attributes.attributes[k].format = .float4
+                attributes.attributes[k].offset = (k % 4) * 16
+                attributes.attributes[k].bufferIndex = k < 4 ? Self.vertexSlot : Self.instanceSlot
+            }
+            attributes.layouts[Self.vertexSlot].stride = 64
+            attributes.layouts[Self.instanceSlot].stride = 32
+            attributes.layouts[Self.instanceSlot].stepFunction = .perInstance
+            modelPipeline = try pipeline(models, "meshVertex", "modelFragment", attributes: attributes)
+            figurePipeline = try pipeline(models, "figureVertex", "modelFragment", attributes: attributes)
+            // The cables and trails.
+            let lines = try library(GeneratedShaders.Lines.source)
+            cablePipeline = try pipeline(lines, "cableVertex", "cableFragment") { c in
                 c.isBlendingEnabled = true
                 c.sourceRGBBlendFactor = .sourceAlpha
                 c.destinationRGBBlendFactor = .oneMinusSourceAlpha
                 c.sourceAlphaBlendFactor = .one
                 c.destinationAlphaBlendFactor = .oneMinusSourceAlpha
             }
-            trailPipeline = try pipeline("trailVertex", "trailFragment") { c in
+            trailPipeline = try pipeline(lines, "trailVertex", "trailFragment") { c in
                 // Premultiplied "over": overlapping trails stay their own color instead of adding up.
                 c.isBlendingEnabled = true
                 c.sourceRGBBlendFactor = .one
@@ -214,8 +196,9 @@ final class DayRenderer: NSObject, MTKViewDelegate {
                 c.sourceAlphaBlendFactor = .one
                 c.destinationAlphaBlendFactor = .oneMinusSourceAlpha
             }
-            finishPipeline = try pipeline("fullScreen", scene.world() == .realistic ? "realFinishFragment" : "finishFragment", samples: 1, depth: false)
-            skyPipeline = try pipeline("skyVertex", "skyFragment")
+            // The fantasy and realistic maps' finish over the whole frame.
+            finishPipeline = try pipeline(library(GeneratedShaders.Finish.source), "fullScreen",
+                                          scene.world() == .realistic ? "realFinishFragment" : "finishFragment", samples: 1, depth: false)
         } catch {
             print("TrailRider shaders: \(error)")
             return nil
@@ -233,7 +216,7 @@ final class DayRenderer: NSObject, MTKViewDelegate {
         let land = scene.terrain()
         n = Int(land.n)
         spacing = land.spacing
-        heights = Self.buffer(device, land.heights)
+        heightsTexture = Self.floatTexture(device, land.heights, side: n)
         gridIndices = Self.gridIndices(device, n)
         let lightSize = 2 * (n - 1)
         light = Self.target(device, lightSize, lightSize)
@@ -249,15 +232,15 @@ final class DayRenderer: NSObject, MTKViewDelegate {
         } else {
             detail = Self.rgbaTexture(device, Data([128, 128, 128, 0]), side: 1)
         }
-        points = Self.buffer(device, scene.points())
+        points = Self.dataTexture(device, scene.points())
         var runData = [Float]()
         for run in runList { runData += [Float(run.offset), Float(run.count), run.start, 0] }
-        runs = Self.buffer(device, runData.withUnsafeBytes { Data($0) })
+        runs = Self.dataTexture(device, runData.withUnsafeBytes { Data($0) })
 
         liftUnit = scene.liftUnit()
         let segments = scene.cables()
         cableCount = segments.count / 32
-        cables = cableCount > 0 ? Self.buffer(device, segments) : nil
+        cables = cableCount > 0 ? Self.dataTexture(device, segments) : nil
         let c = scene.cableColor()
         cableColor = SIMD4(c[0], c[1], c[2], 0.9)
         pickedMask = Self.rgbaTexture(device, Data([0, 0, 0, 255]), side: 1)
@@ -367,26 +350,41 @@ final class DayRenderer: NSObject, MTKViewDelegate {
         let sunDir = SIMD4(f.sunDir[0], f.sunDir[1], f.sunDir[2], 0)
         let sunColor = SIMD4(f.sunColor[0], f.sunColor[1], f.sunColor[2], 1)
         let halfSize = Float(n - 1) * spacing * 0.5
-        var landU = LandUniforms(
-            viewProj: viewProj, eye: eye, sunDir: sunDir, sunColor: sunColor,
-            fog: SIMD4(f.fogNear, f.fogFar, Float(time.truncatingRemainder(dividingBy: 10_000)), 1.5 / Float(Self.tracksSize)),
-            grid: SIMD4(Float(n), spacing, Float(light.width), 0), real: detailFrame)
+        var landU = GeneratedShaders.Terrain.TerrainParams()
+        landU.viewProj = viewProj
+        landU.eye = SIMD3(f.eye[0], f.eye[1], f.eye[2])
+        landU.spacing = spacing
+        landU.sunDir = SIMD3(f.sunDir[0], f.sunDir[1], f.sunDir[2])
+        landU.fogNear = f.fogNear
+        landU.sunColor = SIMD3(f.sunColor[0], f.sunColor[1], f.sunColor[2])
+        landU.fogFar = f.fogFar
+        landU.time = Float(time.truncatingRemainder(dividingBy: 10_000))
+        landU.trackStep = 1.5 / Float(Self.tracksSize)
+        var realU = Self.realParams(detailFrame)
+        realU.invViewProj = viewProj.inverse
 
         // The grooves skied so far, max-blended so crossing tracks don't dig deeper than one.
         if let pass = commands.makeRenderCommandEncoder(descriptor: Self.pass(tracks, clear: MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0))) {
             if snow && f.grooveHalfM > 0 && maxCount > 0 {
-                var u = GrooveUniforms(a: SIMD4(f.time, sampleS, halfSize, f.grooveHalfM), b: SIMD4(Int32(maxCount), 0, 0, 0))
+                typealias Slot = GeneratedShaders.Groove.Slot
+                var u = GeneratedShaders.Groove.GrooveParams()
+                u.time = f.time
+                u.stagger = 1
+                u.sampleS = sampleS
+                u.halfSize = halfSize
+                u.maxCount = UInt32(maxCount)
+                u.halfM = f.grooveHalfM
                 pass.setRenderPipelineState(groovePipeline)
-                pass.setVertexBytes(&u, length: MemoryLayout<GrooveUniforms>.stride, index: 0)
-                pass.setFragmentBytes(&u, length: MemoryLayout<GrooveUniforms>.stride, index: 0)
-                pass.setVertexBuffer(self.points, offset: 0, index: 1)
-                pass.setVertexBuffer(runs, offset: 0, index: 2)
+                u.setVertex(pass, Slot.groove)
+                u.setFragment(pass, Slot.groove)
+                pass.setVertexTexture(self.points, index: Slot.points)
+                pass.setVertexTexture(runs, index: Slot.runs)
                 pass.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: runCount * maxCount)
             }
             pass.endEncoding()
         }
 
-        drawShadows(commands, &landU, SIMD3(f.sunDir[0], f.sunDir[1], f.sunDir[2]))
+        drawShadows(commands, SIMD3(f.sunDir[0], f.sunDir[1], f.sunDir[2]))
 
         // The picture, resolved onto the screen or, on the fantasy map, for its finish.
         let picture = MTLRenderPassDescriptor()
@@ -404,27 +402,38 @@ final class DayRenderer: NSObject, MTKViewDelegate {
         pass.setFrontFacing(.counterClockwise) // as WebGPU's and OpenGL's
         pass.setRenderPipelineState(terrainPipeline)
         pass.setDepthStencilState(depthLess)
-        pass.setVertexBytes(&landU, length: MemoryLayout<LandUniforms>.stride, index: 0)
-        pass.setVertexBuffer(heights, offset: 0, index: 1)
-        pass.setFragmentBytes(&landU, length: MemoryLayout<LandUniforms>.stride, index: 0)
-        pass.setFragmentTexture(light, index: 0)
-        pass.setFragmentTexture(tracks, index: 1)
-        pass.setFragmentTexture(map, index: 2)
-        pass.setFragmentTexture(look, index: 3)
-        pass.setFragmentTexture(detail, index: 4)
-        pass.setFragmentTexture(pickedMask, index: 5)
+        typealias Slot = GeneratedShaders.Terrain.Slot
+        landU.setVertex(pass, Slot.land)
+        landU.setFragment(pass, Slot.land)
+        realU.setVertex(pass, Slot.real)
+        realU.setFragment(pass, Slot.real)
+        pass.setVertexTexture(heightsTexture, index: Slot.heights)
+        pass.setFragmentTexture(heightsTexture, index: Slot.heights)
+        pass.setFragmentTexture(light, index: Slot.light)
+        pass.setFragmentTexture(tracks, index: Slot.tracks)
+        pass.setFragmentTexture(map, index: Slot.map)
+        pass.setFragmentTexture(look, index: Slot.look)
+        pass.setFragmentTexture(detail, index: Slot.detail)
+        pass.setFragmentTexture(pickedMask, index: Slot.picked)
         pass.drawIndexedPrimitives(type: .triangle, indexCount: (n - 1) * (n - 1) * 6, indexType: .uint32, indexBuffer: gridIndices, indexBufferOffset: 0)
         // The realistic map's sky, on the far plane: only where the land left the depth clear.
         if realistic {
-            var skyU = SkyUniforms(invViewProj: viewProj.inverse, sunDir: sunDir, sunColor: sunColor)
             pass.setRenderPipelineState(skyPipeline)
             pass.setDepthStencilState(depthKeep)
             pass.setCullMode(.none)
-            pass.setFragmentBytes(&skyU, length: MemoryLayout<SkyUniforms>.stride, index: 0)
             pass.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         }
 
-        var modelU = ModelUniforms(viewProj: viewProj, sunDir: sunDir, sunColor: sunColor)
+        var modelU = GeneratedShaders.Models.ModelParams()
+        modelU.viewProj = viewProj
+        modelU.sunDir = SIMD3(sunDir.x, sunDir.y, sunDir.z)
+        modelU.sunColor = SIMD3(sunColor.x, sunColor.y, sunColor.z)
+        modelU.realistic = realistic ? 1 : 0
+        modelU.exposure = Float(Look.Realistic.Tuning.exposure)
+        modelU.tonemap = Float(Look.Realistic.Tuning.tonemap)
+        modelU.sunStrength = Float(Look.Realistic.Tuning.sunStrength)
+        modelU.skyStrength = Float(Look.Realistic.Tuning.skyStrength)
+        modelU.pxPerUnitDepth = Float(0.5 / tan(Double.pi / 8))
         pass.setRenderPipelineState(modelPipeline)
         // Trees and houses, then the lifts that stand still: those in view.
         let camera = View(f.viewProj, height: Float(h))
@@ -434,41 +443,50 @@ final class DayRenderer: NSObject, MTKViewDelegate {
         for layer in layers where layer.sizing == .lift {
             drawLayer(pass, layer.near, layer.far, layer.instances, liftUnit, camera, &modelU)
         }
-        var lineU = LineUniforms(
-            viewProj: viewProj, viewPx: SIMD4(Float(points.width), Float(points.height), 0, 0),
-            trail: SIMD4(f.time, sampleS, Float(Look.Trail.fadePower), Float(Look.Trail.minAlpha)),
-            width: SIMD4(Float(Look.Rides.trailWidthPx), 1.1, 0, 0), counts: SIMD4(Int32(longestRun), Int32(runCount), 0, 0),
-            ramp: Self.ramp(fantasy), outline: fantasy ? Look.FantasyMap.trailOutline.simd : SIMD4(1, 1, 1, 1), color: cableColor)
-        if let cables {
+        typealias LineSlot = GeneratedShaders.Lines.Slot
+        var trailU = GeneratedShaders.Lines.TrailParams()
+        trailU.viewProj = viewProj
+        trailU.viewPx = SIMD2(Float(points.width), Float(points.height))
+        trailU.time = f.time
+        trailU.stagger = 1
+        trailU.sampleS = sampleS
+        trailU.trailCount = UInt32(longestRun)
+        trailU.fadePower = Float(Look.Trail.fadePower)
+        trailU.minAlpha = Float(Look.Trail.minAlpha)
+        trailU.trailWidthPx = Float(Look.Rides.trailWidthPx)
+        trailU.outlined = 1
+        trailU.runCount = UInt32(runCount)
+        let outline = fantasy ? Look.FantasyMap.trailOutline.simd : SIMD4(1, 1, 1, 1)
+        trailU.outline = SIMD3(outline.x, outline.y, outline.z)
+        trailU.ramp = Self.ramp(fantasy)
+        trailU.setVertex(pass, LineSlot.trail)
+        /// Cables as lines `halfPx` points each side of their middle, in `color` (and its alpha).
+        func drawCables(_ ends: MTLTexture, _ count: Int, _ halfPx: Float, _ color: SIMD4<Float>) {
+            var u = GeneratedShaders.Lines.CableParams()
+            u.viewProj = viewProj
+            u.viewPx = trailU.viewPx
+            u.halfPx = halfPx
+            u.color = color
             pass.setRenderPipelineState(cablePipeline)
             pass.setDepthStencilState(depthKeep)
             pass.setCullMode(.none)
-            pass.setVertexBytes(&lineU, length: MemoryLayout<LineUniforms>.stride, index: 0)
-            pass.setVertexBuffer(cables, offset: 0, index: 1)
-            pass.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: cableCount)
+            u.setVertex(pass, LineSlot.cable)
+            pass.setVertexTexture(ends, index: LineSlot.ends)
+            pass.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: count)
         }
+        if let cables { drawCables(cables, cableCount, 1.1, cableColor) }
         // A picked lift's own cables over the others: amber on a dark edge, so they show on snow, rock and the
         // pistes' colours alike (the web's scene.ts setPickedCables).
         if let pickedCables, pickedCableCount > 0 {
-            pass.setRenderPipelineState(cablePipeline)
-            pass.setDepthStencilState(depthKeep)
-            pass.setCullMode(.none)
-            pass.setVertexBuffer(pickedCables, offset: 0, index: 1)
-            for (halfPx, color) in [(Float(3.2), Self.pickedEdge), (Float(2), Self.pickedCable)] {
-                var u = lineU
-                u.width.y = halfPx
-                u.color = color
-                pass.setVertexBytes(&u, length: MemoryLayout<LineUniforms>.stride, index: 0)
-                pass.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: pickedCableCount)
-            }
+            drawCables(pickedCables, pickedCableCount, 3.2, Self.pickedEdge)
+            drawCables(pickedCables, pickedCableCount, 2, Self.pickedCable)
         }
         if f.trailCount > 0 && runCount > 0 {
             pass.setRenderPipelineState(trailPipeline)
             pass.setDepthStencilState(depthKeep)
             pass.setCullMode(.none)
-            pass.setVertexBytes(&lineU, length: MemoryLayout<LineUniforms>.stride, index: 0)
-            pass.setVertexBuffer(self.points, offset: 0, index: 1)
-            pass.setVertexBuffer(runs, offset: 0, index: 2)
+            pass.setVertexTexture(self.points, index: LineSlot.points)
+            pass.setVertexTexture(runs, index: LineSlot.runs)
             pass.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: runCount * (longestRun + 1) * 2)
         }
 
@@ -481,8 +499,11 @@ final class DayRenderer: NSObject, MTKViewDelegate {
         pass.endEncoding()
 
         if fantasy || realistic, let resolved, let finish = commands.makeRenderCommandEncoder(descriptor: Self.pass(target, clear: MTLClearColor())) {
+            var u = GeneratedShaders.Finish.FinishParams()
+            u.vignette = Float(Look.Realistic.Tuning.vignette)
             finish.setRenderPipelineState(finishPipeline)
-            finish.setFragmentTexture(resolved, index: 0)
+            u.setFragment(finish, GeneratedShaders.Finish.Slot.finish)
+            finish.setFragmentTexture(resolved, index: GeneratedShaders.Finish.Slot.frame)
             finish.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
             finish.endEncoding()
         }
@@ -495,7 +516,7 @@ final class DayRenderer: NSObject, MTKViewDelegate {
     private func remark() {
         let segments = scene.pickedCables()
         pickedCableCount = segments.count / 32
-        pickedCables = pickedCableCount > 0 ? Self.buffer(device, segments) : nil
+        pickedCables = pickedCableCount > 0 ? Self.dataTexture(device, segments) : nil
         if let mask = scene.pickedPiste() {
             pickedMask = Self.painted(device, mask, background: CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1))
         } else {
@@ -509,7 +530,7 @@ final class DayRenderer: NSObject, MTKViewDelegate {
      already drawn under this sun is left; the first frame draws them all, and so does one whose
      sun jumped (a seek), so the strips never show.
      */
-    private func drawShadows(_ commands: MTLCommandBuffer, _ landU: inout LandUniforms, _ sun: SIMD3<Float>) {
+    private func drawShadows(_ commands: MTLCommandBuffer, _ sun: SIMD3<Float>) {
         let count = Self.shadowStrips
         let all = lightSun.contains { $0.x.isNaN || simd_dot($0, sun) < Self.sunJump }
         let strips = all ? Array(0..<count) : (0..<count).map { (nextStrip + $0) % count }.first { lightSun[$0] != sun }.map { [$0] } ?? []
@@ -518,8 +539,12 @@ final class DayRenderer: NSObject, MTKViewDelegate {
         if !all { descriptor.colorAttachments[0].loadAction = .load }
         guard let pass = commands.makeRenderCommandEncoder(descriptor: descriptor) else { return }
         pass.setRenderPipelineState(shadowPipeline)
-        pass.setFragmentBytes(&landU, length: MemoryLayout<LandUniforms>.stride, index: 0)
-        pass.setFragmentBuffer(heights, offset: 0, index: 1)
+        var u = GeneratedShaders.Shadow.ShadowParams()
+        u.sunDir = sun
+        u.spacing = spacing
+        u.lightSize = Float(light.width)
+        u.setFragment(pass, GeneratedShaders.Shadow.Slot.shadow)
+        pass.setFragmentTexture(heightsTexture, index: GeneratedShaders.Shadow.Slot.heights)
         if !all {
             let size = light.height
             let (from, to) = (size * last / count, size * (last + 1) / count)
@@ -554,7 +579,7 @@ final class DayRenderer: NSObject, MTKViewDelegate {
 
     /// The instances whose bounding sphere is in view, drawn near, or far where they're small.
     private func drawLayer(_ pass: MTLRenderCommandEncoder, _ near: Mesh, _ far: Mesh, _ instances: [Float], _ unit: Float, _ view: View,
-                           _ u: inout ModelUniforms) {
+                           _ u: inout GeneratedShaders.Models.ModelParams) {
         let grow = Float(Look.Lift3d.inkWidth + Look.Lift3d.haloWidth)
         let m = view.m
         var nearOut: [Float] = [], farOut: [Float] = []
@@ -573,10 +598,10 @@ final class DayRenderer: NSObject, MTKViewDelegate {
     }
 
     /// The halo first, leaving no depth, then the body, then the ink outline (meshes.ts).
-    private func drawModel(_ pass: MTLRenderCommandEncoder, _ mesh: Mesh, _ instances: MTLBuffer, _ count: Int, _ unit: Float, _ u: inout ModelUniforms) {
+    private func drawModel(_ pass: MTLRenderCommandEncoder, _ mesh: Mesh, _ instances: MTLBuffer, _ count: Int, _ unit: Float, _ u: inout GeneratedShaders.Models.ModelParams) {
         guard count > 0 else { return }
-        pass.setVertexBuffer(mesh.vertices, offset: 0, index: 1)
-        pass.setVertexBuffer(instances, offset: 0, index: 2)
+        pass.setVertexBuffer(mesh.vertices, offset: 0, index: Self.vertexSlot)
+        pass.setVertexBuffer(instances, offset: 0, index: Self.instanceSlot)
         let ink = Float(Look.Lift3d.inkWidth)
         let halo = ink + Float(Look.Lift3d.haloWidth)
         let passes: [(MTLCullMode, MTLDepthStencilState, Float, SIMD4<Float>, Float)] = [
@@ -586,25 +611,33 @@ final class DayRenderer: NSObject, MTKViewDelegate {
         ]
         // On the realistic map, no outline: only the body, lit as the land is.
         for (cull, depth, flat, color, grow) in realistic ? [passes[1]] : passes {
-            u.p = SIMD4(unit, grow, flat, realistic ? 1 : 0)
-            u.flatColor = color
+            u.unit = unit
+            u.grow = grow
+            u.flat = flat > 0.5 ? 1 : 0
+            u.flatColor = SIMD3(color.x, color.y, color.z)
             pass.setCullMode(cull)
             pass.setDepthStencilState(depth)
-            pass.setVertexBytes(&u, length: MemoryLayout<ModelUniforms>.stride, index: 0)
-            pass.setFragmentBytes(&u, length: MemoryLayout<ModelUniforms>.stride, index: 0)
+            u.setVertex(pass, GeneratedShaders.Models.Slot.model)
+            u.setFragment(pass, GeneratedShaders.Models.Slot.model)
             pass.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: mesh.count, instanceCount: count)
         }
     }
 
-    private func drawFigures(_ pass: MTLRenderCommandEncoder, _ f: Frame, _ u: inout ModelUniforms, _ viewHeight: Float) {
+    private func drawFigures(_ pass: MTLRenderCommandEncoder, _ f: Frame, _ u: inout GeneratedShaders.Models.ModelParams, _ viewHeight: Float) {
         let count = f.figures.count / 32
         guard count > 0 else { return }
         pass.setRenderPipelineState(figurePipeline)
-        pass.setVertexBuffer(figure.vertices, offset: 0, index: 1)
-        pass.setVertexBuffer(Self.buffer(device, f.figures), offset: 0, index: 2)
-        pass.setVertexBuffer(Self.buffer(device, f.bones), offset: 0, index: 3)
-        var bones = Int32(figureInfo.bones)
-        pass.setVertexBytes(&bones, length: 4, index: 4)
+        pass.setVertexBuffer(figure.vertices, offset: 0, index: Self.vertexSlot)
+        pass.setVertexBuffer(Self.buffer(device, f.figures), offset: 0, index: Self.instanceSlot)
+        // The bones, a row an instance, 4 texels (a matrix's columns) a bone.
+        let width = Int(figureInfo.bones) * 4
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba32Float, width: width, height: count, mipmapped: false)
+        d.usage = .shaderRead
+        guard let bones = device.makeTexture(descriptor: d) else { return }
+        f.bones.withUnsafeBytes { raw in
+            bones.replace(region: MTLRegionMake2D(0, 0, width, count), mipmapLevel: 0, withBytes: raw.baseAddress!, bytesPerRow: width * 16)
+        }
+        pass.setVertexTexture(bones, index: GeneratedShaders.Models.Slot.bones)
         let ink = Float(Look.Lift3d.inkWidth)
         let halo = ink + Float(Look.Lift3d.haloWidth)
         let inkPx = Float(Look.SkierMesh.inkMinPx)
@@ -615,13 +648,17 @@ final class DayRenderer: NSObject, MTKViewDelegate {
             (.front, depthWrite, 1, Look.Toon.ink.simd, ink, inkPx),
         ]
         for (cull, depth, flat, color, inkUnits, px) in realistic ? [passes[1]] : passes {
-            u.p = SIMD4(figureInfo.unit, 0, flat, realistic ? 1 : 0)
-            u.fig = SIMD4(viewHeight, figureInfo.height, inkUnits, px)
-            u.flatColor = color
+            u.unit = figureInfo.unit
+            u.grow = inkUnits
+            u.flat = flat > 0.5 ? 1 : 0
+            u.flatColor = SIMD3(color.x, color.y, color.z)
+            u.viewPxY = viewHeight
+            u.height = figureInfo.height
+            u.inkPx = px
             pass.setCullMode(cull)
             pass.setDepthStencilState(depth)
-            pass.setVertexBytes(&u, length: MemoryLayout<ModelUniforms>.stride, index: 0)
-            pass.setFragmentBytes(&u, length: MemoryLayout<ModelUniforms>.stride, index: 0)
+            u.setVertex(pass, GeneratedShaders.Models.Slot.model)
+            u.setFragment(pass, GeneratedShaders.Models.Slot.model)
             pass.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: figure.count, instanceCount: count)
         }
     }
@@ -640,14 +677,12 @@ final class DayRenderer: NSObject, MTKViewDelegate {
         resolved = fantasy || realistic ? texture(Self.colorFormat, samples: 1, usage: [.renderTarget, .shaderRead]) : nil
     }
 
-    private static func ramp(_ fantasy: Bool) -> (SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>) {
+    private static func ramp(_ fantasy: Bool) -> [SIMD4<Float>] {
         let colors = fantasy ? Look.FantasyMap.trail : Look.Trail.speedColors
-        let stops = Look.Trail.speedStops
-        let at = { (i: Int) -> SIMD4<Float> in
-            let (r, g, b) = colors[i].components
-            return SIMD4(r, g, b, Float(stops[i]))
+        return zip(colors, Look.Trail.speedStops).map { color, stop in
+            let (r, g, b) = color.components
+            return SIMD4(r, g, b, Float(stop))
         }
-        return (at(0), at(1), at(2), at(3), at(4), at(5))
     }
 
     private static func pass(_ texture: MTLTexture, clear: MTLClearColor) -> MTLRenderPassDescriptor {
@@ -694,6 +729,65 @@ final class DayRenderer: NSObject, MTKViewDelegate {
             blit.generateMipmaps(for: texture)
             blit.endEncoding()
             commands.commit()
+        }
+        return texture
+    }
+
+    /// The realistic map's numbers (look.json realistic.tuning) and its detail tile's frame: cells,
+    /// slope gain, side, and how much of each piste is tinted.
+    private static func realParams(_ frame: SIMD4<Float>) -> GeneratedShaders.Terrain.RealParams {
+        typealias T = Look.Realistic.Tuning
+        var r = GeneratedShaders.Terrain.RealParams()
+        r.exposure = Float(T.exposure)
+        r.tonemap = Float(T.tonemap)
+        r.sunStrength = Float(T.sunStrength)
+        r.skyStrength = Float(T.skyStrength)
+        r.wrap = Float(T.wrap)
+        r.aoStrength = Float(T.aoStrength)
+        r.rockFrom = Float(T.rockFrom)
+        r.rockTo = Float(T.rockTo)
+        r.gullySnow = Float(T.gullySnow)
+        r.northSnow = Float(T.northSnow)
+        r.forest = Float(T.forest)
+        r.detail = Float(T.detail)
+        r.haze = Float(T.haze)
+        r.sparkle = Float(T.sparkle)
+        r.pisteAccent = Float(T.pisteAccent)
+        r.pisteFill = frame.w
+        r.groomed = Float(T.groomed)
+        r.sunDisc = Float(T.sunDisc)
+        r.detailCells = frame.x
+        r.detailGain = frame.y
+        r.detailSide = frame.z
+        return r
+    }
+
+    /// vec4s (f32s, four a texel) as an rgba32Float data texture, `dataWidth` texels a row, read texel by texel.
+    private static func dataTexture(_ device: MTLDevice, _ vec4s: Data) -> MTLTexture {
+        let texels = max(1, vec4s.count / 16)
+        let width = min(texels, dataWidth)
+        let rows = (texels + width - 1) / width
+        var padded = vec4s
+        padded.append(Data(count: width * rows * 16 - vec4s.count))
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba32Float, width: width, height: rows, mipmapped: false)
+        d.usage = .shaderRead
+        let texture = device.makeTexture(descriptor: d)!
+        padded.withUnsafeBytes { raw in
+            texture.replace(region: MTLRegionMake2D(0, 0, width, rows), mipmapLevel: 0, withBytes: raw.baseAddress!, bytesPerRow: width * 16)
+        }
+        return texture
+    }
+
+    /// How many texels wide the data textures are; rows follow (the web's and Android's DATA_WIDTH).
+    private static let dataWidth = 1024
+
+    /// An r32Float texture of `floats` (f32s), `side` a side, read texel by texel.
+    private static func floatTexture(_ device: MTLDevice, _ floats: Data, side: Int) -> MTLTexture {
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r32Float, width: side, height: side, mipmapped: false)
+        d.usage = .shaderRead
+        let texture = device.makeTexture(descriptor: d)!
+        floats.withUnsafeBytes { raw in
+            texture.replace(region: MTLRegionMake2D(0, 0, side, side), mipmapLevel: 0, withBytes: raw.baseAddress!, bytesPerRow: side * 4)
         }
         return texture
     }

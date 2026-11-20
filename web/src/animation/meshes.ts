@@ -4,40 +4,13 @@
 // all of it but its outer edge. Each mesh has its own list of instances, each 2 vec4: position +
 // yaw, pitch + stretch + size.
 
-import tgpu, { type TgpuRoot } from 'typegpu';
-import * as d from 'typegpu/data';
-import * as std from 'typegpu/std';
-import { hexToVec3, vec3Of } from './common.ts';
+import type { TgpuRoot } from 'typegpu';
 import { LOOK } from './look.ts';
-import { cableLoop, MESH_FLOATS, type Mesh, type ModelName, model, PROP_SIZE, painted } from './models.ts';
-import { ModelLook, realModelColor, TOON_LOOK } from './realistic.ts';
+import { createModelPasses } from './modelPasses.ts';
+import { cableLoop, type Mesh, type ModelName, model, PROP_SIZE, painted } from './models.ts';
 import type { FigureFrame, LiftType, Mark, Pine, Pylon, Stage, Station, Vec3 } from './stage.ts';
-import { SAMPLES } from './terrainLayer.ts';
 
 const FLOATS = 8;
-const INK = hexToVec3(LOOK.toon.ink);
-const HALO = d.vec3f(1, 1, 1);
-// Two bands of light and a slight highlight (LOOK.shading.models).
-const M = LOOK.shading.models;
-const SHADE = vec3Of(M.shade);
-const SUN_TINT = M.sunTint;
-const BAND_FROM = M.bandFrom;
-const BAND_TO = M.bandTo;
-const HIGHLIGHT = M.highlight;
-const HIGHLIGHT_FROM = M.highlightFrom;
-const HIGHLIGHT_TO = M.highlightTo;
-const INK_WIDTH = d.f32(LOOK.lift3d.inkWidth);
-const HALO_WIDTH = d.f32(LOOK.lift3d.inkWidth + LOOK.lift3d.haloWidth);
-
-const MeshParams = d.struct({
-  viewProj: d.mat4x4f,
-  sunDir: d.vec3f,
-  sunColor: d.vec3f,
-  unit: d.f32, // world metres per model unit
-  count: d.u32, // instances; the outline pipelines tell ink from halo by indices from here on
-  // A struct in a uniform starts on 16 bytes: Firefox (naga) refuses the shader otherwise, Chrome lets it by.
-  look: d.align(16, ModelLook),
-});
 
 export type Instance = { at: Vec3; yaw: number; pitch?: number; stretch?: number; size?: number };
 
@@ -49,110 +22,14 @@ export function createMeshLayer(
   unit: number | (() => number),
   depthFormat: GPUTextureFormat,
 ) {
+  const device = root.device;
   const data = new Float32Array(Math.max(1, capacity) * FLOATS);
-  const vertices = root.createBuffer(d.arrayOf(d.vec4f, mesh.data.length / 4)).$usage('storage');
-  vertices.write(painted(mesh).buffer as ArrayBuffer);
-  const instances = root.createBuffer(d.arrayOf(d.vec4f, data.length / 4)).$usage('storage');
-  const vertexData = vertices.as('readonly');
-  const instanceData = instances.as('readonly');
-  const params = root.createUniform(MeshParams);
-  const stride = d.u32(MESH_FLOATS / 4);
+  const painting = painted(mesh);
+  const vertices = device.createBuffer({ size: Math.max(16, painting.byteLength), usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+  device.queue.writeBuffer(vertices, 0, painting);
+  const instances = device.createBuffer({ size: data.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+  const passes = createModelPasses(root, depthFormat, 'mesh', FLOATS * 4, [0, 16]);
   let count = 0;
-
-  /** Turns a model direction by an instance's pitch, then yaw. */
-  const turn = (v: d.v3f, yaw: number, pitch: number) => {
-    'use gpu';
-    const y = v.y * std.cos(pitch) + v.z * std.sin(pitch);
-    const z = v.z * std.cos(pitch) - v.y * std.sin(pitch);
-    return d.vec3f(v.x * std.cos(yaw) + z * std.sin(yaw), y, z * std.cos(yaw) - v.x * std.sin(yaw));
-  };
-
-  /** Clip position of a model vertex, pushed out `grow` model units. */
-  const toClip = (vertex: number, instance: number, grow: number) => {
-    'use gpu';
-    const one = instanceData.$[instance * 2]!;
-    const two = instanceData.$[instance * 2 + 1]!;
-    const position = vertexData.$[vertex * stride]!;
-    const outward = vertexData.$[vertex * stride + 3]!.xyz;
-    const local = d
-      .vec3f(position.x, position.y - position.w * two.y, position.z)
-      .add(outward.mul(grow))
-      .mul(two.z);
-    const world = one.xyz.add(turn(local, one.w, two.x).mul(params.$.unit));
-    return params.$.viewProj.mul(d.vec4f(world, 1));
-  };
-
-  const bodyVertex = tgpu.vertexFn({
-    in: { vertexIndex: d.builtin.vertexIndex, instanceIndex: d.builtin.instanceIndex },
-    out: { pos: d.builtin.position, normal: d.vec3f, color: d.vec3f },
-  })(({ vertexIndex, instanceIndex }) => {
-    'use gpu';
-    const normal = vertexData.$[vertexIndex * stride + 1]!.xyz;
-    const yaw = instanceData.$[instanceIndex * 2]!.w;
-    const pitch = instanceData.$[instanceIndex * 2 + 1]!.x;
-    return {
-      pos: toClip(vertexIndex, instanceIndex, d.f32(0)),
-      normal: turn(normal, yaw, pitch),
-      color: vertexData.$[vertexIndex * stride + 2]!.xyz,
-    };
-  });
-
-  const bodyFragment = tgpu.fragmentFn({
-    in: { normal: d.vec3f, color: d.vec3f },
-    out: d.vec4f,
-  })(({ normal, color }) => {
-    'use gpu';
-    const sun = std.dot(std.normalize(normal), params.$.sunDir);
-    const lit = SHADE.add(params.$.sunColor.mul(SUN_TINT));
-    const band = std.smoothstep(BAND_FROM, BAND_TO, sun);
-    const bright = 1 + HIGHLIGHT * std.smoothstep(HIGHLIGHT_FROM, HIGHLIGHT_TO, sun);
-    const toon = color.mul(std.mix(SHADE, lit, band)).mul(bright);
-    const L = params.$.look;
-    const real = realModelColor(color, normal, params.$.sunDir, params.$.sunColor, L.exposure, L.tonemap, L.sunStrength, L.skyStrength);
-    return d.vec4f(std.select(toon, real, L.realistic === 1), 1);
-  });
-
-  const outlineVertex = tgpu.vertexFn({
-    in: { vertexIndex: d.builtin.vertexIndex, instanceIndex: d.builtin.instanceIndex },
-    out: { pos: d.builtin.position, color: d.vec3f },
-  })(({ vertexIndex, instanceIndex }) => {
-    'use gpu';
-    const halo = instanceIndex >= params.$.count;
-    const grow = std.select(INK_WIDTH, HALO_WIDTH, halo);
-    return { pos: toClip(vertexIndex, instanceIndex % params.$.count, grow), color: std.select(INK, HALO, halo) };
-  });
-
-  const outlineFragment = tgpu.fragmentFn({
-    in: { color: d.vec3f },
-    out: d.vec4f,
-  })(({ color }) => {
-    'use gpu';
-    return d.vec4f(color, 1);
-  });
-
-  const depthStencil = { format: depthFormat, depthWriteEnabled: true, depthCompare: 'less-equal' } as const;
-  const multisample = { count: SAMPLES };
-  const body = root.createRenderPipeline({
-    vertex: bodyVertex,
-    fragment: bodyFragment,
-    primitive: { topology: 'triangle-list', cullMode: 'back' },
-    depthStencil,
-    multisample,
-  });
-  const outline = root.createRenderPipeline({
-    vertex: outlineVertex,
-    fragment: outlineFragment,
-    primitive: { topology: 'triangle-list', cullMode: 'front' },
-    depthStencil,
-    multisample,
-  });
-  const halo = root.createRenderPipeline({
-    vertex: outlineVertex,
-    fragment: outlineFragment,
-    primitive: { topology: 'triangle-list', cullMode: 'front' },
-    depthStencil: { ...depthStencil, depthWriteEnabled: false },
-    multisample,
-  });
 
   return {
     clear() {
@@ -162,33 +39,11 @@ export function createMeshLayer(
       if (count * FLOATS < data.length) data.set([...at, yaw, pitch, stretch, size, 0], count++ * FLOATS);
     },
     upload() {
-      instances.write(data.buffer as ArrayBuffer);
+      device.queue.writeBuffer(instances, 0, data);
     },
     draw(frame: FigureFrame, color: GPUTextureView, depth: GPUTextureView) {
-      if (count === 0) return;
-      const look = frame.look ?? TOON_LOOK;
-      params.write({
-        viewProj: frame.viewProj,
-        sunDir: frame.sunDir,
-        sunColor: frame.sunColor,
-        unit: typeof unit === 'number' ? unit : unit(),
-        count,
-        look,
-      });
-      // On the realistic map, no outline: only the body.
-      const passes = look.realistic
-        ? ([[body, 0]] as const)
-        : ([
-            [halo, count],
-            [body, 0],
-            [outline, 0],
-          ] as const);
-      for (const [pipeline, first] of passes) {
-        pipeline
-          .withColorAttachment({ view: color, loadOp: 'load', storeOp: 'store' })
-          .withDepthStencilAttachment({ view: depth, depthLoadOp: 'load', depthStoreOp: 'store' })
-          .draw(mesh.count, count, 0, first);
-      }
+      const u = typeof unit === 'number' ? unit : unit();
+      passes.draw(frame, { vertices, vertexCount: mesh.count, instances, count, unit: u }, color, depth);
     },
   };
 }

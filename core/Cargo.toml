@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["trailrider-core", "trailrider-wasm", "trailrider-export", "trailrider-ffi", "uniffi-bindgen"]
+members = ["trailrider-core", "trailrider-wasm", "trailrider-export", "trailrider-ffi", "uniffi-bindgen", "trailrider-shaders"]
 
 [workspace.package]
 edition = "2024"

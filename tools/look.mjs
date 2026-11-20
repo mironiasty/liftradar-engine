@@ -1,5 +1,6 @@
 // Generates the iOS and Android look constants from shared/look.json, for what the phones' engines
-// draw themselves (the fog, the sky, the toon colors, the sizes). The web app reads the JSON
+// draw themselves (the fog, the sky, the toon colors, the sizes), and shared/shaders/look.wgsl, the
+// same numbers for the shaders of all three (docs/shared-shaders-plan.md). The web app reads the JSON
 // directly (web/src/animation/look.ts types it) and the Rust core when it is built
 // (core/trailrider-core/src/look.rs). Run after changing look.json:
 //   cd tools && npm run look
@@ -103,3 +104,36 @@ writeFileSync(
     '',
   ].join('\n'),
 );
+
+/* ---------- Shaders (shared/shaders, docs/shared-shaders-plan.md) ---------- */
+
+// Every number and color as a WGSL constant, its path in capitals (shading.ridgeInk.color →
+// SHADING_RIDGE_INK_COLOR), abstract (no f32 yet), so the shaders' generator drops the ones a shader
+// doesn't use. Colors are their channels over 255 (vec3), lists of 2 to 4 numbers vectors, longer ones arrays.
+const wgslName = (path) => path.map((p) => p.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toUpperCase()).join('_');
+const float = (n) => (Number.isInteger(n) ? `${n}.0` : String(n));
+const wgslColor = (c) => {
+  const n = parseInt(c.slice(1), 16);
+  return `vec3(${[(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => float(v / 255)).join(', ')})`;
+};
+function wgslValue(v) {
+  if (typeof v === 'string') return wgslColor(v);
+  if (typeof v === 'number') return float(v);
+  if (typeof v[0] === 'string') return `array(${v.map(wgslColor).join(', ')})`;
+  if (typeof v[0] === 'number' && v.length >= 2 && v.length <= 4) return `vec${v.length}(${v.map(float).join(', ')})`;
+  if (typeof v[0] === 'number') return `array(${v.map(float).join(', ')})`;
+  return null; // lists of lists aren't for shaders
+}
+function wgsl(object, path) {
+  const lines = [];
+  for (const [key, value] of Object.entries(object)) {
+    if (isObject(value)) lines.push(...wgsl(value, [...path, key]));
+    else {
+      const v = wgslValue(value);
+      if (v !== null) lines.push(`const ${wgslName([...path, key])} = ${v};`);
+    }
+  }
+  return lines;
+}
+
+writeFileSync(join(root, 'shared/shaders/look.wgsl'), [HEADER, '', ...wgsl(look, []), ''].join('\n'));

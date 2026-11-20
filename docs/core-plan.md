@@ -37,8 +37,9 @@ W silniku (`web/src/animation`) zostało rysowanie:
 
 - **Modele:** tylko ich rysowanie. Siatki i pozy liczy rdzeń (`models.ts` je opakowuje), a
   płaskie drzewa, domy i znacznik nad tobą to shadery w `toonFigures.ts`.
-- **Wygląd:** kolory i proporcje (`look.ts`), shadery TypeGPU (`meshes.ts`, `sprites.ts`,
-  `terrainLayer.ts`, `scene.ts`).
+- **Wygląd:** kolory i proporcje (`look.ts`), shadery (od 20 listopada wspólne z telefonami w
+  `shared/shaders/`, `docs/shared-shaders-plan.md`; w TypeGPU zostały tylko webowe: `sprites.ts`,
+  `toonFigures.ts`, `pointer.ts`).
 - **Obrazy:** obrazek tras na śniegu (`pistes.ts`) i składanie kafli mapy ulic na płótnie
   (`terrain.ts`: `loadMapImage`). Kolory mapy liczy rdzeń.
 - **Obsługa:** gesty orbity i macierze GPU (`orbit.ts`), odtwarzacz i nagrywanie MP4 (`player.ts`).

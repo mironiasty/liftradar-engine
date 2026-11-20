@@ -7,14 +7,13 @@ import java.nio.FloatBuffer
 
 // Small helpers over OpenGL ES 3.0: programs, buffers and the float textures data is read from.
 
-class Program(vertex: String, fragment: String, defines: List<String> = emptyList()) {
+class Program(vertex: String, fragment: String) {
     val id: Int
     private val locations = HashMap<String, Int>()
 
     init {
-        val prelude = defines.joinToString("") { "#define $it\n" }
         val vs = compile(GL_VERTEX_SHADER, vertex)
-        val fs = compile(GL_FRAGMENT_SHADER, withDefines(fragment, prelude))
+        val fs = compile(GL_FRAGMENT_SHADER, fragment)
         id = glCreateProgram()
         glAttachShader(id, vs)
         glAttachShader(id, fs)
@@ -37,6 +36,12 @@ class Program(vertex: String, fragment: String, defines: List<String> = emptyLis
     fun vec4s(name: String, v: FloatArray) = glUniform4fv(at(name), v.size / 4, v, 0)
     fun mat4(name: String, v: FloatArray) = glUniformMatrix4fv(at(name), 1, false, v, 0)
 
+    /** A uniform block (GeneratedShaders' `BLOCK_*`) read from `buffer`, at binding point `binding`. */
+    fun block(name: String, binding: Int, buffer: UniformBuffer) {
+        glUniformBlockBinding(id, glGetUniformBlockIndex(id, name), binding)
+        glBindBufferBase(GL_UNIFORM_BUFFER, binding, buffer.id)
+    }
+
     /** Binds `texture` to unit `unit` and the sampler `name` to it. */
     fun texture(name: String, unit: Int, texture: Int) {
         glActiveTexture(GL_TEXTURE0 + unit)
@@ -45,13 +50,6 @@ class Program(vertex: String, fragment: String, defines: List<String> = emptyLis
     }
 
     private companion object {
-        /** `#define`s go after the `#version` line, which must come first. */
-        fun withDefines(source: String, prelude: String): String {
-            if (prelude.isEmpty()) return source
-            val end = source.indexOf('\n') + 1
-            return source.substring(0, end) + prelude + source.substring(end)
-        }
-
         fun compile(type: Int, source: String): Int {
             val shader = glCreateShader(type)
             glShaderSource(shader, source)
@@ -61,6 +59,26 @@ class Program(vertex: String, fragment: String, defines: List<String> = emptyLis
             check(ok[0] == GL_TRUE) { "compile: ${glGetShaderInfoLog(shader)}" }
             return shader
         }
+    }
+}
+
+/** A uniform buffer for a generated shader's struct (GeneratedShaders' classes: their `floats`). */
+class UniformBuffer(floats: Int) {
+    val id = newBuffer()
+    private val data = floats(floats)
+
+    init {
+        glBindBuffer(GL_UNIFORM_BUFFER, id)
+        glBufferData(GL_UNIFORM_BUFFER, floats * 4, null, GL_DYNAMIC_DRAW)
+        glBindBuffer(GL_UNIFORM_BUFFER, 0)
+    }
+
+    fun write(floats: FloatArray) {
+        data.clear()
+        data.put(floats).flip()
+        glBindBuffer(GL_UNIFORM_BUFFER, id)
+        glBufferSubData(GL_UNIFORM_BUFFER, 0, floats.size * 4, data)
+        glBindBuffer(GL_UNIFORM_BUFFER, 0)
     }
 }
 
@@ -98,6 +116,16 @@ fun floatTexture(width: Int, height: Int, channels: Int, data: ByteBuffer?, text
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
     return texture
 }
+
+/** The GLSL ES 3.00 header for what an app draws itself, outside the shared shaders (VideoRecorder's overlay). */
+const val HEADER = """#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+"""
+
+/** How many texels wide the data textures are (samples, runs, cables); rows follow (shared/shaders/runs.wgsl). */
+const val DATA_WIDTH = 1024
 
 /** vec4s (16 bytes each) laid out DATA_WIDTH a row, padded to whole rows. */
 fun dataTexture(bytes: ByteArray): Int {
