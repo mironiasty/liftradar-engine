@@ -1,10 +1,7 @@
 // The land's heights: an n × n grid (row = south, column = east), centred on the world's origin, a
-// texel a point in an r32float texture. The program that includes this declares `heights` and
-// `gridSpacing()` (metres between points).
-
-fn gridN() -> i32 {
-  return i32(textureDimensions(heights).x);
-}
+// texel a point in an r32float texture. The program that includes this declares `heights`,
+// `gridSpacing()` (metres between points) and `gridN()` (points a side), from its uniforms: a phone's
+// GPU can take a texture's size a lookup at a time, four times a height, more than a uniform's read.
 
 fn halfSize() -> f32 {
   return f32(gridN() - 1) * gridSpacing() * 0.5;

@@ -78,6 +78,8 @@ class DayRenderer(
 
     private var empty = 0 // a vertex array with nothing in it, for shaders that make their own vertices
     private var heights = 0
+    /** The highest height in the grid, above which the shadows' rays can stop. */
+    private var topHeight = 0f
     private var n = 0
     private var spacing = 0f
     private var gridIndices = 0
@@ -201,6 +203,7 @@ class DayRenderer(
         n = land.n.toInt()
         spacing = land.spacing
         heights = floatTexture(n, n, 1, direct(land.heights))
+        topHeight = direct(land.heights).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().let { b -> (0 until b.limit()).maxOfOrNull { b[it] } ?: 0f }
         gridIndices = gridIndices(n)
         lightSize = 2 * (n - 1)
         lightSun.forEach { it.fill(Float.NaN) }
@@ -387,6 +390,7 @@ class DayRenderer(
         landParams.fogFar = f.fogFar
         landParams.time = timeS
         landParams.trackStep = 1.5f / TRACKS_SIZE
+        landParams.n = n
         landBuffer.write(landParams.floats)
         if (realistic) {
             android.opengl.Matrix.invertM(invViewProj, 0, viewProj, 0)
@@ -476,12 +480,12 @@ class DayRenderer(
      * whose sun jumped (a seek), so the strips never show.
      */
     private fun drawShadows(sunDir: FloatArray) {
-        val all = lightSun.any { it[0].isNaN() || it[0] * sunDir[0] + it[1] * sunDir[1] + it[2] * sunDir[2] < SUN_JUMP }
+        val all = perf.skip("allstrips") || lightSun.any { it[0].isNaN() || it[0] * sunDir[0] + it[1] * sunDir[1] + it[2] * sunDir[2] < SUN_JUMP }
         var drawn = 0
         for (step in 0 until SHADOW_STRIPS) {
             if (!all && drawn == 1) break
             val strip = (nextStrip + step) % SHADOW_STRIPS
-            if (lightSun[strip].contentEquals(sunDir)) continue
+            if (!perf.skip("allstrips") && lightSun[strip].contentEquals(sunDir)) continue
             if (drawn == 0) {
                 glBindFramebuffer(GL_FRAMEBUFFER, lightFb)
                 glViewport(0, 0, lightSize, lightSize)
@@ -490,6 +494,8 @@ class DayRenderer(
                 shadowParams.sunDir(sunDir)
                 shadowParams.spacing = spacing
                 shadowParams.lightSize = lightSize.toFloat()
+                shadowParams.top = topHeight
+                shadowParams.n = n
                 shadowBuffer.write(shadowParams.floats)
                 shadow.block(GeneratedShaders.Shadow.BLOCK_SHADOW, 0, shadowBuffer)
                 shadow.texture(GeneratedShaders.Shadow.TEXTURE_HEIGHTS, 0, heights)

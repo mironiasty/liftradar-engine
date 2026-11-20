@@ -32,8 +32,22 @@ Sprawdzone:
   uruchomienie złapało błąd generatora (pusta linia przed `#version`), poprawiony. Nie oglądane:
   dzień w TrailRider (rowki, ślad, figury) i style poza Realistyczną; ich GLSL kompiluje się tylko
   wtedy, gdy styl jest wybrany.
-- Do zmierzenia na Galaxy A16 i iPhonie: czas klatki (128 kroków cieni, bloki uniformów zamiast
-  `glUniform*`, wysokości i dane z tekstur).
+- Czas klatki na Galaxy A16 (Mali-G57, 1080×2340, 4× MSAA, LiftRadar, Obergurgl w 3D, debug,
+  `Perf.kt` z `finish`, mediana `draw`). Przed przeniesieniem 64,8 ms; po nim 75,5 ms: ląd +11,5 ms,
+  bryły +8 ms. Przyczyny i poprawki (20 listopada):
+  - `toneMapped` i `modelFragment` liczyły `select` z obu gałęzi (ACES i AgX, kreskówka i
+    Realistyczna), a stary Android wybierał przy kompilacji: teraz `if` po uniformie → 68,9 ms;
+  - ręczne skróty starego Androida w lądzie Realistycznej (drobna rzeźba tylko blisko, warstwy
+    skały tylko na skale, iskry tylko blisko i w wylosowanych komórkach, rowek tylko pod obrysem
+    śladu, maski tras na poziomie 0) przeniesione do `terrain.wgsl`, więc są teraz na trzech
+    platformach → **64,8 ms, jak przed**. Złote klatki: `ski-realistic` 156 pikseli (0,02%) inaczej
+    przez skrót rowka, jak dotąd na Androidzie.
+- Cała mapa cieni naraz (`allstrips` w `Perf.kt`): przed 9,2 ms, ze 128 krótszymi krokami 38,5 ms,
+  z dokładnymi wczesnymi wyjściami (pełny cień; promień nad najwyższym szczytem, `top`) 27,8 ms, z
+  rozmiarem siatki z uniformu zamiast `textureSize` 26,8 ms. Przy odtwarzaniu dnia słońce się rusza
+  i co klatkę rysuje się 1/8 mapy: ~3,4 ms zamiast ~1,2. W LiftRadar słońce stoi; krok suwaka
+  godziny przelicza całą mapę raz (~27 ms zamiast ~9).
+- Nie zmierzone: prawdziwy iPhone (iOS nie ma odpowiednika `Perf.kt`).
 
 Inaczej niż w planie:
 - Styl to osobny punkt wejścia (`toonFragment`, `realSnowFragment`, …), jak w webie, a nie stała

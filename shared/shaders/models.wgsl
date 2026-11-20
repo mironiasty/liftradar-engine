@@ -103,12 +103,13 @@ fn modelFragment(in: ModelOut) -> @location(0) vec4f {
   if (model.flat == 1u) {
     return vec4f(model.flatColor, 1.0);
   }
+  if (model.realistic == 1u) {
+    return vec4f(realModelColor(in.color, in.normal, model.sunDir, model.sunColor, model.exposure, model.tonemap, model.sunStrength, model.skyStrength), 1.0);
+  }
   // Two bands of light and a slight highlight (look.json shading.models).
   let sun = dot(normalize(in.normal), model.sunDir);
   let lit = SHADING_MODELS_SHADE + model.sunColor * SHADING_MODELS_SUN_TINT;
   let band = smoothstep(SHADING_MODELS_BAND_FROM, SHADING_MODELS_BAND_TO, sun);
   let bright = 1.0 + SHADING_MODELS_HIGHLIGHT * smoothstep(SHADING_MODELS_HIGHLIGHT_FROM, SHADING_MODELS_HIGHLIGHT_TO, sun);
-  let toon = in.color * mix(SHADING_MODELS_SHADE, lit, band) * bright;
-  let real = realModelColor(in.color, in.normal, model.sunDir, model.sunColor, model.exposure, model.tonemap, model.sunStrength, model.skyStrength);
-  return vec4f(select(toon, real, model.realistic == 1u), 1.0);
+  return vec4f(in.color * mix(SHADING_MODELS_SHADE, lit, band) * bright, 1.0);
 }

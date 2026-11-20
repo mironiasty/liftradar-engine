@@ -158,6 +158,8 @@ export function createTerrainLayer(
         usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
       });
       device.queue.writeTexture({ texture: heightTexture }, heightData.buffer as ArrayBuffer, { bytesPerRow: n * 4 }, [n, n]);
+      // The highest point, above which the shadows' rays can stop.
+      const top = heightData.reduce((a, b) => Math.max(a, b), -Infinity);
       // Sunlight per spot (1 lit, 0 in a mountain's shadow), at twice the grid resolution.
       const lightSize = 2 * (n - 1);
       const lightMap = device.createTexture({
@@ -197,6 +199,8 @@ export function createTerrainLayer(
         shadow.sunDir = value.sunDir;
         shadow.spacing = value.gridSpacing;
         shadow.lightSize = lightSize;
+        shadow.top = top;
+        shadow.n = n;
         device.queue.writeBuffer(shadowBuffer, 0, shadow.data);
         land.viewProj = value.viewProj;
         land.eye = value.eye;
@@ -207,6 +211,7 @@ export function createTerrainLayer(
         land.fogFar = value.fogFar;
         land.time = value.time;
         land.trackStep = trackStep;
+        land.n = n;
         device.queue.writeBuffer(landBuffer, 0, land.data);
         if (realistic) {
           writeReal(real, value.viewProj);

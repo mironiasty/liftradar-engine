@@ -53,8 +53,9 @@ final class DayRenderer: NSObject, MTKViewDelegate {
     private let depthWrite: MTLDepthStencilState
     private let depthKeep: MTLDepthStencilState
 
-    /// The heights as an r32Float texture, a texel a grid point.
+    /// The heights as an r32Float texture, a texel a grid point, and the highest of them.
     private let heightsTexture: MTLTexture
+    private let topHeight: Float
     private let n: Int
     private let spacing: Float
     private let light: MTLTexture
@@ -217,6 +218,7 @@ final class DayRenderer: NSObject, MTKViewDelegate {
         n = Int(land.n)
         spacing = land.spacing
         heightsTexture = Self.floatTexture(device, land.heights, side: n)
+        topHeight = land.heights.withUnsafeBytes { $0.bindMemory(to: Float.self).max() ?? 0 }
         gridIndices = Self.gridIndices(device, n)
         let lightSize = 2 * (n - 1)
         light = Self.target(device, lightSize, lightSize)
@@ -360,6 +362,7 @@ final class DayRenderer: NSObject, MTKViewDelegate {
         landU.fogFar = f.fogFar
         landU.time = Float(time.truncatingRemainder(dividingBy: 10_000))
         landU.trackStep = 1.5 / Float(Self.tracksSize)
+        landU.n = UInt32(n)
         var realU = Self.realParams(detailFrame)
         realU.invViewProj = viewProj.inverse
 
@@ -543,6 +546,8 @@ final class DayRenderer: NSObject, MTKViewDelegate {
         u.sunDir = sun
         u.spacing = spacing
         u.lightSize = Float(light.width)
+        u.top = topHeight
+        u.n = UInt32(n)
         u.setFragment(pass, GeneratedShaders.Shadow.Slot.shadow)
         pass.setFragmentTexture(heightsTexture, index: GeneratedShaders.Shadow.Slot.heights)
         if !all {

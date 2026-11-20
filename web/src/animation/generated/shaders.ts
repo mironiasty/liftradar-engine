@@ -25,6 +25,8 @@ struct ShadowParams {
   sunDir: vec3f, // unit, toward the sun
   spacing: f32, // metres between height points
   lightSize: f32, // texels along a side of the light map
+  top: f32, // the highest height in the grid
+  n: u32, // height points a side
 }
 
 @group(0) @binding(0) var<uniform> shadow: ShadowParams;
@@ -34,13 +36,14 @@ fn gridSpacing() -> f32 {
   return shadow.spacing;
 }
 
-// The land's heights: an n × n grid (row = south, column = east), centred on the world's origin, a
-// texel a point in an r32float texture. The program that includes this declares \`heights\` and
-// \`gridSpacing()\` (metres between points).
-
 fn gridN() -> i32 {
-  return i32(textureDimensions(heights).x);
+  return i32(shadow.n);
 }
+
+// The land's heights: an n × n grid (row = south, column = east), centred on the world's origin, a
+// texel a point in an r32float texture. The program that includes this declares \`heights\`,
+// \`gridSpacing()\` (metres between points) and \`gridN()\` (points a side), from its uniforms: a phone's
+// GPU can take a texture's size a lookup at a time, four times a height, more than a uniform's read.
 
 fn halfSize() -> f32 {
   return f32(gridN() - 1) * gridSpacing() * 0.5;
@@ -94,6 +97,14 @@ fn shadowFragment(@builtin(position) pos: vec4f) -> @location(0) vec4f {
       break;
     }
     light = min(light, SHADOW_SOFTNESS * (p.y - heightAt(p.x, p.z)) / t);
+    // Done early where nothing further on can change it: in full shadow, or above every peak and
+    // climbing faster than the light's softness (the clearance over t only nears 10·sun.y from there).
+    if (light <= 0.0) {
+      break;
+    }
+    if (SHADOW_SOFTNESS * shadow.sunDir.y >= light && SHADOW_SOFTNESS * (p.y - shadow.top) / t >= light) {
+      break;
+    }
     t = min(t * 1.1 + shadow.spacing * 0.5, t + shadow.spacing * 1.5);
   }
   return vec4f(vec3f(smoothstep(0.0, 1.0, clamp(light, 0.0, 1.0))), 1.0);
@@ -104,6 +115,7 @@ fn shadowFragment(@builtin(position) pos: vec4f) -> @location(0) vec4f {
 export class ShadowParams {
   readonly data = new ArrayBuffer(32);
   private readonly f = new Float32Array(this.data);
+  private readonly u = new Uint32Array(this.data);
   set sunDir(v: ArrayLike<number>) {
     for (let k = 0; k < 3; k++) this.f[0 + k] = v[k]!;
   }
@@ -112,6 +124,12 @@ export class ShadowParams {
   }
   set lightSize(v: number) {
     this.f[4] = v;
+  }
+  set top(v: number) {
+    this.f[5] = v;
+  }
+  set n(v: number) {
+    this.u[6] = v;
   }
 }
 
@@ -413,9 +431,13 @@ fn agx(x: vec3f) -> vec3f {
   return clamp(outset * curve, vec3f(0.0), vec3f(1.0));
 }
 
-/// Exposed linear light through the chosen curve: 0 ACES, 1 AgX.
+/// Exposed linear light through the chosen curve: 0 ACES, 1 AgX. A branch, not \`select\`: the same for
+/// every pixel, so only one curve is worked out (both cost a phone's GPU a few ms a frame).
 fn toneMapped(e: vec3f, tonemap: f32) -> vec3f {
-  return select(aces(e), agx(e), tonemap > 0.5);
+  if (tonemap > 0.5) {
+    return agx(e);
+  }
+  return aces(e);
 }
 
 /// A model's color (sRGB, as the palette holds it) lit as on the realistic map, ready for the screen:
@@ -439,6 +461,7 @@ struct TerrainParams {
   fogFar: f32,
   time: f32, // real seconds, for moving water
   trackStep: f32, // how far apart the groove's slope is measured, in uv
+  n: u32, // height points a side
 }
 
 // The realistic map's numbers (look.json realistic.tuning, moved by dev/realistic.html on the web), and
@@ -484,13 +507,14 @@ fn gridSpacing() -> f32 {
   return land.spacing;
 }
 
-// The land's heights: an n × n grid (row = south, column = east), centred on the world's origin, a
-// texel a point in an r32float texture. The program that includes this declares \`heights\` and
-// \`gridSpacing()\` (metres between points).
-
 fn gridN() -> i32 {
-  return i32(textureDimensions(heights).x);
+  return i32(land.n);
 }
+
+// The land's heights: an n × n grid (row = south, column = east), centred on the world's origin, a
+// texel a point in an r32float texture. The program that includes this declares \`heights\`,
+// \`gridSpacing()\` (metres between points) and \`gridN()\` (points a side), from its uniforms: a phone's
+// GPU can take a texture's size a lookup at a time, four times a height, more than a uniform's read.
 
 fn halfSize() -> f32 {
   return f32(gridN() - 1) * gridSpacing() * 0.5;
@@ -565,11 +589,12 @@ fn ridgeInk(n: vec3f, world: vec3f) -> f32 {
 }
 
 /// Your tracks' groove across the land: how its depth changes east and south, which tilts the normal.
+/// Read at level 0 (the tracks have no mipmaps), so it may be read in a branch.
 fn grooveAcross(uv: vec2f) -> vec2f {
   let s = land.trackStep;
   return vec2f(
-    textureSample(tracks, linearClamp, uv + vec2f(s, 0.0)).x - textureSample(tracks, linearClamp, uv - vec2f(s, 0.0)).x,
-    textureSample(tracks, linearClamp, uv + vec2f(0.0, s)).x - textureSample(tracks, linearClamp, uv - vec2f(0.0, s)).x,
+    textureSampleLevel(tracks, linearClamp, uv + vec2f(s, 0.0), 0.0).x - textureSampleLevel(tracks, linearClamp, uv - vec2f(s, 0.0), 0.0).x,
+    textureSampleLevel(tracks, linearClamp, uv + vec2f(0.0, s), 0.0).x - textureSampleLevel(tracks, linearClamp, uv - vec2f(0.0, s), 0.0).x,
   );
 }
 
@@ -751,7 +776,7 @@ fn whiteAt(cell: vec2f) -> f32 {
 }
 
 fn pisteMaskAt(uv: vec2f) -> f32 {
-  let c = textureSample(map, linearClamp, uv).xyz;
+  let c = textureSampleLevel(map, linearClamp, uv, 0.0).xyz;
   return smoothstep(0.04, 0.15, 1.0 - min(min(c.x, c.y), c.z));
 }
 
@@ -815,16 +840,32 @@ fn realSnowFragment(in: LandOut) -> @location(0) vec4f {
 
   // Small relief: rock strata and ribs, wind ripples on the snow, smoother on a piste. On snow,
   // ripples drawn out across the wind (one fixed wind, from the west), on rock a coarser grain.
-  let q = mix(vec2f(world.x / 1.2, world.z / 6.0), world.xz / 3.0, rock);
-  let slope = detailAt(q).yz * 0.8;
+  // Only close up, and the strata only on rock: what's left out is multiplied by 0 anyway. Sampled with
+  // derivatives taken outside the branches, so they read the mip level they would everywhere.
+  let q = mix(vec2f(world.x / 1.2, world.z / 6.0), world.xz / 3.0, rock) / real.detailCells;
+  let qx = dpdx(q);
+  let qy = dpdy(q);
   let near = 1.0 - smoothstep(1.5, 6.0, metresPerPx);
   let bump = real.detail * near * mix(0.07 * (1.0 - piste * min(real.groomed, 1.0)), 0.9, rock);
-  // The groove of your tracks bends the ground's normal too.
-  let across = grooveAcross(uv);
+  var slope = vec2f(0.0);
+  if (bump > 0.0) {
+    slope = (textureSampleGrad(detail, linearRepeatMip, q, qx, qy).yz - 0.5) / real.detailGain * 0.8;
+  }
+  // The groove of your tracks bends the ground's normal too, where a track's outline reaches.
+  var across = vec2f(0.0);
+  if (track.y > 0.0) {
+    across = grooveAcross(uv);
+  }
   let nn = normalize(n + vec3f(slope.x, 0.0, slope.y) * bump + vec3f(across.x, 0.0, across.y) * SHADING_GROOVE_STEEP);
 
   // Albedo.
-  let strata = detailAt(vec2f(world.y / 2.5 + fbm * 3.0, world.x / 300.0)).x;
+  let sq = vec2f(world.y / 2.5 + fbm * 3.0, world.x / 300.0) / real.detailCells;
+  let sx = dpdx(sq);
+  let sy = dpdy(sq);
+  var strata = 0.0;
+  if (rock > 0.0) {
+    strata = textureSampleGrad(detail, linearRepeatMip, sq, sx, sy).x;
+  }
   let rockAlbedo = mix(REALISTIC_ROCK, REALISTIC_ROCK_PALE, clamp(strata * fbm * 1.6 * real.detail, 0.0, 1.0));
   let snowAlbedo = REALISTIC_SNOW * (1.0 + piste * 0.04 * real.groomed - (1.0 - piste) * (fbm - 0.5) * 0.06);
   let packed = snowAlbedo * mix(1.0, 0.86, smoothstep(SHADING_GROOVE_FLOOR_FROM, SHADING_GROOVE_FLOOR_TO, track.x));
@@ -842,15 +883,20 @@ fn realSnowFragment(in: LandOut) -> @location(0) vec4f {
   let skyLight = REALISTIC_SKY_AMBIENT * (real.skyStrength * daylight * (0.55 + 0.45 * nn.y) * ao);
   var rgb = ground * (sunLin * (diffuse * sunlight) + skyLight);
 
-  // Sparkle: tiny facets of snow catching the sun, fixed on the ground so they don't flicker.
-  let V = normalize(land.eye - world);
-  let cell = floor(world.xz / 0.6);
-  let lucky = step(0.97, whiteAt(cell));
-  let facet = normalize(n + vec3f(whiteAt(cell + vec2f(101.0, 37.0)) - 0.5, 0.3, whiteAt(cell + vec2f(53.0, 179.0)) - 0.5) * 0.7);
-  let glint = pow(max(dot(reflect(sun * -1.0, facet), V), 0.0), 40.0);
-  let snowOnly = (1.0 - rock) * (1.0 - forest);
-  let sparkle = lucky * glint * sunlight * snowOnly * (1.0 - smoothstep(0.3, 1.2, metresPerPx)) * real.sparkle * 4.0;
-  rgb = rgb + sunLin * sparkle;
+  // Sparkle: tiny facets of snow catching the sun, fixed on the ground so they don't flicker. Only close up,
+  // where a facet is bigger than a pixel, and only in the lucky cells.
+  if (metresPerPx < 1.2) {
+    let cell = floor(world.xz / 0.6);
+    let lucky = step(0.97, whiteAt(cell));
+    if (lucky > 0.0) {
+      let V = normalize(land.eye - world);
+      let facet = normalize(n + vec3f(whiteAt(cell + vec2f(101.0, 37.0)) - 0.5, 0.3, whiteAt(cell + vec2f(53.0, 179.0)) - 0.5) * 0.7);
+      let glint = pow(max(dot(reflect(sun * -1.0, facet), V), 0.0), 40.0);
+      let snowOnly = (1.0 - rock) * (1.0 - forest);
+      let sparkle = lucky * glint * sunlight * snowOnly * (1.0 - smoothstep(0.3, 1.2, metresPerPx)) * real.sparkle * 4.0;
+      rgb = rgb + sunLin * sparkle;
+    }
+  }
 
   // The air: distant land fades into the sky behind it, and so does the edge of the map.
   let toLand = world - land.eye;
@@ -895,6 +941,7 @@ fn skyFragment(in: SkyOut) -> @location(0) vec4f {
 export class TerrainParams {
   readonly data = new ArrayBuffer(128);
   private readonly f = new Float32Array(this.data);
+  private readonly u = new Uint32Array(this.data);
   set viewProj(v: ArrayLike<number>) {
     this.f.set(Array.from(v).slice(0, 16), 0);
   }
@@ -921,6 +968,9 @@ export class TerrainParams {
   }
   set trackStep(v: number) {
     this.f[29] = v;
+  }
+  set n(v: number) {
+    this.u[30] = v;
   }
 }
 
@@ -1941,9 +1991,13 @@ fn agx(x: vec3f) -> vec3f {
   return clamp(outset * curve, vec3f(0.0), vec3f(1.0));
 }
 
-/// Exposed linear light through the chosen curve: 0 ACES, 1 AgX.
+/// Exposed linear light through the chosen curve: 0 ACES, 1 AgX. A branch, not \`select\`: the same for
+/// every pixel, so only one curve is worked out (both cost a phone's GPU a few ms a frame).
 fn toneMapped(e: vec3f, tonemap: f32) -> vec3f {
-  return select(aces(e), agx(e), tonemap > 0.5);
+  if (tonemap > 0.5) {
+    return agx(e);
+  }
+  return aces(e);
 }
 
 /// A model's color (sRGB, as the palette holds it) lit as on the realistic map, ready for the screen:
@@ -2050,14 +2104,15 @@ fn modelFragment(in: ModelOut) -> @location(0) vec4f {
   if (model.flat == 1u) {
     return vec4f(model.flatColor, 1.0);
   }
+  if (model.realistic == 1u) {
+    return vec4f(realModelColor(in.color, in.normal, model.sunDir, model.sunColor, model.exposure, model.tonemap, model.sunStrength, model.skyStrength), 1.0);
+  }
   // Two bands of light and a slight highlight (look.json shading.models).
   let sun = dot(normalize(in.normal), model.sunDir);
   let lit = SHADING_MODELS_SHADE + model.sunColor * SHADING_MODELS_SUN_TINT;
   let band = smoothstep(SHADING_MODELS_BAND_FROM, SHADING_MODELS_BAND_TO, sun);
   let bright = 1.0 + SHADING_MODELS_HIGHLIGHT * smoothstep(SHADING_MODELS_HIGHLIGHT_FROM, SHADING_MODELS_HIGHLIGHT_TO, sun);
-  let toon = in.color * mix(SHADING_MODELS_SHADE, lit, band) * bright;
-  let real = realModelColor(in.color, in.normal, model.sunDir, model.sunColor, model.exposure, model.tonemap, model.sunStrength, model.skyStrength);
-  return vec4f(select(toon, real, model.realistic == 1u), 1.0);
+  return vec4f(in.color * mix(SHADING_MODELS_SHADE, lit, band) * bright, 1.0);
 }
 `;
 

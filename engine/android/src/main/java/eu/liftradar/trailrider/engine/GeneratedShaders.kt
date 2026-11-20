@@ -34,6 +34,8 @@ struct ShadowParams {
     vec3 sunDir;
     float spacing;
     float lightSize;
+    float top;
+    uint n;
 };
 layout(std140) uniform B_shadow { ShadowParams u_shadow; };
 
@@ -47,7 +49,8 @@ float gridSpacing() {
 }
 
 int gridN() {
-    return int(uvec2(textureSize(t_heights, 0).xy).x);
+    uint _e2 = u_shadow.n;
+    return int(_e2);
 }
 
 float halfSize() {
@@ -83,6 +86,7 @@ void main() {
     float t = 0.0;
     int i = 0;
     bool local = false;
+    bool local_1 = false;
     float _e1 = halfSize();
     float _e5 = u_shadow.lightSize;
     vec2 uv = (pos.xy / vec2(_e5));
@@ -97,8 +101,8 @@ void main() {
     bool loop_init = true;
     while(true) {
         if (!loop_init) {
-            int _e96 = i;
-            i = (_e96 + 1);
+            int _e122 = i;
+            i = (_e122 + 1);
         }
         loop_init = false;
         int _e47 = i;
@@ -123,15 +127,33 @@ void main() {
             float _e71 = heightAt(p.x, p.z);
             float _e75 = t;
             light = min(_e67, ((10.0 * (p.y - _e71)) / _e75));
-            float _e78 = t;
-            float _e83 = u_shadow.spacing;
-            float _e87 = t;
-            float _e90 = u_shadow.spacing;
-            t = min(((_e78 * 1.1) + (_e83 * 0.5)), (_e87 + (_e90 * 1.5)));
+            float _e78 = light;
+            if ((_e78 <= 0.0)) {
+                break;
+            }
+            float _e84 = u_shadow.sunDir.y;
+            float _e87 = light;
+            if (((10.0 * _e84) >= _e87)) {
+                float _e94 = u_shadow.top;
+                float _e98 = t;
+                float _e100 = light;
+                local_1 = (((10.0 * (p.y - _e94)) / _e98) >= _e100);
+            } else {
+                local_1 = false;
+            }
+            bool _e103 = local_1;
+            if (_e103) {
+                break;
+            }
+            float _e104 = t;
+            float _e109 = u_shadow.spacing;
+            float _e113 = t;
+            float _e116 = u_shadow.spacing;
+            t = min(((_e104 * 1.1) + (_e109 * 0.5)), (_e113 + (_e116 * 1.5)));
         }
     }
-    float _e98 = light;
-    _fs2p_location0 = vec4(vec3(smoothstep(0.0, 1.0, clamp(_e98, 0.0, 1.0))), 1.0);
+    float _e124 = light;
+    _fs2p_location0 = vec4(vec3(smoothstep(0.0, 1.0, clamp(_e124, 0.0, 1.0))), 1.0);
     return;
 }
 """
@@ -147,6 +169,12 @@ void main() {
             var lightSize: Float
                 get() = floats[4]
                 set(v) { floats[4] = v }
+            var top: Float
+                get() = floats[5]
+                set(v) { floats[5] = v }
+            var n: Int
+                get() = floats[6].toRawBits()
+                set(v) { floats[6] = Float.fromBits(v) }
         }
     }
     object Terrain {
@@ -165,6 +193,7 @@ struct TerrainParams {
     float fogFar;
     float time;
     float trackStep;
+    uint n;
 };
 struct LandOut {
     vec4 pos;
@@ -184,7 +213,8 @@ float gridSpacing() {
 }
 
 int gridN() {
-    return int(uvec2(textureSize(t_heights, 0).xy).x);
+    uint _e2 = u_land.n;
+    return int(_e2);
 }
 
 float halfSize() {
@@ -244,6 +274,7 @@ struct TerrainParams {
     float fogFar;
     float time;
     float trackStep;
+    uint n;
 };
 struct LandOut {
     vec4 pos;
@@ -251,8 +282,6 @@ struct LandOut {
     vec3 world;
 };
 layout(std140) uniform B_land { TerrainParams u_land; };
-
-uniform highp sampler2D t_heights;
 
 uniform highp sampler2D t_light;
 
@@ -265,7 +294,8 @@ smooth in vec3 _vs2fs_location1;
 layout(location = 0) out vec4 _fs2p_location0;
 
 int gridN() {
-    return int(uvec2(textureSize(t_heights, 0).xy).x);
+    uint _e2 = u_land.n;
+    return int(_e2);
 }
 
 vec2 terrainUv(vec3 world) {
@@ -295,11 +325,11 @@ float ridgeInk(vec3 n, vec3 world_2) {
 
 vec2 grooveAcross(vec2 uv) {
     float s = u_land.trackStep;
-    vec4 _e9 = texture(t_tracks, vec2((uv + vec2(s, 0.0))));
-    vec4 _e16 = texture(t_tracks, vec2((uv - vec2(s, 0.0))));
-    vec4 _e24 = texture(t_tracks, vec2((uv + vec2(0.0, s))));
-    vec4 _e31 = texture(t_tracks, vec2((uv - vec2(0.0, s))));
-    return vec2((_e9.x - _e16.x), (_e24.x - _e31.x));
+    vec4 _e10 = textureLod(t_tracks, vec2((uv + vec2(s, 0.0))), 0.0);
+    vec4 _e18 = textureLod(t_tracks, vec2((uv - vec2(s, 0.0))), 0.0);
+    vec4 _e27 = textureLod(t_tracks, vec2((uv + vec2(0.0, s))), 0.0);
+    vec4 _e35 = textureLod(t_tracks, vec2((uv - vec2(0.0, s))), 0.0);
+    return vec2((_e10.x - _e18.x), (_e27.x - _e35.x));
 }
 
 void main() {
@@ -348,6 +378,7 @@ struct TerrainParams {
     float fogFar;
     float time;
     float trackStep;
+    uint n;
 };
 struct LandOut {
     vec4 pos;
@@ -355,8 +386,6 @@ struct LandOut {
     vec3 world;
 };
 layout(std140) uniform B_land { TerrainParams u_land; };
-
-uniform highp sampler2D t_heights;
 
 uniform highp sampler2D t_light;
 
@@ -367,7 +396,8 @@ smooth in vec3 _vs2fs_location1;
 layout(location = 0) out vec4 _fs2p_location0;
 
 int gridN() {
-    return int(uvec2(textureSize(t_heights, 0).xy).x);
+    uint _e2 = u_land.n;
+    return int(_e2);
 }
 
 vec2 terrainUv(vec3 world) {
@@ -435,6 +465,7 @@ struct TerrainParams {
     float fogFar;
     float time;
     float trackStep;
+    uint n;
 };
 struct LandOut {
     vec4 pos;
@@ -442,8 +473,6 @@ struct LandOut {
     vec3 world;
 };
 layout(std140) uniform B_land { TerrainParams u_land; };
-
-uniform highp sampler2D t_heights;
 
 uniform highp sampler2D t_light;
 
@@ -456,7 +485,8 @@ smooth in vec3 _vs2fs_location1;
 layout(location = 0) out vec4 _fs2p_location0;
 
 int gridN() {
-    return int(uvec2(textureSize(t_heights, 0).xy).x);
+    uint _e2 = u_land.n;
+    return int(_e2);
 }
 
 vec2 terrainUv(vec3 world) {
@@ -576,6 +606,7 @@ struct TerrainParams {
     float fogFar;
     float time;
     float trackStep;
+    uint n;
 };
 struct LandOut {
     vec4 pos;
@@ -583,8 +614,6 @@ struct LandOut {
     vec3 world;
 };
 layout(std140) uniform B_land { TerrainParams u_land; };
-
-uniform highp sampler2D t_heights;
 
 uniform highp sampler2D t_light;
 
@@ -595,7 +624,8 @@ smooth in vec3 _vs2fs_location1;
 layout(location = 0) out vec4 _fs2p_location0;
 
 int gridN() {
-    return int(uvec2(textureSize(t_heights, 0).xy).x);
+    uint _e2 = u_land.n;
+    return int(_e2);
 }
 
 vec2 terrainUv(vec3 world) {
@@ -707,6 +737,7 @@ struct TerrainParams {
     float fogFar;
     float time;
     float trackStep;
+    uint n;
 };
 struct RealParams {
     mat4x4 invViewProj;
@@ -740,8 +771,6 @@ struct LandOut {
 layout(std140) uniform B_land { TerrainParams u_land; };
 
 layout(std140) uniform B_real { RealParams u_real; };
-
-uniform highp sampler2D t_heights;
 
 uniform highp sampler2D t_light;
 
@@ -777,13 +806,17 @@ vec3 agx(vec3 x_1) {
 }
 
 vec3 toneMapped(vec3 e, float tonemap) {
-    vec3 _e2 = aces(e);
-    vec3 _e3 = agx(e);
-    return ((tonemap > 0.5) ? _e3 : _e2);
+    if ((tonemap > 0.5)) {
+        vec3 _e4 = agx(e);
+        return _e4;
+    }
+    vec3 _e5 = aces(e);
+    return _e5;
 }
 
 int gridN() {
-    return int(uvec2(textureSize(t_heights, 0).xy).x);
+    uint _e2 = u_land.n;
+    return int(_e2);
 }
 
 vec2 terrainUv(vec3 world) {
@@ -794,11 +827,11 @@ vec2 terrainUv(vec3 world) {
 
 vec2 grooveAcross(vec2 uv) {
     float s = u_land.trackStep;
-    vec4 _e9 = texture(t_tracks, vec2((uv + vec2(s, 0.0))));
-    vec4 _e16 = texture(t_tracks, vec2((uv - vec2(s, 0.0))));
-    vec4 _e24 = texture(t_tracks, vec2((uv + vec2(0.0, s))));
-    vec4 _e31 = texture(t_tracks, vec2((uv - vec2(0.0, s))));
-    return vec2((_e9.x - _e16.x), (_e24.x - _e31.x));
+    vec4 _e10 = textureLod(t_tracks, vec2((uv + vec2(s, 0.0))), 0.0);
+    vec4 _e18 = textureLod(t_tracks, vec2((uv - vec2(s, 0.0))), 0.0);
+    vec4 _e27 = textureLod(t_tracks, vec2((uv + vec2(0.0, s))), 0.0);
+    vec4 _e35 = textureLod(t_tracks, vec2((uv - vec2(0.0, s))), 0.0);
+    return vec2((_e10.x - _e18.x), (_e27.x - _e35.x));
 }
 
 vec3 skyColor(vec3 dir) {
@@ -839,13 +872,16 @@ float whiteAt(vec2 cell) {
 }
 
 float pisteMaskAt(vec2 uv_1) {
-    vec4 _e3 = texture(t_map, vec2(uv_1));
-    vec3 c = _e3.xyz;
+    vec4 _e4 = textureLod(t_map, vec2(uv_1), 0.0);
+    vec3 c = _e4.xyz;
     return smoothstep(0.04, 0.15, (1.0 - min(min(c.x, c.y), c.z)));
 }
 
 void main() {
     LandOut in_ = LandOut(gl_FragCoord, _vs2fs_location0, _vs2fs_location1);
+    vec2 slope = vec2(0.0);
+    vec2 across = vec2(0.0);
+    float strata = 0.0;
     vec3 rgb = vec3(0.0);
     vec3 n = normalize(in_.normal);
     vec3 world_1 = in_.world;
@@ -897,64 +933,88 @@ void main() {
     float afar = smoothstep(0.5, 3.0, metresPerPx);
     float _e221 = u_real.forest;
     float forest = ((((ragged * afar) * (1.0 - smoothstep(0.35, 0.6, steep))) * (1.0 - piste)) * _e221);
-    vec2 q = mix(vec2((world_1.x / 1.2), (world_1.z / 6.0)), (world_1.xz / vec2(3.0)), rock);
-    vec3 _e235 = detailAt(q);
-    vec2 slope = (_e235.yz * 0.8);
+    float _e237 = u_real.detailCells;
+    vec2 q = (mix(vec2((world_1.x / 1.2), (world_1.z / 6.0)), (world_1.xz / vec2(3.0)), rock) / vec2(_e237));
+    vec2 qx = dFdx(q);
+    vec2 qy = dFdy(q);
     float near = (1.0 - smoothstep(1.5, 6.0, metresPerPx));
-    float _e246 = u_real.detail;
-    float _e250 = u_real.groomed;
-    float bump = ((_e246 * near) * mix((0.07 * (1.0 - (piste * min(_e250, 1.0)))), 0.9, rock));
-    vec2 _e261 = grooveAcross(_e4);
-    vec3 nn = normalize(((n + (vec3(slope.x, 0.0, slope.y) * bump)) + (vec3(_e261.x, 0.0, _e261.y) * 2.0)));
-    vec3 _e286 = detailAt(vec2(((world_1.y / 2.5) + (fbm * 3.0)), (world_1.x / 300.0)));
-    float strata = _e286.x;
-    float _e293 = u_real.detail;
-    vec3 rockAlbedo = mix(vec3(0.07, 0.062, 0.055), vec3(0.22, 0.2, 0.18), clamp((((strata * fbm) * 1.6) * _e293), 0.0, 1.0));
-    float _e311 = u_real.groomed;
-    vec3 snowAlbedo = (vec3(0.9, 0.92, 0.96) * ((1.0 + ((piste * 0.04) * _e311)) - (((1.0 - piste) * (fbm - 0.5)) * 0.06)));
+    float _e249 = u_real.detail;
+    float _e253 = u_real.groomed;
+    float bump = ((_e249 * near) * mix((0.07 * (1.0 - (piste * min(_e253, 1.0)))), 0.9, rock));
+    if ((bump > 0.0)) {
+        vec4 _e271 = textureGrad(t_detail, vec2(q), qx, qy);
+        float _e278 = u_real.detailGain;
+        slope = (((_e271.yz - vec2(0.5)) / vec2(_e278)) * 0.8);
+    }
+    if ((track.y > 0.0)) {
+        vec2 _e289 = grooveAcross(_e4);
+        across = _e289;
+    }
+    float _e291 = slope.x;
+    float _e293 = slope.y;
+    float _e299 = across.x;
+    float _e301 = across.y;
+    vec3 nn = normalize(((n + (vec3(_e291, 0.0, _e293) * bump)) + (vec3(_e299, 0.0, _e301) * 2.0)));
+    float _e320 = u_real.detailCells;
+    vec2 sq = (vec2(((world_1.y / 2.5) + (fbm * 3.0)), (world_1.x / 300.0)) / vec2(_e320));
+    vec2 sx = dFdx(sq);
+    vec2 sy = dFdy(sq);
+    if ((rock > 0.0)) {
+        vec4 _e331 = textureGrad(t_detail, vec2(sq), sx, sy);
+        strata = _e331.x;
+    }
+    float _e333 = strata;
+    float _e339 = u_real.detail;
+    vec3 rockAlbedo = mix(vec3(0.07, 0.062, 0.055), vec3(0.22, 0.2, 0.18), clamp((((_e333 * fbm) * 1.6) * _e339), 0.0, 1.0));
+    float _e357 = u_real.groomed;
+    vec3 snowAlbedo = (vec3(0.9, 0.92, 0.96) * ((1.0 + ((piste * 0.04) * _e357)) - (((1.0 - piste) * (fbm - 0.5)) * 0.06)));
     vec3 packed_ = (snowAlbedo * mix(1.0, 0.86, smoothstep(0.4, 0.7, track.x)));
     vec3 snowy = mix((packed_ * wash), accent, line);
     vec3 ground = mix(mix(snowy, (vec3(0.035, 0.055, 0.045) * (0.6 + (fbm * 0.8))), forest), rockAlbedo, rock);
     vec3 sun_1 = u_land.sunDir;
-    vec3 _e354 = u_land.sunColor;
-    float _e360 = u_real.sunStrength;
-    vec3 sunLin_1 = (pow(_e354, vec3(2.2)) * _e360);
+    vec3 _e400 = u_land.sunColor;
+    float _e406 = u_real.sunStrength;
+    vec3 sunLin_1 = (pow(_e400, vec3(2.2)) * _e406);
     float ndl = dot(nn, sun_1);
-    float _e365 = u_real.wrap;
-    float _e369 = u_real.wrap;
-    float wrapped_1 = clamp(((ndl + _e365) / (1.0 + _e369)), 0.0, 1.0);
+    float _e411 = u_real.wrap;
+    float _e415 = u_real.wrap;
+    float wrapped_1 = clamp(((ndl + _e411) / (1.0 + _e415)), 0.0, 1.0);
     float diffuse = mix(wrapped_1, max(ndl, 0.0), max(rock, forest));
-    float _e387 = u_real.aoStrength;
-    float ao = clamp((1.0 - (((1.0 - lk.x) * 1.8) * _e387)), 0.1, 1.0);
+    float _e433 = u_real.aoStrength;
+    float ao = clamp((1.0 - (((1.0 - lk.x) * 1.8) * _e433)), 0.1, 1.0);
     float daylight = (0.35 + (0.65 * smoothstep(-0.05, 0.4, sun_1.y)));
-    float _e404 = u_real.skyStrength;
-    vec3 skyLight = (vec3(0.3, 0.45, 0.8) * (((_e404 * daylight) * (0.55 + (0.45 * nn.y))) * ao));
+    float _e450 = u_real.skyStrength;
+    vec3 skyLight = (vec3(0.3, 0.45, 0.8) * (((_e450 * daylight) * (0.55 + (0.45 * nn.y))) * ao));
     rgb = (ground * ((sunLin_1 * (diffuse * sunlight)) + skyLight));
-    vec3 _e425 = u_land.eye;
-    vec3 V = normalize((_e425 - world_1));
-    vec2 cell_1 = floor((world_1.xz / vec2(0.6)));
-    float _e433 = whiteAt(cell_1);
-    float lucky = step(0.97, _e433);
-    float _e440 = whiteAt((cell_1 + vec2(101.0, 37.0)));
-    float _e447 = whiteAt((cell_1 + vec2(53.0, 179.0)));
-    vec3 facet = normalize((n + (vec3((_e440 - 0.5), 0.3, (_e447 - 0.5)) * 0.7)));
-    float glint = pow(max(dot(reflect((sun_1 * -1.0), facet), V), 0.0), 40.0);
-    float snowOnly = ((1.0 - rock) * (1.0 - forest));
-    float _e480 = u_real.sparkle;
-    float sparkle = ((((((lucky * glint) * sunlight) * snowOnly) * (1.0 - smoothstep(0.3, 1.2, metresPerPx))) * _e480) * 4.0);
-    vec3 _e484 = rgb;
-    rgb = (_e484 + (sunLin_1 * sparkle));
-    vec3 _e489 = u_land.eye;
-    vec3 toLand = (world_1 - _e489);
-    vec3 _e498 = skyColor(normalize(vec3(toLand.x, max(toLand.y, 0.0), toLand.z)));
-    float _e503 = u_land.fogFar;
-    float _e509 = u_real.haze;
-    float air = (1.0 - exp((((-(length(toLand)) / _e503) * 1.1) * _e509)));
+    if ((metresPerPx < 1.2)) {
+        vec2 cell_1 = floor((world_1.xz / vec2(0.6)));
+        float _e476 = whiteAt(cell_1);
+        float lucky = step(0.97, _e476);
+        if ((lucky > 0.0)) {
+            vec3 _e483 = u_land.eye;
+            vec3 V = normalize((_e483 - world_1));
+            float _e490 = whiteAt((cell_1 + vec2(101.0, 37.0)));
+            float _e497 = whiteAt((cell_1 + vec2(53.0, 179.0)));
+            vec3 facet = normalize((n + (vec3((_e490 - 0.5), 0.3, (_e497 - 0.5)) * 0.7)));
+            float glint = pow(max(dot(reflect((sun_1 * -1.0), facet), V), 0.0), 40.0);
+            float snowOnly = ((1.0 - rock) * (1.0 - forest));
+            float _e530 = u_real.sparkle;
+            float sparkle = ((((((lucky * glint) * sunlight) * snowOnly) * (1.0 - smoothstep(0.3, 1.2, metresPerPx))) * _e530) * 4.0);
+            vec3 _e534 = rgb;
+            rgb = (_e534 + (sunLin_1 * sparkle));
+        }
+    }
+    vec3 _e539 = u_land.eye;
+    vec3 toLand = (world_1 - _e539);
+    vec3 _e548 = skyColor(normalize(vec3(toLand.x, max(toLand.y, 0.0), toLand.z)));
+    float _e553 = u_land.fogFar;
+    float _e559 = u_real.haze;
+    float air = (1.0 - exp((((-(length(toLand)) / _e553) * 1.1) * _e559)));
     float edgeOf = max(abs((_e4.x - 0.5)), abs((_e4.y - 0.5)));
     float fade = max((air * 0.9), smoothstep(0.41, 0.49, edgeOf));
-    vec3 _e529 = rgb;
-    vec4 _e533 = realToScreen(mix(_e529, (_e498 * 0.95), fade));
-    _fs2p_location0 = _e533;
+    vec3 _e579 = rgb;
+    vec4 _e583 = realToScreen(mix(_e579, (_e548 * 0.95), fade));
+    _fs2p_location0 = _e583;
     return;
 }
 """
@@ -1004,6 +1064,7 @@ struct TerrainParams {
     float fogFar;
     float time;
     float trackStep;
+    uint n;
 };
 struct RealParams {
     mat4x4 invViewProj;
@@ -1058,9 +1119,12 @@ vec3 agx(vec3 x_1) {
 }
 
 vec3 toneMapped(vec3 e, float tonemap) {
-    vec3 _e2 = aces(e);
-    vec3 _e3 = agx(e);
-    return ((tonemap > 0.5) ? _e3 : _e2);
+    if ((tonemap > 0.5)) {
+        vec3 _e4 = agx(e);
+        return _e4;
+    }
+    vec3 _e5 = aces(e);
+    return _e5;
 }
 
 vec3 skyColor(vec3 dir) {
@@ -1129,6 +1193,9 @@ void main() {
             var trackStep: Float
                 get() = floats[29]
                 set(v) { floats[29] = v }
+            var n: Int
+                get() = floats[30].toRawBits()
+                set(v) { floats[30] = Float.fromBits(v) }
         }
         /** `RealParams` as the shaders read it. */
         class RealParams {
@@ -2073,9 +2140,12 @@ vec3 agx(vec3 x_1) {
 }
 
 vec3 toneMapped(vec3 e, float tonemap) {
-    vec3 _e2 = aces(e);
-    vec3 _e3 = agx(e);
-    return ((tonemap > 0.5) ? _e3 : _e2);
+    if ((tonemap > 0.5)) {
+        vec3 _e4 = agx(e);
+        return _e4;
+    }
+    vec3 _e5 = aces(e);
+    return _e5;
 }
 
 vec3 realModelColor(vec3 color, vec3 normal, vec3 sunDir, vec3 sunColor, float exposure, float tonemap_1, float sunStrength, float skyStrength) {
@@ -2096,22 +2166,25 @@ void main() {
         _fs2p_location0 = vec4(_e8, 1.0);
         return;
     }
-    vec3 _e15 = u_model.sunDir;
-    float sun_1 = dot(normalize(in_.normal), _e15);
-    vec3 _e19 = u_model.sunColor;
-    vec3 lit = (vec3(0.74, 0.77, 0.87) + (_e19 * 0.3));
+    uint _e13 = u_model.realistic;
+    if ((_e13 == 1u)) {
+        vec3 _e20 = u_model.sunDir;
+        vec3 _e23 = u_model.sunColor;
+        float _e26 = u_model.exposure;
+        float _e29 = u_model.tonemap;
+        float _e32 = u_model.sunStrength;
+        float _e35 = u_model.skyStrength;
+        vec3 _e36 = realModelColor(in_.color, in_.normal, _e20, _e23, _e26, _e29, _e32, _e35);
+        _fs2p_location0 = vec4(_e36, 1.0);
+        return;
+    }
+    vec3 _e43 = u_model.sunDir;
+    float sun_1 = dot(normalize(in_.normal), _e43);
+    vec3 _e47 = u_model.sunColor;
+    vec3 lit = (vec3(0.74, 0.77, 0.87) + (_e47 * 0.3));
     float band = smoothstep(0.02, 0.1, sun_1);
     float bright = (1.0 + (0.07 * smoothstep(0.62, 0.7, sun_1)));
-    vec3 toon = ((in_.color * mix(vec3(0.74, 0.77, 0.87), lit, band)) * bright);
-    vec3 _e49 = u_model.sunDir;
-    vec3 _e52 = u_model.sunColor;
-    float _e55 = u_model.exposure;
-    float _e58 = u_model.tonemap;
-    float _e61 = u_model.sunStrength;
-    float _e64 = u_model.skyStrength;
-    vec3 _e65 = realModelColor(in_.color, in_.normal, _e49, _e52, _e55, _e58, _e61, _e64);
-    uint _e68 = u_model.realistic;
-    _fs2p_location0 = vec4(((_e68 == 1u) ? _e65 : toon), 1.0);
+    _fs2p_location0 = vec4(((in_.color * mix(vec3(0.74, 0.77, 0.87), lit, band)) * bright), 1.0);
     return;
 }
 """

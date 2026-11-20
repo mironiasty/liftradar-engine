@@ -10,7 +10,8 @@ import eu.liftradar.engine.BuildConfig
  *
  * `adb shell setprop debug.trailrider.perf <words>` steers it while the app runs:
  * `finish` waits for the GPU at the end of each frame (so `draw` includes the GPU's time), and
- * the names of passes (`tracks shadow terrain models cables trails figures`) leave them out.
+ * the names of passes (`tracks shadow terrain models cables trails figures`) leave them out, and
+ * `allstrips` draws the whole light map every frame (what a sun that moves costs at most).
  */
 class Perf {
     private val enabled = BuildConfig.DEBUG

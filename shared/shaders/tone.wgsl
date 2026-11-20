@@ -20,9 +20,13 @@ fn agx(x: vec3f) -> vec3f {
   return clamp(outset * curve, vec3f(0.0), vec3f(1.0));
 }
 
-/// Exposed linear light through the chosen curve: 0 ACES, 1 AgX.
+/// Exposed linear light through the chosen curve: 0 ACES, 1 AgX. A branch, not `select`: the same for
+/// every pixel, so only one curve is worked out (both cost a phone's GPU a few ms a frame).
 fn toneMapped(e: vec3f, tonemap: f32) -> vec3f {
-  return select(aces(e), agx(e), tonemap > 0.5);
+  if (tonemap > 0.5) {
+    return agx(e);
+  }
+  return aces(e);
 }
 
 /// A model's color (sRGB, as the palette holds it) lit as on the realistic map, ready for the screen:
