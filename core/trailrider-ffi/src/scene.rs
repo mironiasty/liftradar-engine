@@ -16,7 +16,7 @@ use trailrider_core::models::{self, FigurePose, PROP_SIZE};
 use trailrider_core::motion::{CYCLE_RATE, HOLD_S, Motion, Pace, Shot, ShotTuning};
 use trailrider_core::plan::DayPlan;
 use trailrider_core::props::{PisteTest, Prop, scatter_pines, scatter_props};
-use trailrider_core::ski::{LiftFacts, LiftInfo, Piste, PisteColour, PisteInfo, ResortView};
+use trailrider_core::ski::{LiftFacts, LiftInfo, Piste, PisteColour, PisteInfo, ResortView, piste_run};
 use trailrider_core::sun::{sun_light, sun_position};
 use trailrider_core::terrain_look::terrain_look;
 use trailrider_core::towns::{self, PlaceClass, PlaceLabel, Road, Villages};
@@ -169,23 +169,59 @@ pub struct Frame {
     pub playing: bool,
     /// The lift or piste the chip names, in `whereabouts()`; -1 for none.
     pub whereabout: i32,
-    /// A resort on its own: the places' names to write over the land this frame, none on a day.
+    /// A resort on its own: the names to write over the land this frame (places', and lifts' and pistes'
+    /// where `set_labels` turned them on, by the zoom), none on a day.
     pub labels: Vec<ScreenLabel>,
+    /// A resort on its own: how many times what's marked (a picked lift or piste) has changed; when it isn't
+    /// what it was the frame before, `picked_cables` and `picked_piste` say what's marked now. 0 on a day.
+    pub marked: u32,
     /// A resort on its own, its camera where it was the frame before and not on its way anywhere (no
     /// glide, no turning by itself): only the chairs move, so the phone can draw it less often (the
     /// web's resort view draws it at 20 fps) till a finger or a glide moves it. False on a day.
     pub still: bool,
 }
 
-/// A place's name over the land, where it stands on the picture (density-independent pixels, as
-/// `frame`'s size): the phone writes it there, centred.
+/// Whose a name over the land is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum LabelKind {
+    Place,
+    Lift,
+    Piste,
+}
+
+/// Which names are written over a resort's land: the places', the lifts', the pistes'. Each that's on
+/// shows by the zoom, as a map's names do: the places' from afar, every lift's closer (12 m a pixel),
+/// every piste's closer still (5 m a pixel).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct LabelLayers {
+    pub places: bool,
+    pub lifts: bool,
+    pub pistes: bool,
+}
+
+/// The local hours (in quarters, 11.5 is half past eleven) between which the sun is over the horizon at
+/// a resort today, for a slider of the sun's hour.
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
+pub struct Daylight {
+    pub from: f64,
+    pub to: f64,
+}
+
+/// A name over the land, where it stands on the picture (density-independent pixels, as `frame`'s
+/// size): the phone writes it there, centred. A lift's and a piste's name is its number where the map
+/// has no name.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct ScreenLabel {
+    pub kind: LabelKind,
     pub name: String,
     pub x: f32,
     pub y: f32,
-    /// A town or a village; a hamlet's name is written smaller.
+    /// A place's: a town or a village; a hamlet's name is written smaller. Always for a lift and a piste.
     pub major: bool,
+    /// A lift's type as the map has it (OpenSkiData's), for its picture.
+    pub lift_type: Option<String>,
+    /// A piste's colour on the signs: green, blue, red, black, orange.
+    pub colour: Option<String>,
 }
 
 struct Live {
@@ -219,6 +255,12 @@ struct Live {
     glide: Option<Glide>,
     /// A resort on its own: the camera and the picture's size as the last frame had them, for `still`.
     drawn: Option<(View, f64, f64)>,
+    /// A resort on its own: the sun's local hour, the names written, what a tap picked (marked in the
+    /// scene) and how many times that has changed (Frame's `marked`).
+    hour: f64,
+    layers: LabelLayers,
+    picked: Option<(PickedKind, usize)>,
+    marked: u32,
 }
 
 #[derive(Clone, Copy)]
@@ -269,9 +311,9 @@ struct ResortFrame {
     pitch: f64,
     /// Radians a second the camera turns until touched.
     turn: f64,
-    /// The sun's hour, local time.
-    hour: f64,
     tree_m: f64,
+    /// The land's half width, local units, for the picked piste's mask over it.
+    half: f64,
     /// What a tap can pick, in the scene: each lift's line a little over the ground, each piste's line or
     /// outer ring on it, with what the map says of them.
     lift_lines: Vec<Vec<[f64; 3]>>,
@@ -279,8 +321,24 @@ struct ResortFrame {
     piste_rings: Vec<Option<Vec<[f64; 3]>>>,
     lifts: Vec<(LiftFacts, LiftInfo)>,
     pistes: Vec<(PisteColour, PisteInfo)>,
-    /// The places' names, each where it stands on the land.
-    labels: Vec<(String, PlaceClass, [f64; 3])>,
+    /// The pistes as the map has them and what it says of them, for a picked one's run and mask.
+    piste_shapes: Vec<Piste>,
+    piste_infos: Vec<PisteInfo>,
+    /// The names: the places', the lifts', the pistes', each where it stands on the land.
+    labels: Vec<MapLabel>,
+}
+
+/// A name to write, where it stands in the scene.
+struct MapLabel {
+    kind: LabelKind,
+    name: String,
+    at: [f64; 3],
+    /// Within a kind, the higher first: a place's size (0 a hamlet … 3 a city), a lift's length in km.
+    rank: f64,
+    /// A place's: how far it's written, as many times the whole resort's view.
+    reach: f64,
+    lift_type: Option<String>,
+    colour: Option<PisteColour>,
 }
 
 /// What a tap picked in a resort's view: a lift or a piste.
@@ -306,7 +364,8 @@ pub struct Picked {
     /// A piste's colour (green, blue, red, black, orange) and its difficulty as the map has it.
     pub colour: Option<String>,
     pub difficulty: Option<String>,
-    /// Along it with the climb, metres; a piste drawn as an area has none.
+    /// Along it with the climb, metres. A piste's: the longest way down through the pieces the tap marks
+    /// (its name, number and colour: ski::piste_run), its own when they've no line; none when it has neither.
     pub length_m: Option<f64>,
     pub rise_m: Option<f64>,
     pub duration_s: Option<f64>,
@@ -510,6 +569,10 @@ impl Scene {
                 first_distance: 0.0,
                 drawn: None,
                 glide: None,
+                hour: look::number(&["resort", "hour"]),
+                layers: PLACES_ONLY,
+                picked: None,
+                marked: 0,
             }),
             places: Whereabouts::default(),
             resort: None,
@@ -524,6 +587,16 @@ impl Scene {
 
     fn live(&self) -> std::sync::MutexGuard<'_, Live> {
         self.live.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// What's marked in a resort's view: a lift or piste a tap picked, or none; Frame's `marked` counts
+    /// each change, so the phone fetches the new marks once.
+    fn mark(&self, picked: Option<(PickedKind, usize)>) {
+        let mut live = self.live();
+        if live.picked != picked {
+            live.picked = picked;
+            live.marked = live.marked.wrapping_add(1);
+        }
     }
 }
 
@@ -590,27 +663,41 @@ fn village_shapes(villages: &Villages, half_m: f64, size: f64) -> Vec<PisteShape
 /// so the patch stays light, its edge faint.
 const VILLAGE_FILL: u32 = 0xFFF6_F0E6;
 
-/// The places' names to write this frame: those in front of the camera and on the picture, not behind
-/// the land, nor too far for their size (a hamlet's nearer, a town's further); the bigger places first,
-/// then the nearer, each left out where it would cover one already written.
-fn screen_labels(r: &ResortFrame, view: &View, w: f64, h: f64, wide: f64) -> Vec<ScreenLabel> {
+/// The names to write this frame (as the web's mapLabels.ts), of the layers that are on, at the zoom the
+/// camera is at: the places' always, every lift's closer than LABEL_ZOOM_LIFTS metres a pixel, every
+/// piste's closer than LABEL_ZOOM_PISTES. Those in front of the camera and on the picture, not behind the
+/// land, nor too far (a place's by its size, a lift's or a piste's a few times the camera's distance);
+/// the places first, then the lifts (the longer first), then the pistes, each nearer first. A place's
+/// name is left out where it would cover one already written; a lift's or a piste's is moved up or down
+/// a line instead (left out only where no line is free). A name isn't repeated close by.
+fn screen_labels(r: &ResortFrame, view: &View, layers: LabelLayers, w: f64, h: f64, wide: f64) -> Vec<ScreenLabel> {
     if r.labels.is_empty() {
         return Vec::new();
     }
+    let metres_per_px = view.distance * 2.0 * (FOVY / 2.0).tan() / h;
+    let on = |kind: LabelKind| match kind {
+        LabelKind::Place => layers.places,
+        LabelKind::Lift => layers.lifts && metres_per_px < LABEL_ZOOM_LIFTS,
+        LabelKind::Piste => layers.pistes && metres_per_px < LABEL_ZOOM_PISTES,
+    };
     let m = view_projection(view, w / h);
     let eye = eye_of(view);
     let [cx, cy] = r.centre;
     let ground = |x: f64, z: f64| r.grid.at(cx + x / r.ground_scale, cy + z / r.ground_scale);
-    let mut seen: Vec<(f64, &str, PlaceClass, f64, f64)> = Vec::new();
-    for (name, class, at) in &r.labels {
-        let p = [at[0], at[1] + LABEL_RISE_M, at[2]];
-        let far = (p[0] - eye[0]).hypot(p[2] - eye[2]).hypot(p[1] - eye[1]);
-        let reach = match class {
-            PlaceClass::Hamlet => 0.8,
-            PlaceClass::Village => 2.0,
-            PlaceClass::Town | PlaceClass::City => 4.0,
+    let mut seen: Vec<(f64, &MapLabel, f64, f64)> = Vec::new();
+    for label in &r.labels {
+        if !on(label.kind) {
+            continue;
+        }
+        let rise = match label.kind {
+            LabelKind::Place => 30.0,
+            LabelKind::Lift => 12.0,
+            LabelKind::Piste => 8.0,
         };
-        if far > wide * reach {
+        let p = [label.at[0], label.at[1] + rise, label.at[2]];
+        let far = (p[0] - eye[0]).hypot(p[2] - eye[2]).hypot(p[1] - eye[1]);
+        let reach = if label.kind == LabelKind::Place { wide * label.reach } else { view.distance * LABEL_FAR };
+        if far > reach {
             continue;
         }
         let cw = m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15];
@@ -629,21 +716,45 @@ fn screen_labels(r: &ResortFrame, view: &View, w: f64, h: f64, wide: f64) -> Vec
             ground(q[0], q[2]) > q[1]
         });
         if !hidden {
-            seen.push((far, name, *class, sx, sy));
+            seen.push((far, label, sx, sy));
         }
     }
-    seen.sort_by(|a, b| b.2.cmp(&a.2).then(a.0.total_cmp(&b.0)));
+    let order = |kind: LabelKind| kind as u8;
+    seen.sort_by(|a, b| order(a.1.kind).cmp(&order(b.1.kind)).then(b.1.rank.total_cmp(&a.1.rank)).then(a.0.total_cmp(&b.0)));
     let mut boxes: Vec<[f64; 4]> = Vec::new();
-    let mut out = Vec::new();
-    for (_, name, class, x, y) in seen {
-        let major = class > PlaceClass::Hamlet;
-        let half_w = name.chars().count() as f64 * if major { 4.2 } else { 3.6 } + 10.0;
-        let b = [x - half_w, y - 13.0, x + half_w, y + 13.0];
-        if boxes.iter().any(|o| b[0] < o[2] && o[0] < b[2] && b[1] < o[3] && o[1] < b[3]) {
+    let mut out: Vec<ScreenLabel> = Vec::new();
+    for (_, label, where_x, at) in seen {
+        let MapLabel { kind, name, .. } = label;
+        let major = *kind != LabelKind::Place || label.rank > 0.0;
+        if out.iter().any(|o| o.name == *name && (f64::from(o.x) - where_x).hypot(f64::from(o.y) - at) < LABEL_REPEAT_PX) {
             continue;
         }
+        // The pill's half width: the text, its padding, and a lift's picture or a piste's dot before it.
+        let half_w = name.chars().count() as f64 * if *kind == LabelKind::Place && major { 4.2 } else { 3.6 }
+            + 10.0
+            + match kind {
+                LabelKind::Lift => 9.0,
+                LabelKind::Piste => 6.0,
+                LabelKind::Place => 0.0,
+            };
+        // Kept whole on the picture: one near its edge moved in.
+        let x = where_x.max(half_w + 4.0).min(w - half_w - 4.0);
+        let nudges: &[f64] = if *kind == LabelKind::Place { &[0.0] } else { &LABEL_NUDGE };
+        let free = nudges
+            .iter()
+            .map(|dy| [x - half_w - 2.0, at + dy - 11.0, x + half_w + 2.0, at + dy + 11.0])
+            .find(|b| !boxes.iter().any(|o| b[0] < o[2] && o[0] < b[2] && b[1] < o[3] && o[1] < b[3]));
+        let Some(b) = free else { continue };
         boxes.push(b);
-        out.push(ScreenLabel { name: name.to_owned(), x: x as f32, y: y as f32, major });
+        out.push(ScreenLabel {
+            kind: *kind,
+            name: name.clone(),
+            x: x as f32,
+            y: ((b[1] + b[3]) / 2.0) as f32,
+            major,
+            lift_type: label.lift_type.clone(),
+            colour: label.colour.map(|c| c.as_str().to_owned()),
+        });
         if out.len() >= MOST_LABELS {
             break;
         }
@@ -651,12 +762,82 @@ fn screen_labels(r: &ResortFrame, view: &View, w: f64, h: f64, wide: f64) -> Vec
     out
 }
 
-/// A name is written this far over its place, so a fold of the land in front doesn't hide it.
-const LABEL_RISE_M: f64 = 30.0;
+/// The places' names only: what's written till `set_labels` says otherwise (as the web's viewer).
+const PLACES_ONLY: LabelLayers = LabelLayers { places: true, lifts: false, pistes: false };
+/// The zoom (metres a density-independent pixel, at the camera's target) closer than which every lift's
+/// name, and every piste's, is written (the web's LABEL_ZOOM).
+const LABEL_ZOOM_LIFTS: f64 = 12.0;
+const LABEL_ZOOM_PISTES: f64 = 5.0;
 /// Steps of the way to the eye tested against the land.
 const LABEL_STEPS: u32 = 40;
 /// At most this many names at once.
-const MOST_LABELS: usize = 24;
+const MOST_LABELS: usize = 150;
+/// A lift's or piste's name isn't written further than this many times the camera's distance (the fog's there).
+const LABEL_FAR: f64 = 4.0;
+/// Where a lift's or piste's name goes when where it stands is taken: up or down this many pixels.
+const LABEL_NUDGE: [f64; 5] = [0.0, -22.0, 22.0, -44.0, 44.0];
+/// A name isn't written twice this close (pixels): a piste in many pieces, a lift's two sections.
+const LABEL_REPEAT_PX: f64 = 220.0;
+/// The sun counts as up from this high (2°): lower, the land is mostly in shadow.
+const DAYLIGHT_RAD: f64 = 2.0 * PI / 180.0;
+/// The picked piste's mask, this many pixels a side over the land (the web's PICKED_PX).
+const PICKED_PX: f64 = 2048.0;
+
+/// The point halfway along a line, by its length on the ground.
+fn midway(line: &[[f64; 3]]) -> Option<[f64; 3]> {
+    let legs: Vec<f64> = line.windows(2).map(|p| (p[1][0] - p[0][0]).hypot(p[1][2] - p[0][2])).collect();
+    let mut left = legs.iter().sum::<f64>() / 2.0;
+    for (k, &leg) in legs.iter().enumerate() {
+        if left <= leg {
+            let (a, b, f) = (line[k], line[k + 1], if leg > 0.0 { left / leg } else { 0.0 });
+            return Some([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f]);
+        }
+        left -= leg;
+    }
+    line.last().copied()
+}
+
+/// Where a ring's name goes: a point inside it (x, z), as far from its edges as a few hundred tried are
+/// (a long bent area's middle can be outside it). None for a ring with nothing inside.
+fn inside(ring: &[[f64; 3]]) -> Option<[f64; 2]> {
+    if ring.len() < 3 {
+        return None;
+    }
+    let (mut x0, mut x1, mut z0, mut z1) = (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY);
+    for p in ring {
+        (x0, x1, z0, z1) = (x0.min(p[0]), x1.max(p[0]), z0.min(p[2]), z1.max(p[2]));
+    }
+    let pairs = || (0..ring.len()).map(|i| (ring[i], ring[(i + ring.len() - 1) % ring.len()]));
+    let holds = |x: f64, z: f64| {
+        pairs().filter(|(a, b)| (a[2] > z) != (b[2] > z) && x < (b[0] - a[0]) * (z - a[2]) / (b[2] - a[2]) + a[0]).count() % 2 == 1
+    };
+    let edge = |x: f64, z: f64| {
+        pairs()
+            .map(|(b, a)| {
+                let (dx, dz) = (b[0] - a[0], b[2] - a[2]);
+                let len = dx * dx + dz * dz;
+                let t = if len > 0.0 { (((x - a[0]) * dx + (z - a[2]) * dz) / len).clamp(0.0, 1.0) } else { 0.0 };
+                (x - a[0] - dx * t).hypot(z - a[2] - dz * t)
+            })
+            .fold(f64::INFINITY, f64::min)
+    };
+    const N: u32 = 24;
+    let mut best: Option<(f64, [f64; 2])> = None;
+    for i in 0..=N {
+        for j in 0..=N {
+            let step = |lo: f64, hi: f64, k: u32| lo + (hi - lo) * (f64::from(k) + 0.5) / f64::from(N + 1);
+            let (x, z) = (step(x0, x1, i), step(z0, z1, j));
+            if !holds(x, z) {
+                continue;
+            }
+            let d = edge(x, z);
+            if best.is_none_or(|(b, _)| d > b) {
+                best = Some((d, [x, z]));
+            }
+        }
+    }
+    best.map(|(_, at)| at)
+}
 
 /// A road on the snow, as the piste map's ARGB: cleared tarmac, and its edge.
 const ROAD_FILL: u32 = 0xFF73_6F69;
@@ -1005,6 +1186,7 @@ impl Scene {
                 live.hold.at(&self.places, sample, playing, clip_now * 1000.0)
             },
             labels: Vec::new(),
+            marked: 0,
             still: false,
         }
     }
@@ -1061,6 +1243,7 @@ impl Scene {
         };
         let lift = nearest(&mut r.lift_lines.iter().enumerate().map(|(k, l)| (k, distance(l))), PICK_LIFT_PX);
         if let Some(k) = lift {
+            self.mark(Some((PickedKind::Lift, k)));
             let (facts, info) = &r.lifts[k];
             return Some(Picked {
                 kind: PickedKind::Lift,
@@ -1095,8 +1278,11 @@ impl Scene {
             holds
         };
         let piste = nearest(&mut r.piste_lines.iter().enumerate().filter_map(|(k, l)| l.as_ref().map(|l| (k, distance(l)))), PICK_PISTE_PX)
-            .or_else(|| r.piste_rings.iter().position(|ring| ring.as_ref().is_some_and(|ring| inside(ring))))?;
+            .or_else(|| r.piste_rings.iter().position(|ring| ring.as_ref().is_some_and(|ring| inside(ring))));
+        self.mark(piste.map(|k| (PickedKind::Piste, k)));
+        let piste = piste?;
         let (colour, info) = &r.pistes[piste];
+        let run = piste_run(&r.piste_shapes, &r.piste_infos, &r.piste_lines, piste);
         Some(Picked {
             kind: PickedKind::Piste,
             name: info.name.clone(),
@@ -1107,10 +1293,113 @@ impl Scene {
             bubble: false,
             colour: Some(colour.as_str().to_owned()),
             difficulty: info.difficulty.clone(),
-            length_m: info.length_m,
+            length_m: run.down_m.or(info.length_m),
             rise_m: None,
             duration_s: None,
         })
+    }
+
+    /// A resort on its own: what was picked is no longer marked (as a tap on nothing does), for when its
+    /// card is closed.
+    pub fn unpick(&self) {
+        self.mark(None);
+    }
+
+    /// A resort on its own: the picked lift's cables (two points a straight piece, `x, y, z, 0` each, as
+    /// `cables`), the pieces the core says are its own, to draw over the others wider and amber; empty
+    /// when no lift is picked (Frame's `marked` says when this changes).
+    pub fn picked_cables(&self) -> Vec<u8> {
+        let live = self.live();
+        let Some((PickedKind::Lift, k)) = live.picked else { return Vec::new() };
+        let kept: Vec<f32> = live
+            .lifts
+            .cable_lifts
+            .iter()
+            .enumerate()
+            .filter(|(_, owner)| **owner == Some(k))
+            .flat_map(|(piece, _)| self.cables.get(piece * 8..piece * 8 + 8).unwrap_or(&[]).iter().copied())
+            .collect();
+        bytes(&kept)
+    }
+
+    /// A resort on its own: the picked piste as a mask over the land (white on black, every shape filled
+    /// and edged in `fill`, its lines a little wider than painted, so the pistes' own picture's edges bound
+    /// it), PICKED_PX a side over the same square as `pistes`; the land's shader draws the piste there in
+    /// its colour in full. All its pieces: every piste with its name, number and colour (ski::piste_run; one
+    /// of no name nor number alone). None when no piste is picked.
+    pub fn picked_piste(&self) -> Option<PisteMap> {
+        let r = self.resort.as_ref()?;
+        let Some((PickedKind::Piste, k)) = self.live().picked else { return None };
+        let run: Vec<&Piste> =
+            piste_run(&r.piste_shapes, &r.piste_infos, &r.piste_lines, k).pieces.iter().map(|&j| &r.piste_shapes[j]).collect();
+        let px = PICKED_PX / (2.0 * r.half);
+        let [cx, cy] = r.centre;
+        let flat = |points: &[[f64; 2]]| -> Vec<f32> {
+            points.iter().flat_map(|[x, y]| [((x - cx + r.half) * px) as f32, ((y - cy + r.half) * px) as f32]).collect()
+        };
+        let width = (look::number(&["pistes", "widthM"]) / r.ground_scale) * px;
+        let mut shapes = Vec::new();
+        for piste in run {
+            for ring in piste.areas.iter().flatten() {
+                let edge = (width * 0.3).max(2.0) as f32;
+                shapes.push(PisteShape {
+                    points: flat(ring),
+                    area: true,
+                    fill: 0xFFFF_FFFF,
+                    edge: 0xFFFF_FFFF,
+                    edge_width: edge,
+                    fill_width: 0.0,
+                });
+            }
+            if let Some(line) = &piste.line {
+                let wide = (width * 1.6).max(3.0) as f32;
+                shapes.push(PisteShape {
+                    points: flat(line),
+                    area: false,
+                    fill: 0xFFFF_FFFF,
+                    edge: 0xFFFF_FFFF,
+                    edge_width: wide,
+                    fill_width: wide,
+                });
+            }
+        }
+        Some(PisteMap { size: PICKED_PX as u32, shapes })
+    }
+
+    /// A resort on its own: which names are written over the land, from the next frame (the places' only
+    /// till this is called).
+    pub fn set_labels(&self, layers: LabelLayers) {
+        self.live().layers = layers;
+    }
+
+    /// A resort on its own: the sun as at this local hour today (11.5: half past eleven), from the next
+    /// frame; the look's, 11.5, till this is called. Shadows and light move with it.
+    pub fn set_hour(&self, hour: f64) {
+        if hour.is_finite() {
+            self.live().hour = hour.clamp(0.0, 24.0);
+        }
+    }
+
+    /// The sun's local hour the scene is lit as.
+    pub fn hour(&self) -> f64 {
+        self.live().hour
+    }
+
+    /// The local hours (in quarters) between which the sun is a little over the horizon at the resort
+    /// today (the first and last quarter hour it's 2° up), for `set_hour`; the scene's hour both ends
+    /// where it never is.
+    pub fn daylight(&self) -> Daylight {
+        let [lng, lat] = self.lng_lat;
+        let offset_h = f64::from(self.meta.utc_offset_s) / 3600.0;
+        let up = |hour: f64| sun_position(&self.meta.date, lat, lng, hour * 3600.0, offset_h).is_some_and(|s| s.elevation > DAYLIGHT_RAD);
+        let quarters: Vec<f64> = (0..=96).map(|k| f64::from(k) / 4.0).filter(|&h| up(h)).collect();
+        match (quarters.first(), quarters.last()) {
+            (Some(&from), Some(&to)) => Daylight { from, to },
+            _ => {
+                let hour = self.hour();
+                Daylight { from: hour, to: hour }
+            }
+        }
     }
 
     /// A resort on its own: one finger moved `dx`, `dy` density-independent pixels turns the camera
@@ -1291,7 +1580,26 @@ impl Scene {
             map.shapes.splice(0..0, under);
             map
         });
-        let labels = labels.iter().map(|l| (l.name.clone(), l.class, [l.x, ground_at([l.x, l.z]), l.z])).collect();
+        let place_labels: Vec<MapLabel> = labels
+            .iter()
+            .map(|l| {
+                let (rank, reach) = match l.class {
+                    PlaceClass::Hamlet => (0.0, 0.8),
+                    PlaceClass::Village => (1.0, 2.0),
+                    PlaceClass::Town => (2.0, 4.0),
+                    PlaceClass::City => (3.0, 4.0),
+                };
+                MapLabel {
+                    kind: LabelKind::Place,
+                    name: l.name.clone(),
+                    at: [l.x, ground_at([l.x, l.z]), l.z],
+                    rank,
+                    reach,
+                    lift_type: None,
+                    colour: None,
+                }
+            })
+            .collect();
 
         // Framed: the outline's points and the lifts' stations, on the land; seen from the way that
         // shows most of its stations and pistes, up its lifts (camera::best_resort_view).
@@ -1343,6 +1651,26 @@ impl Scene {
             .iter()
             .map(|p| p.areas.as_ref().and_then(|a| a.first()).map(|ring| ring.iter().map(|&q| on_land(q)).collect()))
             .collect();
+        // The names: the places', each lift's halfway along it (the longer first), each piste's halfway
+        // along its line or inside its area; a lift or piste with neither name nor number has none.
+        let named = |name: &Option<String>, reference: &Option<String>| {
+            name.as_ref().filter(|n| !n.is_empty()).or(reference.as_ref().filter(|n| !n.is_empty())).cloned()
+        };
+        let mut labels = place_labels;
+        for ((lift, info), line) in view.lifts.iter().zip(&view.lift_info).zip(&lift_lines) {
+            let (Some(name), Some(at)) = (named(&info.name, &info.reference), midway(line)) else { continue };
+            let lift_type = lift.facts.lift_type.clone();
+            labels.push(MapLabel { kind: LabelKind::Lift, name, at, rank: info.length_m / 1000.0, reach: 2.0, lift_type, colour: None });
+        }
+        for (k, (piste, info)) in view.pistes.iter().zip(&view.piste_info).enumerate() {
+            let at = match (&piste_lines[k], &piste_rings[k]) {
+                (Some(line), _) => midway(line),
+                (None, Some(ring)) => inside(ring).map(|[x, z]| [x, ground_at([x, z]), z]),
+                _ => None,
+            };
+            let (Some(name), Some(at)) = (named(&info.name, &info.reference), at) else { continue };
+            labels.push(MapLabel { kind: LabelKind::Piste, name, at, rank: 0.0, reach: 1.3, lift_type: None, colour: Some(piste.colour) });
+        }
         let pick_lifts = view.lifts.iter().map(|l| l.facts.clone()).zip(view.lift_info.iter().cloned()).collect();
         let pick_pistes = view.pistes.iter().map(|p| p.colour).zip(view.piste_info.iter().cloned()).collect();
         let resort = ResortFrame {
@@ -1360,8 +1688,10 @@ impl Scene {
             ground_scale,
             pitch: look::number(&["resort", "pitchDeg"]).to_radians(),
             turn: look::number(&["resort", "turnsPerMinute"]) * 2.0 * PI / 60.0,
-            hour: look::number(&["resort", "hour"]),
             tree_m: r.tree_m,
+            half,
+            piste_shapes: view.pistes.clone(),
+            piste_infos: view.piste_info.clone(),
         };
         let figure_name = figure_for(Activity::Ski, None, world);
         let figure = models::figure(figure_name).expect("every sport has a figure");
@@ -1413,6 +1743,10 @@ impl Scene {
                 first_distance: 0.0,
                 drawn: None,
                 glide: None,
+                hour: look::number(&["resort", "hour"]),
+                layers: PLACES_ONLY,
+                picked: None,
+                marked: 0,
             }),
         }
     }
@@ -1452,7 +1786,7 @@ impl Scene {
             chairs.entry(mesh).or_default().extend(instance(chair.at, chair.yaw, chair.pitch, chair.stretch.unwrap_or(0.0), 1.0));
         }
         let [lng, lat] = self.lng_lat;
-        let sun = sun_position(&self.meta.date, lat, lng, r.hour * 3600.0, f64::from(self.meta.utc_offset_s) / 3600.0);
+        let sun = sun_position(&self.meta.date, lat, lng, live.hour * 3600.0, f64::from(self.meta.utc_offset_s) / 3600.0);
         let (sun_dir, sun_color) = sun.map_or(([0.0, 1.0, 0.0], [1.0, 1.0, 1.0]), |s| {
             let light = sun_light(s.elevation, s.azimuth);
             (light.dir, light.color)
@@ -1483,7 +1817,8 @@ impl Scene {
             done_fraction: 0.0,
             playing: true,
             whereabout: -1,
-            labels: screen_labels(r, &view, w, h, live.wide_distance),
+            labels: screen_labels(r, &view, live.layers, w, h, live.wide_distance),
+            marked: live.marked,
             still,
         }
     }

@@ -274,6 +274,116 @@ fn a_resort_stands_on_its_own() {
     assert!(piste.colour.is_some(), "{piste:?}");
 }
 
+/// Hintertux's scene, its land flat, for what a tap marks and the names over it.
+fn hintertux() -> std::sync::Arc<trailrider_ffi::Scene> {
+    use trailrider_ffi::ResortLoader;
+    let resorts = served_ski("https://liftradar.eu/ski/v1/resorts.geojson");
+    let loader = ResortLoader::new(resorts, "at/hintertux".to_owned()).expect("in the kept resorts.geojson");
+    let meta: serde_json::Value = serde_json::from_str(&served_ski("https://liftradar.eu/ski/v1/meta.json")).unwrap();
+    let tiles: Vec<String> = loader.ski_tile_urls("b".to_owned()).iter().map(|url| served_ski(url)).collect();
+    loader.prepare(meta["attribution"].as_str().unwrap().to_owned(), tiles).expect("its tiles");
+    while let Ok(wanted) = loader.height_tiles()
+        && !wanted.is_empty()
+    {
+        for tile in wanted {
+            loader.provide_height(tile.zoom, tile.x, tile.y, flat_tile());
+        }
+    }
+    loader.scene(World::Realistic, "2026-01-15".to_owned(), 3600).expect("builds")
+}
+
+#[test]
+fn a_picked_lift_or_piste_is_marked_till_unpicked() {
+    use trailrider_ffi::PickedKind;
+    let scene = hintertux();
+    let first = scene.frame(0.016, 400.0, 800.0);
+    assert_eq!(first.marked, 0);
+    assert!(scene.picked_cables().is_empty() && scene.picked_piste().is_none(), "nothing marked yet");
+    let taps: Vec<(f64, f64)> = (0..40).flat_map(|i| (0..80).map(move |j| (f64::from(i) * 10.0, f64::from(j) * 10.0))).collect();
+    let all = floats(&scene.cables()).len();
+
+    let lift = taps.iter().find(|&&(x, y)| scene.pick(x, y, 400.0, 800.0).is_some_and(|p| p.kind == PickedKind::Lift)).unwrap();
+    scene.pick(lift.0, lift.1, 400.0, 800.0);
+    let marked = scene.frame(0.016, 400.0, 800.0).marked;
+    assert!(marked > 0, "a pick changes what's marked");
+    let cables = floats(&scene.picked_cables());
+    assert!(!cables.is_empty() && cables.len().is_multiple_of(8) && cables.len() < all, "its own cables: {} of {all}", cables.len());
+    assert!(scene.picked_piste().is_none());
+    // The same tap again: nothing changes.
+    scene.pick(lift.0, lift.1, 400.0, 800.0);
+    assert_eq!(scene.frame(0.016, 400.0, 800.0).marked, marked);
+
+    let piste = taps.iter().find(|&&(x, y)| scene.pick(x, y, 400.0, 800.0).is_some_and(|p| p.kind == PickedKind::Piste)).unwrap();
+    scene.pick(piste.0, piste.1, 400.0, 800.0);
+    assert!(scene.picked_cables().is_empty(), "a piste picked, no lift");
+    let mask = scene.picked_piste().expect("the piste's mask");
+    assert_eq!(mask.size, 2048);
+    assert!(!mask.shapes.is_empty() && mask.shapes.iter().all(|s| s.fill == 0xFFFF_FFFF && s.points.len() >= 4));
+    assert!(mask.shapes.iter().flat_map(|s| &s.points).all(|v| (-1.0..=2049.0).contains(v)), "on the land's square");
+
+    let before = scene.frame(0.016, 400.0, 800.0).marked;
+    scene.unpick();
+    assert_ne!(scene.frame(0.016, 400.0, 800.0).marked, before);
+    assert!(scene.picked_cables().is_empty() && scene.picked_piste().is_none(), "unmarked");
+    // A tap on nothing (the sky over the land) unmarks too.
+    scene.pick(piste.0, piste.1, 400.0, 800.0);
+    assert!(scene.picked_piste().is_some());
+    let sky = taps.iter().find(|&&(x, y)| scene.pick(x, y, 400.0, 800.0).is_none()).expect("somewhere nothing is");
+    scene.pick(sky.0, sky.1, 400.0, 800.0);
+    assert!(scene.picked_piste().is_none());
+}
+
+#[test]
+fn the_names_over_a_resort_by_their_layers_and_the_zoom() {
+    use trailrider_ffi::{LabelKind, LabelLayers};
+    let scene = hintertux();
+    let kinds = |f: &trailrider_ffi::Frame, kind: LabelKind| f.labels.iter().filter(|l| l.kind == kind).count();
+    // The places' only, at first; from afar, no lift's or piste's even when they're on.
+    let first = scene.frame(0.016, 400.0, 800.0);
+    assert_eq!(kinds(&first, LabelKind::Lift) + kinds(&first, LabelKind::Piste), 0);
+    scene.set_labels(LabelLayers { places: true, lifts: true, pistes: true });
+    // Closer, every lift's name, then every piste's.
+    let mut lifts = 0;
+    let mut pistes = 0;
+    for _ in 0..12 {
+        scene.orbit_zoom(1.6);
+        let f = scene.frame(0.016, 400.0, 800.0);
+        lifts = lifts.max(kinds(&f, LabelKind::Lift));
+        pistes = pistes.max(kinds(&f, LabelKind::Piste));
+        for l in &f.labels {
+            assert!(!l.name.is_empty() && (0.0..=400.0).contains(&l.x), "{l:?}");
+            match l.kind {
+                LabelKind::Lift => assert!(l.major && l.colour.is_none(), "{l:?}"),
+                LabelKind::Piste => assert!(l.colour.is_some() && l.lift_type.is_none(), "{l:?}"),
+                LabelKind::Place => assert!(l.lift_type.is_none() && l.colour.is_none()),
+            }
+        }
+        // None covers another.
+        for (i, a) in f.labels.iter().enumerate() {
+            for b in &f.labels[i + 1..] {
+                assert!((a.y - b.y).abs() >= 22.0 || (a.x - b.x).abs() > 20.0, "{a:?} on {b:?}");
+            }
+        }
+    }
+    assert!(lifts > 0 && pistes > 0, "lifts {lifts}, pistes {pistes}");
+    scene.set_labels(LabelLayers { places: false, lifts: false, pistes: false });
+    assert!(scene.frame(0.016, 400.0, 800.0).labels.is_empty(), "every layer off");
+}
+
+#[test]
+fn the_suns_hour_from_sunrise_to_sunset() {
+    let scene = hintertux();
+    assert_eq!(scene.hour(), 11.5, "the look's");
+    let day = scene.daylight();
+    // Mid January in Tyrol: up a little after eight, down a little before five.
+    assert!((7.5..=9.0).contains(&day.from) && (15.5..=17.0).contains(&day.to), "{day:?}");
+    let noon = scene.frame(0.016, 400.0, 800.0).sun_dir;
+    scene.set_hour(day.from);
+    let morning = scene.frame(0.016, 400.0, 800.0).sun_dir;
+    assert!(morning[1] < noon[1], "lower in the morning: {morning:?} {noon:?}");
+    assert!(morning[0] != noon[0] || morning[2] != noon[2], "and from elsewhere");
+}
+
 #[test]
 fn a_day_picks_nothing() {
     let scene = scene("hintertux.gpx", "ski", World::Cartoon);

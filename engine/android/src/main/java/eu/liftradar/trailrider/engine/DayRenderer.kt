@@ -10,6 +10,7 @@ import android.opengl.GLUtils
 import eu.liftradar.trailrider.Look
 import eu.liftradar.trailrider.core.Frame
 import eu.liftradar.trailrider.core.Ground
+import eu.liftradar.trailrider.core.PisteShape
 import eu.liftradar.trailrider.core.Scene
 import eu.liftradar.trailrider.core.Sizing
 import eu.liftradar.trailrider.core.World
@@ -70,6 +71,11 @@ class DayRenderer(
     private var tracks = 0
     private var tracksFb = 0
     private var map = 0
+    /** What a tap picked, marked (Scene.pickedCables, pickedPiste): its cables, its piste's mask; and the
+     * Frame's `marked` they're of, -1 till the first frame fetches them. */
+    private var picked = 0
+    private var pickedCables: Mesh? = null
+    private var marked = -1L
     private var look = 0
     private var detail = 0
     private var detailCells = 1f
@@ -174,6 +180,10 @@ class DayRenderer(
         tracks = colorTexture(TRACKS_SIZE, TRACKS_SIZE)
         tracksFb = framebufferFor(tracks)
         map = mapTexture()
+        // A fresh surface: what's marked is fetched again with the first frame.
+        picked = colorTexture(1, 1, black())
+        pickedCables = null
+        marked = -1L
         // The realistic map's: the core's texture over the land, and its repeating detail tile, mipmapped.
         val lookBytes = scene.terrainLook()
         look = if (lookBytes != null) colorTexture(n, n, direct(lookBytes)) else colorTexture(1, 1, direct(byteArrayOf(-1, -128, -128, 0)))
@@ -288,6 +298,7 @@ class DayRenderer(
      * `timeS` is the clock the land's shimmer runs on, in seconds.
      */
     fun draw(f: Frame, timeS: Float) {
+        if (f.marked.toLong() != marked) mark(f.marked.toLong())
         val wDp = width / density
         val hDp = height / density
         val viewProj = f.viewProj.toFloatArray()
@@ -340,6 +351,7 @@ class DayRenderer(
         terrain.texture("u_light", 1, light)
         terrain.texture("u_tracks", 2, tracks)
         terrain.texture("u_map", 3, map)
+        terrain.texture("u_picked", 6, picked)
         terrain.vec3("u_eye", eye)
         terrain.vec3("u_sunDir", sunDir)
         terrain.vec3("u_sunColor", sunColor)
@@ -580,20 +592,54 @@ class DayRenderer(
         glDepthMask(true)
     }
 
+    /** The cables, then a picked lift's over them, wider and amber on a dark edge (web scene.ts setPickedCables). */
     private fun drawCables(viewProj: FloatArray, wDp: Float, hDp: Float) {
-        val mesh = cables ?: return
+        if (cables == null && pickedCables == null) return
         cable.use()
         cable.mat4("u_viewProj", viewProj)
         cable.vec2("u_viewPx", wDp, hDp)
-        cable.vec3("u_color", cableColor)
         glEnable(GL_BLEND)
         glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
         glDepthMask(false)
-        glBindVertexArray(mesh.vao)
-        glDrawArraysInstanced(GL_TRIANGLES, 0, 6, mesh.count)
+        fun lines(mesh: Mesh, halfPx: Float, rgb: FloatArray, alpha: Float) {
+            cable.float("u_halfPx", halfPx)
+            glUniform4f(cable.at("u_color"), rgb[0], rgb[1], rgb[2], alpha)
+            glBindVertexArray(mesh.vao)
+            glDrawArraysInstanced(GL_TRIANGLES, 0, 6, mesh.count)
+        }
+        cables?.let { lines(it, 1.1f, cableColor, 0.9f) }
+        pickedCables?.let {
+            lines(it, 3.2f, PICKED_EDGE, 1f)
+            lines(it, 2f, PICKED_CABLE, 1f)
+        }
         glDepthMask(true)
         glDisable(GL_BLEND)
     }
+
+    /** What's marked changed (Frame's `marked`): the picked lift's cables and the picked piste's mask, fetched again. */
+    private fun mark(now: Long) {
+        marked = now
+        pickedCables?.let {
+            glDeleteVertexArrays(1, intArrayOf(it.vao), 0)
+            glDeleteBuffers(1, intArrayOf(it.instances), 0)
+        }
+        pickedCables = cableMesh(scene.pickedCables())
+        val mask = scene.pickedPiste()
+        if (mask == null) {
+            colorTexture(1, 1, black(), picked)
+            return
+        }
+        val bitmap = paint(mask.size.toInt(), android.graphics.Color.BLACK, mask.shapes)
+        glBindTexture(GL_TEXTURE_2D, picked)
+        GLUtils.texImage2D(GL_TEXTURE_2D, 0, bitmap, 0)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+        bitmap.recycle()
+    }
+
+    private fun black(): ByteBuffer = ByteBuffer.allocateDirect(4).put(byteArrayOf(0, 0, 0, -1)).flip() as ByteBuffer
 
     private fun drawTrails(f: Frame, viewProj: FloatArray, wDp: Float, hDp: Float) {
         val colors = if (fantasy) Look.FantasyMap.trail else Look.Trail.speedColors
@@ -697,15 +743,28 @@ class DayRenderer(
             val pixel = ByteBuffer.allocateDirect(4).put(byteArrayOf(c.byte(c.red), c.byte(c.green), c.byte(c.blue), if (snow) -1 else 0)).flip() as ByteBuffer
             return colorTexture(1, 1, pixel)
         }
-        val size = pistes.size.toInt()
+        val bitmap = paint(pistes.size.toInt(), android.graphics.Color.WHITE, pistes.shapes)
+        val texture = newTexture()
+        glBindTexture(GL_TEXTURE_2D, texture)
+        GLUtils.texImage2D(GL_TEXTURE_2D, 0, bitmap, 0)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+        bitmap.recycle()
+        return texture
+    }
+
+    /** The core's shapes painted on `background`, `size` pixels a side: an area filled then edged, a line edge then fill. */
+    private fun paint(size: Int, background: Int, shapes: List<PisteShape>): Bitmap {
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        canvas.drawColor(android.graphics.Color.WHITE)
+        canvas.drawColor(background)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             strokeJoin = Paint.Join.ROUND
             strokeCap = Paint.Cap.ROUND
         }
-        for (shape in pistes.shapes) {
+        for (shape in shapes) {
             val path = Path()
             val p = shape.points
             for (k in 0 until p.size / 2) {
@@ -730,18 +789,13 @@ class DayRenderer(
                 canvas.drawPath(path, paint)
             }
         }
-        val texture = newTexture()
-        glBindTexture(GL_TEXTURE_2D, texture)
-        GLUtils.texImage2D(GL_TEXTURE_2D, 0, bitmap, 0)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
-        bitmap.recycle()
-        return texture
+        return bitmap
     }
 
     private companion object {
+        /** A picked lift's cable: amber, on a dark edge, so it shows on snow, rock and the pistes' colours alike. */
+        val PICKED_CABLE = floatArrayOf(1f, 0xB4 / 255f, 0f)
+        val PICKED_EDGE = floatArrayOf(0x1A / 255f, 0x1A / 255f, 0x1A / 255f)
         /** When the card's picture is taken: the opening panorama, once its first frames are drawn (web preview.ts). */
         const val PICTURE_AT_S = 0.5
         /** The card's picture, in its card's shape (web preview.ts PICTURE_W, PICTURE_H). */

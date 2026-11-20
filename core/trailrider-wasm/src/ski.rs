@@ -221,3 +221,25 @@ impl SkiRecognition {
         })
     }
 }
+
+/// What a tap on piste `k` in the resort's 3D view picks (ski::piste_run): the pieces to mark (those with its
+/// name, number and colour) and the longest way down through them, metres. `pistes` and `info` as
+/// resortView has them (JSON), `lines` each piste's line on the land (`x, height, z` after each other, in
+/// metres), `counts` how many points each has (0 for none). As JSON: `{ pieces, downM }`, downM null for none.
+#[wasm_bindgen(js_name = pisteRun)]
+pub fn piste_run(pistes: &str, info: &str, lines: &[f64], counts: &[u32], k: u32) -> Result<String, JsError> {
+    let pistes: Vec<Piste> = serde_json::from_str(pistes).map_err(|e| JsError::new(&e.to_string()))?;
+    let info: Vec<ski::PisteInfo> = serde_json::from_str(info).map_err(|e| JsError::new(&e.to_string()))?;
+    let mut at = 0;
+    let lines: Vec<Option<Vec<[f64; 3]>>> = counts
+        .iter()
+        .map(|&n| {
+            let n = n as usize;
+            let points = lines.get(at * 3..(at + n) * 3).map(|flat| flat.as_chunks::<3>().0.to_vec());
+            at += n;
+            points.filter(|_| n > 0)
+        })
+        .collect();
+    let run = ski::piste_run(&pistes, &info, &lines, k as usize);
+    Ok(serde_json::json!({ "pieces": run.pieces, "downM": run.down_m }).to_string())
+}

@@ -110,6 +110,13 @@ final class DayRenderer: NSObject, MTKViewDelegate {
     private let cableCount: Int
     private let cableColor: SIMD4<Float>
     private let liftUnit: Float
+    /// A resort's picked lift's cables, drawn over the others wider and amber on a dark edge, and its picked
+    /// piste's mask over the land (white on black), drawn in its colour in full; fetched again whenever the
+    /// frame's `marked` changes.
+    private var pickedCables: MTLBuffer?
+    private var pickedCableCount = 0
+    private var pickedMask: MTLTexture
+    private var marked: UInt32 = 0
 
     private struct Mesh {
         let vertices: MTLBuffer
@@ -252,7 +259,8 @@ final class DayRenderer: NSObject, MTKViewDelegate {
         cableCount = segments.count / 32
         cables = cableCount > 0 ? Self.buffer(device, segments) : nil
         let c = scene.cableColor()
-        cableColor = SIMD4(c[0], c[1], c[2], 1)
+        cableColor = SIMD4(c[0], c[1], c[2], 0.9)
+        pickedMask = Self.rgbaTexture(device, Data([0, 0, 0, 255]), side: 1)
         figureInfo = scene.figure()
         figure = Mesh(vertices: Self.buffer(device, figureInfo.mesh), count: figureInfo.mesh.count / 64, radius: 0, stretch: 0, outward: 0)
         super.init()
@@ -306,6 +314,10 @@ final class DayRenderer: NSObject, MTKViewDelegate {
         else { return }
         let points = view.bounds.size
         let f = scene.frame(dt: dt, width: Double(points.width), height: Double(points.height))
+        if f.marked != marked {
+            marked = f.marked
+            remark()
+        }
         onFrame(f)
         encode(f, into: drawable.texture, commands, points: points, time: now)
         if let onPicture, Float(f.clipS) >= Self.pictureAtS {
@@ -400,6 +412,7 @@ final class DayRenderer: NSObject, MTKViewDelegate {
         pass.setFragmentTexture(map, index: 2)
         pass.setFragmentTexture(look, index: 3)
         pass.setFragmentTexture(detail, index: 4)
+        pass.setFragmentTexture(pickedMask, index: 5)
         pass.drawIndexedPrimitives(type: .triangle, indexCount: (n - 1) * (n - 1) * 6, indexType: .uint32, indexBuffer: gridIndices, indexBufferOffset: 0)
         // The realistic map's sky, on the far plane: only where the land left the depth clear.
         if realistic {
@@ -424,7 +437,7 @@ final class DayRenderer: NSObject, MTKViewDelegate {
         var lineU = LineUniforms(
             viewProj: viewProj, viewPx: SIMD4(Float(points.width), Float(points.height), 0, 0),
             trail: SIMD4(f.time, sampleS, Float(Look.Trail.fadePower), Float(Look.Trail.minAlpha)),
-            width: SIMD4(Float(Look.Rides.trailWidthPx), 0, 0, 0), counts: SIMD4(Int32(longestRun), Int32(runCount), 0, 0),
+            width: SIMD4(Float(Look.Rides.trailWidthPx), 1.1, 0, 0), counts: SIMD4(Int32(longestRun), Int32(runCount), 0, 0),
             ramp: Self.ramp(fantasy), outline: fantasy ? Look.FantasyMap.trailOutline.simd : SIMD4(1, 1, 1, 1), color: cableColor)
         if let cables {
             pass.setRenderPipelineState(cablePipeline)
@@ -433,6 +446,21 @@ final class DayRenderer: NSObject, MTKViewDelegate {
             pass.setVertexBytes(&lineU, length: MemoryLayout<LineUniforms>.stride, index: 0)
             pass.setVertexBuffer(cables, offset: 0, index: 1)
             pass.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: cableCount)
+        }
+        // A picked lift's own cables over the others: amber on a dark edge, so they show on snow, rock and the
+        // pistes' colours alike (the web's scene.ts setPickedCables).
+        if let pickedCables, pickedCableCount > 0 {
+            pass.setRenderPipelineState(cablePipeline)
+            pass.setDepthStencilState(depthKeep)
+            pass.setCullMode(.none)
+            pass.setVertexBuffer(pickedCables, offset: 0, index: 1)
+            for (halfPx, color) in [(Float(3.2), Self.pickedEdge), (Float(2), Self.pickedCable)] {
+                var u = lineU
+                u.width.y = halfPx
+                u.color = color
+                pass.setVertexBytes(&u, length: MemoryLayout<LineUniforms>.stride, index: 0)
+                pass.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: pickedCableCount)
+            }
         }
         if f.trailCount > 0 && runCount > 0 {
             pass.setRenderPipelineState(trailPipeline)
@@ -457,6 +485,21 @@ final class DayRenderer: NSObject, MTKViewDelegate {
             finish.setFragmentTexture(resolved, index: 0)
             finish.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
             finish.endEncoding()
+        }
+    }
+
+    private static let pickedCable = SIMD4<Float>(1, 0xB4 / 255.0, 0, 1)
+    private static let pickedEdge = SIMD4<Float>(0x1A / 255.0, 0x1A / 255.0, 0x1A / 255.0, 1)
+
+    /// What's marked changed (a tap picked a lift or a piste, or nothing): its cables and its mask, again.
+    private func remark() {
+        let segments = scene.pickedCables()
+        pickedCableCount = segments.count / 32
+        pickedCables = pickedCableCount > 0 ? Self.buffer(device, segments) : nil
+        if let mask = scene.pickedPiste() {
+            pickedMask = Self.painted(device, mask, background: CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1))
+        } else {
+            pickedMask = Self.rgbaTexture(device, Data([0, 0, 0, 255]), side: 1)
         }
     }
 
@@ -688,6 +731,12 @@ final class DayRenderer: NSObject, MTKViewDelegate {
             texture.replace(region: MTLRegionMake2D(0, 0, 1, 1), mipmapLevel: 0, withBytes: &pixel, bytesPerRow: 4)
             return texture
         }
+        return painted(device, pistes, background: CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+    }
+
+    /// The core's piste shapes painted on `background`, as a texture: an area filled, then edged; a line
+    /// edge first, wide, then its fill, narrower; round joins and caps.
+    private static func painted(_ device: MTLDevice, _ pistes: PisteMap, background: CGColor) -> MTLTexture {
         let size = Int(pistes.size)
         var pixels = [UInt8](repeating: 0, count: size * size * 4)
         pixels.withUnsafeMutableBytes { raw in
@@ -698,7 +747,7 @@ final class DayRenderer: NSObject, MTKViewDelegate {
             // The core's pixels go down from the top, north up, as the picture's rows do.
             context.translateBy(x: 0, y: CGFloat(size))
             context.scaleBy(x: 1, y: -1)
-            context.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+            context.setFillColor(background)
             context.fill(CGRect(x: 0, y: 0, width: size, height: size))
             context.setLineJoin(.round)
             context.setLineCap(.round)

@@ -378,15 +378,20 @@ export function createResortViewer(canvas: HTMLCanvasElement, options: ResortVie
       });
       return Float32Array.from(kept);
     };
-    // A piste as a skier knows it: every piece the map has with its name and number (one of no name nor number alone).
-    const pisteRun = (k: number) => {
-      const { name, ref } = resort.pisteInfo[k] ?? {};
-      if (!name && !ref) return [pistes[k]!];
-      return pistes.filter((_, j) => resort.pisteInfo[j]?.name === name && resort.pisteInfo[j]?.ref === ref);
+    // A piste as a tap picks it (the core's ski::piste_run, as the phones'): the pieces with its name, number
+    // and colour (one of no name nor number alone), and the longest way down through them, for its card.
+    const runOf = {
+      pistes: JSON.stringify(pistes),
+      info: JSON.stringify(resort.pisteInfo),
+      lines: Float64Array.from(shapes.pisteLines.flatMap((line) => (line ?? []).flat())),
+      counts: Uint32Array.from(shapes.pisteLines.map((line) => line?.length ?? 0)),
     };
-    const mark = (hit: { kind: 'lift' | 'piste'; index: number } | null) => {
+    const pisteRun = (k: number) =>
+      JSON.parse(core.pisteRun(runOf.pistes, runOf.info, runOf.lines, runOf.counts, k)) as { pieces: number[]; downM: number | null };
+    const mark = (hit: { kind: 'lift' | 'piste'; index: number } | null, run?: { pieces: number[] }) => {
       scene.setPickedCables(hit?.kind === 'lift' ? pickedCables(hit.index) : null);
-      scene.setPickedPiste(hit?.kind === 'piste' ? paintPicked(pisteRun(hit.index), cx, cy, half, groundScale, PICKED_PX) : null);
+      const marked = hit?.kind === 'piste' ? (run ?? pisteRun(hit.index)).pieces.map((j) => pistes[j]!) : null;
+      scene.setPickedPiste(marked ? paintPicked(marked, cx, cy, half, groundScale, PICKED_PX) : null);
     };
     // The point of what was picked that was clicked, followed on screen as the camera moves.
     let anchor: Vec3 | null = null;
@@ -414,11 +419,17 @@ export function createResortViewer(canvas: HTMLCanvasElement, options: ResortVie
       const hit = pickAt(shapes, (p) => projectToScreen(raw, [p[0], p[1], p[2]], w, h), x, y);
       anchor = hit ? (hit.at ?? groundUnder(x, y, w, h)) : null;
       shown = { x, y };
-      mark(hit);
+      const run = hit?.kind === 'piste' ? pisteRun(hit.index) : undefined;
+      mark(hit, run);
       if (!hit) options.onPick(null);
       else if (hit.kind === 'lift')
         options.onPick({ kind: 'lift', lift: resortLifts[hit.index]!, info: resort.liftInfo[hit.index]!, x, y });
-      else options.onPick({ kind: 'piste', colour: pistes[hit.index]!.colour, info: resort.pisteInfo[hit.index]!, x, y });
+      else {
+        // Its length: the longest way down through what's marked, its own when that has no line.
+        const info = resort.pisteInfo[hit.index]!;
+        const lengthM = run?.downM ?? info.lengthM;
+        options.onPick({ kind: 'piste', colour: pistes[hit.index]!.colour, info: { ...info, ...(lengthM ? { lengthM } : {}) }, x, y });
+      }
     });
     canvas.addEventListener('wheel', () => (touched = true), { once: true });
     for (const event of ['pointerdown', 'wheel'] as const) canvas.addEventListener(event, () => (glide = null));

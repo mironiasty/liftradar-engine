@@ -368,7 +368,7 @@ pub struct LiftInfo {
 /// What the map says of a piste for a page to show when it's picked: its name and number on the
 /// signs, its difficulty as the map has it (and the colour convention, when not Europe's), and its
 /// length in metres when it's a line.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PisteInfo {
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -53,11 +53,11 @@ enum Shaders {
           float4x4 viewProj;
           float4 viewPx;  // w, h
           float4 trail;   // time, sampleS, fadePower, minAlpha
-          float4 width;   // trail width px
+          float4 width;   // trail width px, a cable's half width px
           int4 counts;    // trailCount, runCount
           float4 ramp[6]; // r, g, b, km/h
           float4 outline;
-          float4 color;   // the cables'
+          float4 color;   // the cables', and their alpha
         };
         struct Model {
           float4x4 viewProj;
@@ -246,7 +246,7 @@ enum Shaders {
 
         /// The realistic map's land (terrainLayer.ts realSnowFragment, the same steps).
         float3 realLand(float3 n, float3 world, float2 uv, float sunlight, constant Land &u,
-            texture2d<float> tracks, texture2d<float> map, texture2d<float> look, texture2d<float> detail) {
+            texture2d<float> tracks, texture2d<float> map, texture2d<float> look, texture2d<float> detail, texture2d<float> picked) {
           constexpr sampler linear(filter::linear, address::clamp_to_edge);
           float cells = u.real.x, gain = u.real.y, side = u.real.z;
           float3 sunDir = u.sunDir.xyz;
@@ -273,7 +273,9 @@ enum Shaders {
           float3 accent = pow(hue, float3(4.0 * 2.2));
           // The whole piste in a paler wash of it, lit as the snow is (u.real.w, pisteFill; none on a day): up
           // to 1 how much of it, above 1 the wash deeper too.
-          float3 wash = mix(float3(1.0), pow(hue, float3(1.5 * 2.2 * max(u.real.w, 1.0))), piste * min(u.real.w, 1.0));
+          float3 paler = mix(float3(1.0), pow(hue, float3(1.5 * 2.2 * max(u.real.w, 1.0))), piste * min(u.real.w, 1.0));
+          // The picked piste in its colour in full, as its edge is (within the piste's own edges: the mask's are wider).
+          float3 wash = mix(paler, accent, picked.sample(linear, uv).x * piste);
           float ragged = smoothstep(0.25, 0.6, lk.w + (fbm - 0.5) * 0.35);
           float afar = smoothstep(0.5, 3.0, metresPerPx);
           float forest = ragged * afar * (1.0 - smoothstep(0.35, 0.6, steep)) * (1.0 - piste) * \(T.forest);
@@ -347,7 +349,7 @@ enum Shaders {
 
         fragment float4 terrainFragment(LandOut in [[stage_in]], constant Land &u [[buffer(0)]],
             texture2d<float> light [[texture(0)]], texture2d<float> tracks [[texture(1)]], texture2d<float> map [[texture(2)]],
-            texture2d<float> look [[texture(3)]], texture2d<float> detail [[texture(4)]]) {
+            texture2d<float> look [[texture(3)]], texture2d<float> detail [[texture(4)]], texture2d<float> picked [[texture(5)]]) {
           constexpr sampler linear(filter::linear, address::clamp_to_edge);
           float3 sky = FANTASY ? FANTASY_SKY : CARTOON_SKY;
           float spacing = u.grid.y;
@@ -355,7 +357,7 @@ enum Shaders {
           float3 world = in.world;
           float2 uv = world.xz / ((u.grid.x - 1.0) * spacing) + 0.5;
           float sunlight = light.sample(linear, uv).x;
-          if (REALISTIC) return float4(realLand(n, world, uv, sunlight, u, tracks, map, look, detail), 1.0);
+          if (REALISTIC) return float4(realLand(n, world, uv, sunlight, u, tracks, map, look, detail, picked), 1.0);
           float3 sunDir = u.sunDir.xyz;
           float fog = smoothstep(u.fog.x, u.fog.y, length(world - u.eye.xyz));
           float edge = max(abs(uv.x - 0.5), abs(uv.y - 0.5));
@@ -539,12 +541,12 @@ enum Shaders {
           if (length(dir) < 0.0001) dir = float2(1.0, 0.0);
           dir = normalize(dir);
           float4 at = c.y > 0.0 ? c1 : c0;
-          float2 offset = float2(-dir.y, dir.x) * (2.0 * 1.1 * c.x) / px;
+          float2 offset = float2(-dir.y, dir.x) * (2.0 * u.width.y * c.x) / px;
           return { float4(at.xy + offset * at.w, at.z, at.w), u.color, c };
         }
 
         fragment float4 cableFragment(LineOut in [[stage_in]]) {
-          return float4(in.color.xyz, 0.9 * smoothstep(1.0, 0.3, abs(in.uv.x)));
+          return float4(in.color.xyz, in.color.w * smoothstep(1.0, 0.3, abs(in.uv.x)));
         }
 
         // ---------- Solid models: toon bands, an ink outline and a white halo (meshes.ts) ----------

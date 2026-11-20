@@ -199,6 +199,7 @@ uniform float u_detailCells;
 uniform float u_detailGain;
 uniform float u_pisteFill; // how much of each piste is tinted: none on a day, a resort on its own sets it
 uniform float u_detailSide;
+uniform sampler2D u_picked; // a picked piste's mask, white on black (Scene.pickedPiste): drawn in its colour in full
 in vec3 v_normal;
 in vec3 v_world;
 out vec4 color;
@@ -320,6 +321,8 @@ void main() {
   // The whole piste in a paler wash of it, lit as the snow is (u_pisteFill; none on a day): up to 1 how much
   // of it, above 1 the wash deeper too.
   vec3 wash = mix(vec3(1.0), pow(hue, vec3(1.5 * 2.2 * max(u_pisteFill, 1.0))), piste * min(u_pisteFill, 1.0));
+  // The picked piste in its colour in full, as its edge is (within the piste's own edges: the picture's are finer).
+  wash = mix(wash, accent, texture(u_picked, uv).x * piste);
   float ragged = smoothstep(0.25, 0.6, look.w + (fbm - 0.5) * 0.35);
   float afar = smoothstep(0.5, 3.0, metresPerPx);
   float forest = ragged * afar * (1.0 - smoothstep(0.35, 0.6, steep)) * (1.0 - piste) * ${T.forest.glsl()};
@@ -581,6 +584,7 @@ layout(location = 0) in vec4 a_from;
 layout(location = 1) in vec4 a_to;
 uniform mat4 u_viewProj;
 uniform vec2 u_viewPx;
+uniform float u_halfPx; // CSS-like pixels each side of the line's middle
 out float v_across;
 void main() {
   vec2 c = corner();
@@ -590,18 +594,18 @@ void main() {
   if (length(dir) < 0.0001) dir = vec2(1.0, 0.0);
   dir = normalize(dir);
   vec4 at = c.y > 0.0 ? c1 : c0;
-  vec2 offset = vec2(-dir.y, dir.x) * (2.0 * 1.1 * c.x) / u_viewPx;
+  vec2 offset = vec2(-dir.y, dir.x) * (2.0 * u_halfPx * c.x) / u_viewPx;
   gl_Position = vec4(at.xy + offset * at.w, at.z, at.w);
   v_across = c.x;
 }
 """
 
     const val CABLE_FRAGMENT = HEADER + """
-uniform vec3 u_color;
+uniform vec4 u_color;
 in float v_across;
 out vec4 color;
 void main() {
-  color = vec4(u_color, 0.9 * smoothstep(1.0, 0.3, abs(v_across)));
+  color = vec4(u_color.xyz, u_color.w * smoothstep(1.0, 0.3, abs(v_across)));
 }
 """
 

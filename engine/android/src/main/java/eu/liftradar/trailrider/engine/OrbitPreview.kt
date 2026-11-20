@@ -5,7 +5,19 @@ import android.opengl.GLSurfaceView
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -31,6 +43,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import eu.liftradar.trailrider.core.LabelKind
 import eu.liftradar.trailrider.core.Picked
 import eu.liftradar.trailrider.core.Scene
 import eu.liftradar.trailrider.core.ScreenLabel
@@ -44,8 +57,9 @@ import kotlin.math.hypot
  * round the point between them, and moved up or down together they tip the view; a double tap glides closer
  * there, a two-finger tap further. The core keeps the camera (Scene's orbit_* calls); this only hands it the
  * fingers, in density-independent pixels. A tap asks the core what is under it (Scene's pick: a lift or a piste,
- * or nothing) and tells `onPick` on the main thread. The places' names each frame has (Frame's labels) are written
- * over the land.
+ * or nothing) and tells `onPick` on the main thread (the core marks it, and unmarks it on a tap on nothing). The
+ * names each frame has (Frame's labels: places', and lifts' and pistes' as Scene.setLabels says) are written over
+ * the land.
  */
 @SuppressLint("ClickableViewAccessibility")
 @Composable
@@ -126,19 +140,19 @@ fun OrbitPreview(
 /** While the camera stands still, a frame this often (20 a second, as the web's resort view). */
 private const val STILL_MS = 50L
 
-/** The places' names over the land, each in a pale pill centred where the core says (density-independent pixels). */
+/**
+ * The names over the land, each in a pale pill centred where the core says (density-independent pixels): a
+ * place's (larger for a village or bigger), a lift's after a small gondola, a piste's after a dot in its colour on
+ * the signs (as liftradar.eu's 3D page writes them).
+ */
 @Composable
 private fun PlaceLabels(labels: List<ScreenLabel>) {
     for (label in labels) {
-        key(label.name) {
-            BasicText(
-                label.name,
-                style = TextStyle(
-                    fontSize = if (label.major) 13.sp else 11.sp,
-                    fontWeight = if (label.major) FontWeight.SemiBold else FontWeight.Medium,
-                    color = Color(0xFF1A1A1A),
-                ),
-                maxLines = 1,
+        key(label.kind, label.name) {
+            val place = label.kind == LabelKind.PLACE
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier
                     .layout { measurable, _ ->
                         val placeable = measurable.measure(Constraints())
@@ -147,9 +161,54 @@ private fun PlaceLabels(labels: List<ScreenLabel>) {
                         }
                     }
                     .background(Color.White.copy(alpha = 0.82f), CircleShape)
-                    .padding(horizontal = 7.dp, vertical = 2.dp),
-            )
+                    .padding(start = if (place) 7.dp else 5.dp, end = 7.dp, top = 2.dp, bottom = 2.dp),
+            ) {
+                when (label.kind) {
+                    LabelKind.LIFT -> LiftMark(13.dp, LABEL_INK)
+                    LabelKind.PISTE -> Box(
+                        Modifier
+                            .size(8.dp)
+                            .background(Color.White.copy(alpha = 0.9f), CircleShape)
+                            .padding(0.5.dp)
+                            .background(pisteSignColor(label.colour), CircleShape),
+                    )
+                    LabelKind.PLACE -> {}
+                }
+                BasicText(
+                    label.name,
+                    style = TextStyle(
+                        fontSize = if (place && label.major) 13.sp else 11.sp,
+                        fontWeight = if (label.major) FontWeight.SemiBold else FontWeight.Medium,
+                        color = LABEL_INK,
+                    ),
+                    maxLines = 1,
+                )
+            }
         }
+    }
+}
+
+private val LABEL_INK = Color(0xFF1A1A1A)
+
+/** A piste's colour on the signs (green, blue, red, black, orange), as the names over the land show it; black for none. */
+fun pisteSignColor(colour: String?): Color = when (colour) {
+    "green" -> Color(0xFF2E9E3F)
+    "blue" -> Color(0xFF1F6FD1)
+    "red" -> Color(0xFFD62828)
+    "orange" -> Color(0xFFEF8A00)
+    else -> Color(0xFF111111)
+}
+
+/** A lift's mark before its name: a small gondola on its cable, as liftradar.eu's (its LIFT_MARK, drawn on 24 × 24). */
+@Composable
+fun LiftMark(size: Dp, color: Color) {
+    Canvas(Modifier.size(size)) {
+        val k = this.size.minDimension / 24f
+        val stroke = Stroke(width = 2f * k, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        drawLine(color, Offset(2f * k, 6f * k), Offset(22f * k, 3f * k), 2f * k, StrokeCap.Round)
+        drawLine(color, Offset(12f * k, 4.5f * k), Offset(12f * k, 8f * k), 2f * k, StrokeCap.Round)
+        drawRoundRect(color, Offset(6.5f * k, 8f * k), Size(11f * k, 12f * k), CornerRadius(2.5f * k), style = stroke)
+        drawRect(color, Offset(9.3f * k, 10.8f * k), Size(5.4f * k, 3.4f * k))
     }
 }
 

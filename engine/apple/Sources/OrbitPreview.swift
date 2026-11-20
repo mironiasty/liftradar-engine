@@ -6,7 +6,8 @@ import SwiftUI
 /// both round the point between them, and moved up or down together they tip the view; a double tap glides
 /// closer there, a two-finger tap further. The core keeps the camera (Scene's orbit_* calls); this only hands it
 /// the fingers, in points. A tap asks the core what is under it (Scene's pick: a lift or a piste, or nothing) and
-/// tells `onPick` on the main thread. The places' names each frame has (Frame's labels) are written over the land.
+/// tells `onPick` on the main thread (the core marks it in the scene till another tap, or `unpick`). The names
+/// each frame has (Frame's labels: places', lifts', pistes', as `set_labels` says) are written over the land.
 struct OrbitPreview: UIViewRepresentable {
     let scene: Scene
     /// Once the first frame is on screen, on the main thread: until then the GPU is still getting it ready.
@@ -138,7 +139,7 @@ struct OrbitPreview: UIViewRepresentable {
         view.preferredFramesPerSecond = Self.movingFps
         view.isMultipleTouchEnabled = true
         let c = context.coordinator
-        let names = PlaceLabelsView(frame: view.bounds)
+        let names = MapLabelsView(frame: view.bounds)
         names.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(names)
         if let device = view.device {
@@ -186,8 +187,10 @@ struct OrbitPreview: UIViewRepresentable {
     }
 }
 
-/// The places' names over the land (Frame's labels), each in a pale pill centred where the core says.
-final class PlaceLabelsView: UIView {
+/// The names over the land (Frame's labels), each in a pale pill centred where the core says: a place's (larger
+/// for a village or bigger), a lift's after a small gondola, a piste's after a dot in its colour on the signs (as
+/// liftradar.eu's 3D page writes them).
+final class MapLabelsView: UIView {
     var labels: [ScreenLabel] = [] {
         didSet { if labels != oldValue { setNeedsDisplay() } }
     }
@@ -205,20 +208,76 @@ final class PlaceLabelsView: UIView {
 
     private static let ink = UIColor(red: 0x1A / 255, green: 0x1A / 255, blue: 0x1A / 255, alpha: 1)
     private static let pill = UIColor(white: 1, alpha: 0.82)
+    /// A lift's mark and a piste's dot, and the gap after them.
+    private static let mark: CGFloat = 13
+    private static let dot: CGFloat = 8
+    private static let gap: CGFloat = 4
+
+    /// The pistes' colours on the signs (the site's).
+    static func pisteColor(_ colour: String?) -> UIColor {
+        let hex: UInt32 = switch colour {
+        case "green": 0x2E9E3F
+        case "blue": 0x1F6FD1
+        case "red": 0xD62828
+        case "orange": 0xEF8A00
+        default: 0x111111
+        }
+        return UIColor(red: CGFloat(hex >> 16 & 255) / 255, green: CGFloat(hex >> 8 & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: 1)
+    }
 
     override func draw(_: CGRect) {
+        guard let context = UIGraphicsGetCurrentContext() else { return }
         for label in labels {
-            let font = label.major ? UIFont.systemFont(ofSize: 13, weight: .semibold) : UIFont.systemFont(ofSize: 11, weight: .medium)
+            let place = label.kind == .place
+            let font = place
+                ? (label.major ? UIFont.systemFont(ofSize: 13, weight: .semibold) : UIFont.systemFont(ofSize: 11, weight: .medium))
+                : UIFont.systemFont(ofSize: 11, weight: .semibold)
             let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: Self.ink]
             let text = label.name as NSString
             let size = text.size(withAttributes: attributes)
-            let box = CGRect(
-                x: CGFloat(label.x) - size.width / 2 - 7, y: CGFloat(label.y) - size.height / 2 - 2,
-                width: size.width + 14, height: size.height + 4
-            )
+            let before: CGFloat = switch label.kind {
+            case .lift: Self.mark + Self.gap
+            case .piste: Self.dot + Self.gap
+            case .place: 0
+            }
+            let lead: CGFloat = place ? 7 : 5
+            let width = lead + before + size.width + 7
+            let box = CGRect(x: CGFloat(label.x) - width / 2, y: CGFloat(label.y) - size.height / 2 - 2, width: width, height: size.height + 4)
             Self.pill.setFill()
             UIBezierPath(roundedRect: box, cornerRadius: box.height / 2).fill()
-            text.draw(at: CGPoint(x: box.minX + 7, y: box.minY + 2), withAttributes: attributes)
+            switch label.kind {
+            case .lift:
+                Self.drawGondola(context, in: CGRect(x: box.minX + lead, y: box.midY - Self.mark / 2, width: Self.mark, height: Self.mark), color: Self.ink)
+            case .piste:
+                let ring = CGRect(x: box.minX + lead - 1, y: box.midY - Self.dot / 2 - 1, width: Self.dot + 2, height: Self.dot + 2)
+                UIColor(white: 1, alpha: 0.9).setFill()
+                UIBezierPath(ovalIn: ring).fill()
+                Self.pisteColor(label.colour).setFill()
+                UIBezierPath(ovalIn: ring.insetBy(dx: 1, dy: 1)).fill()
+            case .place:
+                break
+            }
+            text.draw(at: CGPoint(x: box.minX + lead + before, y: box.minY + 2), withAttributes: attributes)
         }
+    }
+
+    /// The small gondola before a lift's name, as the site's (a 24-unit drawing): its cable, hanger, cabin and window.
+    private static func drawGondola(_ context: CGContext, in rect: CGRect, color: UIColor = .black) {
+        context.saveGState()
+        context.translateBy(x: rect.minX, y: rect.minY)
+        context.scaleBy(x: rect.width / 24, y: rect.height / 24)
+        color.setStroke()
+        color.setFill()
+        let lines = UIBezierPath()
+        lines.move(to: CGPoint(x: 2, y: 6))
+        lines.addLine(to: CGPoint(x: 22, y: 3))
+        lines.move(to: CGPoint(x: 12, y: 4.5))
+        lines.addLine(to: CGPoint(x: 12, y: 8))
+        lines.append(UIBezierPath(roundedRect: CGRect(x: 6.5, y: 8, width: 11, height: 12), cornerRadius: 2.5))
+        lines.lineWidth = 2
+        lines.lineCapStyle = .round
+        lines.stroke()
+        UIBezierPath(rect: CGRect(x: 9.3, y: 10.8, width: 5.4, height: 3.4)).fill()
+        context.restoreGState()
     }
 }
