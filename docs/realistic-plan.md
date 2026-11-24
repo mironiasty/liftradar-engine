@@ -203,6 +203,22 @@ Każdy etap kończy się działającym stanem i osobnym PR, jak przy rdzeniu.
 Realistyczne lato dla jazd i biegów (maska z mapy OSM: las, łąka, woda, zabudowa), chmury i ich
 cienie, padający śnieg.
 
+**Do przemyślenia przy przerabianiu mapy: krótkie przejścia pod trasami.** Na razie
+`tunnels.rs` pomija każdą drogę z `tunnel=yes`, która ma mniej niż 150 m, jeśli teren nad nią
+nie wznosi się o 10 m. Trasa zostaje wtedy na śniegu, bez portali i kresek. Powód: w Kitzbühel
+mapa ma 54-metrowy „tunel” na Streif Familienabfahrt / Walde (trasa 21) pod Waldehangiem
+([way/371927264](https://www.openstreetmap.org/way/371927264),
+[way/956695995](https://www.openstreetmap.org/way/956695995)). Na miejscu go nie ma, a teren jest
+w tym miejscu płaski, więc portale stały na łące. Prawdziwe krótkie przejścia (pod drogą, pod
+inną trasą) też przez to znikają: w Stubai Skiweg Mutterberg (63 m, jeden z tuneli z #85) i
+Skiroute Fernau (81 m), w Kühtai bezimienny (70 m). Kafle wysokości z12–z13 pokazują nad nimi
+najwyżej 4 m wzniesienia, więc ich portale też stały prawie tyłem do siebie na płaskim. Sölden
+(192 m, ok. 90 m pod ziemią) i Kaunertal (tunel znany z nazwy) zostają. Próbowaliśmy stawiać
+nad krótkimi przejściami mostek albo galerię, ale przy siatce terenu co 20 m nie ma wykopu, w
+który dałoby się je wpasować: mostek stojący na śniegu wisiał, a płaski wyglądał sztucznie.
+Wrócić do tego, gdy teren będzie dokładniejszy albo będziemy umieli lokalnie wcinać trasę w
+teren. Osobno: błędne tagi poprawiać w danych (`ski_overrides.json` w liftradar albo w OSM).
+
 ## Ryzyka
 
 - **Dolina niesamowitości.** Realistyczny teren z kreskówkowymi figurami może wyglądać gorzej niż

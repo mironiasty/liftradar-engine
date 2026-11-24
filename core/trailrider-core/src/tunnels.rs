@@ -2,6 +2,11 @@
 //! underground, or, where only a piste's name says so, the stretch the land rises over it, as no
 //! piste climbs: there the land goes over a ridge it goes through. The engine leaves the stretch off
 //! the snow, dashes it over the land and puts a portal at each end.
+//!
+//! A short way the map says is underground, with no land rising over it that the terrain's grid can
+//! show, is left on the snow: an underpass under a road or another piste, or a wrong tunnel=yes
+//! (Kitzbühel's Familienabfahrt under the Waldehang), whose portals would stand in a meadow. Real
+//! ones go too (Stubai's Skiweg Mutterberg): docs/realistic-plan.md, stage 7.
 
 use crate::heights::HeightGrid;
 use crate::ski::{Piste, PisteTunnel};
@@ -12,6 +17,8 @@ const SAMPLE_M: f64 = 5.0; // the land under a piste is looked at this many metr
 const HUMP_M: f64 = 25.0; // a named piste's tunnel: where the land rises this far over where it has come down to
 const PORTAL_M: f64 = 2.0; // ...its portals where the land is back within this of it
 const SHORTEST_M: f64 = 40.0; // a shorter tunnel (a fun slope's tube) is left on the snow: its portals would meet
+const COVERED_M: f64 = 10.0; // a way underground is a tunnel where the land rises this far over it...
+const LONG_M: f64 = 150.0; // ...or where it is this long; a shorter one under no rise is left on the snow
 
 /// A piste's stretch through a tunnel: which piste, and its line from the way in to the way out
 /// (down the piste), in local units.
@@ -41,22 +48,29 @@ fn tunnel_of(piste: usize, p: &Piste, ground: &HeightGrid, ground_scale: f64) ->
     };
     // Down the piste: its line can be drawn either way.
     let down = height(0.0) >= height(length);
+    // How far the land rises over where it has come down to, at each step down the piste from `top`.
+    let (top, bottom) = if down { (0.0, length) } else { (length, 0.0) };
+    let count = ((length * ground_scale) / SAMPLE_M).ceil().max(2.0) as usize;
+    let at: Vec<f64> = (0..=count).map(|k| top + (bottom - top) * k as f64 / count as f64).collect();
+    let mut low = f64::INFINITY;
+    let over: Vec<f64> = at
+        .iter()
+        .map(|&s| {
+            let h = height(s);
+            low = low.min(h);
+            h - low
+        })
+        .collect();
+    let (peak, rise) = over.iter().copied().enumerate().max_by(|a, b| a.1.total_cmp(&b.1))?;
     let span = match hint {
-        PisteTunnel::Whole => [0.0, length],
+        PisteTunnel::Whole => {
+            if rise < COVERED_M && length * ground_scale < LONG_M {
+                return None;
+            }
+            [0.0, length]
+        }
         PisteTunnel::Named => {
-            let count = ((length * ground_scale) / SAMPLE_M).ceil().max(2.0) as usize;
-            let at: Vec<f64> = (0..=count).map(|k| length * k as f64 / count as f64).map(|s| if down { s } else { length - s }).collect();
-            let mut low = f64::INFINITY;
-            let over: Vec<f64> = at
-                .iter()
-                .map(|&s| {
-                    let h = height(s);
-                    low = low.min(h);
-                    h - low
-                })
-                .collect();
-            let (peak, top) = over.iter().copied().enumerate().max_by(|a, b| a.1.total_cmp(&b.1))?;
-            if top < HUMP_M {
+            if rise < HUMP_M {
                 return None;
             }
             let into = (0..peak).rev().find(|&k| over[k] <= PORTAL_M).unwrap_or(0);
@@ -167,5 +181,25 @@ mod tests {
         let found = tunnels(&pistes, &ridged(), 1.0);
         assert_eq!(found[0].line, vec![[500.0, 100.0], [500.0, 900.0]]);
         assert!(open_pistes(&pistes, &found).is_empty());
+    }
+
+    /// Land falling south, smooth, metres a unit.
+    fn slope() -> HeightGrid {
+        HeightGrid { n: 101, heights: (0..101 * 101).map(|i| 1000.0 - 3.0 * (i / 101) as f32).collect(), x0: 0.0, y0: 0.0, step: 10.0 }
+    }
+
+    #[test]
+    fn a_short_way_underground_with_no_land_over_it_stays_on_the_snow() {
+        // Kitzbühel's Familienabfahrt: 54 m "under" the Waldehang, on an even slope.
+        let short = Piste { line: Some(vec![[500.0, 470.0], [500.0, 530.0]]), ..piste(Some(PisteTunnel::Whole)) };
+        assert!(tunnels(&[short], &slope(), 1.0).is_empty());
+        let under_ridge = Piste { line: Some(vec![[500.0, 440.0], [500.0, 560.0]]), ..piste(Some(PisteTunnel::Whole)) };
+        assert_eq!(tunnels(&[under_ridge], &ridged(), 1.0).len(), 1, "but as short under a ridge it is a tunnel");
+    }
+
+    #[test]
+    fn a_long_way_underground_is_a_tunnel_on_any_land() {
+        let long = Piste { line: Some(vec![[500.0, 100.0], [500.0, 400.0]]), ..piste(Some(PisteTunnel::Whole)) };
+        assert_eq!(tunnels(&[long], &slope(), 1.0).len(), 1);
     }
 }
