@@ -8,6 +8,10 @@ import SwiftUI
 /// the fingers, in points. A tap asks the core what is under it (Scene's pick: a lift or a piste, or nothing) and
 /// tells `onPick` on the main thread (the core marks it in the scene till another tap, or `unpick`). The names
 /// each frame has (Frame's labels: places', lifts', pistes', as `set_labels` says) are written over the land.
+/// With a mouse or a trackpad (an iPad's, or a Mac running the iPad app): a drag moves the land, a scroll (the wheel,
+/// two fingers on the trackpad) zooms where the pointer is, the trackpad's pinch and twist as the fingers', and a
+/// drag with ⌥ or the right button turns the view round and tips it. On a keyboard the arrows move the land, + and −
+/// zoom, and ⌥ with the arrows turns and tips.
 struct OrbitPreview: UIViewRepresentable {
     let scene: Scene
     /// Once the first frame is on screen, on the main thread: until then the GPU is still getting it ready.
@@ -29,6 +33,7 @@ struct OrbitPreview: UIViewRepresentable {
         private var lastTouches = 0
         private var lastPinch: CGFloat = 1
         private var lastTwist: CGFloat = 0
+        private var lastScroll = CGPoint.zero
         private var two = Two.undecided
         /// Where the two fingers were when they went down: what tells a tilt from the rest.
         private var twoStart: (a: CGPoint, b: CGPoint)?
@@ -59,7 +64,13 @@ struct OrbitPreview: UIViewRepresentable {
             lastPan = at
             let height = Double(view.bounds.height)
             guard g.numberOfTouches >= 2 else {
-                scene.orbitPan(dx: dx, dy: dy, height: height)
+                // A pointer's drag with ⌥ held, or with the right button, turns and tips the view rather than
+                // moving the land.
+                if g.modifierFlags.contains(.alternate) || g.buttonMask.contains(.secondary) {
+                    scene.orbitTurn(dx: dx, dy: dy)
+                } else {
+                    scene.orbitPan(dx: dx, dy: dy, height: height)
+                }
                 return
             }
             if two == .undecided, let start = twoStart {
@@ -79,12 +90,25 @@ struct OrbitPreview: UIViewRepresentable {
             }
         }
 
+        /// The wheel's or the trackpad's scroll, as a pan of the content: down (the land pulled toward you) closer,
+        /// up further, round the pointer.
+        @objc func scrolled(_ g: UIPanGestureRecognizer) {
+            guard let view = g.view else { return }
+            let at = g.translation(in: view)
+            if g.state == .began { lastScroll = at; return }
+            let dy = Double(at.y - lastScroll.y)
+            lastScroll = at
+            let p = g.location(in: view)
+            scene.orbitZoomAt(scale: exp(dy * 0.006), x: Double(p.x), y: Double(p.y), width: Double(view.bounds.width), height: Double(view.bounds.height))
+        }
+
         @objc func pinched(_ g: UIPinchGestureRecognizer) {
             guard let view = g.view else { return }
             if g.state == .began { lastPinch = 1 }
             let scale = Double(g.scale / lastPinch)
             lastPinch = g.scale
-            guard two != .tilt, g.numberOfTouches >= 2 else { return }
+            // Not with one finger left (its middle jumps to that finger); a trackpad's pinch has no touches.
+            guard two != .tilt, g.numberOfTouches != 1 else { return }
             let at = g.location(in: view)
             scene.orbitZoomAt(scale: scale, x: Double(at.x), y: Double(at.y), width: Double(view.bounds.width), height: Double(view.bounds.height))
         }
@@ -94,7 +118,7 @@ struct OrbitPreview: UIViewRepresentable {
             if g.state == .began { lastTwist = 0 }
             let turn = Double(g.rotation - lastTwist)
             lastTwist = g.rotation
-            guard two != .tilt, g.numberOfTouches >= 2 else { return }
+            guard two != .tilt, g.numberOfTouches != 1 else { return }
             let at = g.location(in: view)
             scene.orbitRotateAt(radians: turn, x: Double(at.x), y: Double(at.y), width: Double(view.bounds.width), height: Double(view.bounds.height))
         }
@@ -134,7 +158,8 @@ struct OrbitPreview: UIViewRepresentable {
     static let stillFps = 20
 
     func makeUIView(context: Context) -> MTKView {
-        let view = MTKView(frame: .zero, device: MTLCreateSystemDefaultDevice())
+        let view = KeyedMTKView(frame: .zero, device: MTLCreateSystemDefaultDevice())
+        view.scene = scene
         view.colorPixelFormat = .bgra8Unorm
         view.preferredFramesPerSecond = Self.movingFps
         view.isMultipleTouchEnabled = true
@@ -162,6 +187,7 @@ struct OrbitPreview: UIViewRepresentable {
         view.delegate = c.renderer
         c.onPick = onPick
         c.onMove = onMove
+        view.onMove = onMove
         let pan = UIPanGestureRecognizer(target: c, action: #selector(Coordinator.panned(_:)))
         pan.maximumNumberOfTouches = 2
         let pinch = UIPinchGestureRecognizer(target: c, action: #selector(Coordinator.pinched(_:)))
@@ -173,7 +199,11 @@ struct OrbitPreview: UIViewRepresentable {
         let tap = UITapGestureRecognizer(target: c, action: #selector(Coordinator.tapped(_:)))
         // A tap is a pick only once it isn't the first of a double tap.
         tap.require(toFail: double)
-        for g in [pan, pinch, twist, double, twoFingers, tap] as [UIGestureRecognizer] {
+        // A pointer's scroll alone (no touches).
+        let scroll = UIPanGestureRecognizer(target: c, action: #selector(Coordinator.scrolled(_:)))
+        scroll.allowedScrollTypesMask = .all
+        scroll.allowedTouchTypes = []
+        for g in [pan, pinch, twist, double, twoFingers, tap, scroll] as [UIGestureRecognizer] {
             g.delegate = c
             g.addTarget(c, action: #selector(Coordinator.touched(_:)))
             view.addGestureRecognizer(g)
@@ -184,6 +214,65 @@ struct OrbitPreview: UIViewRepresentable {
     func updateUIView(_ view: MTKView, context: Context) {
         context.coordinator.onPick = onPick
         context.coordinator.onMove = onMove
+        (view as? KeyedMTKView)?.onMove = onMove
+    }
+}
+
+/// The 3D view taking a keyboard's keys while it is on screen (an iPad's keyboard, a Mac's): the arrows move the
+/// land, + (or =) and − zoom round the middle, and ⌥ with the arrows turns the view round and tips it. A held key
+/// repeats.
+final class KeyedMTKView: MTKView {
+    var scene: Scene?
+    var onMove: (() -> Void)?
+
+    override var canBecomeFirstResponder: Bool { true }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil { becomeFirstResponder() }
+    }
+
+    private static let arrows = [UIKeyCommand.inputLeftArrow, UIKeyCommand.inputRightArrow, UIKeyCommand.inputUpArrow, UIKeyCommand.inputDownArrow]
+
+    override var keyCommands: [UIKeyCommand]? {
+        let action = #selector(key(_:))
+        var commands = Self.arrows.flatMap { arrow in
+            [UIKeyCommand(input: arrow, modifierFlags: [], action: action), UIKeyCommand(input: arrow, modifierFlags: .alternate, action: action)]
+        }
+        commands += ["+", "=", "-"].map { UIKeyCommand(input: $0, modifierFlags: [], action: action) }
+        commands += ["+", "="].map { UIKeyCommand(input: $0, modifierFlags: .shift, action: action) }
+        // Before the system's own use of the arrows (a scroll view's, focus).
+        for c in commands { c.wantsPriorityOverSystemBehavior = true }
+        return commands
+    }
+
+    @objc private func key(_ command: UIKeyCommand) {
+        guard let scene, let input = command.input else { return }
+        let (w, h) = (Double(bounds.width), Double(bounds.height))
+        // A step: the land moved by a tenth of the view's height, turned by about 6° (orbit_turn's 0.005 a
+        // point), tipped by about 3°.
+        let step = h / 10
+        let (x, y): (Double, Double) = switch input {
+        case UIKeyCommand.inputLeftArrow: (1, 0)
+        case UIKeyCommand.inputRightArrow: (-1, 0)
+        case UIKeyCommand.inputUpArrow: (0, 1)
+        case UIKeyCommand.inputDownArrow: (0, -1)
+        default: (0, 0)
+        }
+        preferredFramesPerSecond = OrbitPreview.movingFps
+        switch input {
+        case "+", "=":
+            scene.orbitZoomGlide(scale: 1.5, x: w / 2, y: h / 2, width: w, height: h)
+        case "-":
+            scene.orbitZoomGlide(scale: 1 / 1.5, x: w / 2, y: h / 2, width: w, height: h)
+        default:
+            if command.modifierFlags.contains(.alternate) {
+                scene.orbitTurn(dx: -x * 20, dy: -y * 12)
+            } else {
+                scene.orbitPan(dx: x * step, dy: y * step, height: h)
+            }
+        }
+        onMove?()
     }
 }
 
