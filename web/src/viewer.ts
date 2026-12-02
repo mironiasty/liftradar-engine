@@ -12,7 +12,7 @@ export type ResortStatus = 'tiles' | 'terrain' | 'ready' | { error: string };
 export interface MountOptions {
   /** `<country>/<id>`, as liftradar has it. */
   resort: string;
-  /** The site the ski tiles come from: https://liftradar.eu when unset. */
+  /** The site the ski tiles come from: https://tiles.liftradar.eu when unset. */
   base?: string;
   onStatus?(status: ResortStatus): void;
   /**

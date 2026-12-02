@@ -187,11 +187,11 @@ fn served_ski(url: &str) -> String {
 #[test]
 fn a_resort_stands_on_its_own() {
     use trailrider_ffi::ResortLoader;
-    let resorts = served_ski("https://liftradar.eu/ski/v1/resorts.geojson");
+    let resorts = served_ski("https://tiles.liftradar.eu/ski/v1/resorts.geojson");
     assert!(ResortLoader::new(resorts.clone(), "xx/nowhere".to_owned()).is_err(), "no outline, no resort");
     let loader = ResortLoader::new(resorts, "at/hintertux".to_owned()).expect("in the kept resorts.geojson");
     assert!(loader.height_tiles().is_err(), "the tiles come first");
-    let meta: serde_json::Value = serde_json::from_str(&served_ski("https://liftradar.eu/ski/v1/meta.json")).unwrap();
+    let meta: serde_json::Value = serde_json::from_str(&served_ski("https://tiles.liftradar.eu/ski/v1/meta.json")).unwrap();
     let tiles: Vec<String> = loader.ski_tile_urls("b".to_owned()).iter().map(|url| served_ski(url)).collect();
     let found = loader.prepare(meta["attribution"].as_str().unwrap().to_owned(), tiles).expect("its tiles");
     assert!(found.lifts > 5 && found.pistes > 5, "{found:?}");
@@ -277,9 +277,9 @@ fn a_resort_stands_on_its_own() {
 /// Hintertux's scene, its land flat, for what a tap marks and the names over it.
 fn hintertux() -> std::sync::Arc<trailrider_ffi::Scene> {
     use trailrider_ffi::ResortLoader;
-    let resorts = served_ski("https://liftradar.eu/ski/v1/resorts.geojson");
+    let resorts = served_ski("https://tiles.liftradar.eu/ski/v1/resorts.geojson");
     let loader = ResortLoader::new(resorts, "at/hintertux".to_owned()).expect("in the kept resorts.geojson");
-    let meta: serde_json::Value = serde_json::from_str(&served_ski("https://liftradar.eu/ski/v1/meta.json")).unwrap();
+    let meta: serde_json::Value = serde_json::from_str(&served_ski("https://tiles.liftradar.eu/ski/v1/meta.json")).unwrap();
     let tiles: Vec<String> = loader.ski_tile_urls("b".to_owned()).iter().map(|url| served_ski(url)).collect();
     loader.prepare(meta["attribution"].as_str().unwrap().to_owned(), tiles).expect("its tiles");
     while let Ok(wanted) = loader.height_tiles()

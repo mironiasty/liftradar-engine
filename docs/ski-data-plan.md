@@ -132,7 +132,7 @@ Wejście: `ski_areas.geojson`, `lifts.geojson`, `../liftradar-data/json/index.js
 ### B1. Pobieranie: `web/src/core/ski/`
 
 - Z obszaru trasy plus 1 km marginesu liczymy kafelki z10. Zwykle to 1–2 pliki.
-- Pobieramy `meta.json` i kafelki z `https://liftradar.eu/ski/v1/…`. Odpowiedź 404 oznacza brak
+- Pobieramy `meta.json` i kafelki z `https://tiles.liftradar.eu/ski/v1/…`. Odpowiedź 404 oznacza brak
   danych dla kafelka, a błąd sieci oznacza zachowanie takie jak dziś.
 - Linie przeliczamy do lokalnych metrów merkatora, tak jak robi to `prepare.ts`.
 

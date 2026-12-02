@@ -41,7 +41,7 @@ import { buildTowns, fetchTowns } from './towns.ts';
 export interface ResortViewOptions {
   /** `<country>/<id>`, as liftradar has it. */
   resort: string;
-  /** The site the ski tiles are fetched from (their `/ski/v1/`): liftradar.eu when unset. */
+  /** The site the ski tiles are fetched from (their `/ski/v1/`): tiles.liftradar.eu when unset. */
   base?: string;
   /** Metres a model unit, for the lifts (look.json's `lift3d` sizes are in units) and the trees; look.json's `resort` when unset. */
   liftM?: number;
@@ -135,10 +135,10 @@ async function fetched(url: string): Promise<Response | null> {
 }
 const json = async <T>(url: string) => ((await (await fetched(url))?.json()) as T | undefined) ?? null;
 
-/** The core's liftradar.eu URLs, on `site` instead (another host, or the same one locally). */
-const LIFTRADAR = 'https://liftradar.eu';
+/** The core's ski tiles' URLs (on tiles.liftradar.eu), on `site` instead (another host, or liftradar's own locally). */
+const TILES = 'https://tiles.liftradar.eu';
 const on = (site: string | undefined) => (url: string) =>
-  site && url.startsWith(LIFTRADAR) ? site.replace(/\/$/, '') + url.slice(LIFTRADAR.length) : url;
+  site && url.startsWith(TILES) ? site.replace(/\/$/, '') + url.slice(TILES.length) : url;
 
 /** The resort found in resorts.geojson, and what the core makes of it on the tiles under it, from `site`. */
 async function loadResort(id: string, marginM: number, site?: string): Promise<ResortViewData> {

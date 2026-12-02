@@ -21,7 +21,7 @@ fn recognise(loader: &DayLoader) {
     let tiles = urls
         .iter()
         .map(|url| {
-            let path = url.trim_start_matches("https://liftradar.eu/ski/v1/").split('?').next().unwrap();
+            let path = url.trim_start_matches("https://tiles.liftradar.eu/ski/v1/").split('?').next().unwrap();
             std::fs::read_to_string(dir.join(path)).unwrap_or_default()
         })
         .collect();

@@ -8,14 +8,14 @@ use crate::Day;
 use crate::earth::{M_PER_DEG, to_mercator as mercator};
 use std::collections::{HashMap, HashSet};
 
-pub const SKI_BASE: &str = "https://liftradar.eu/ski/v1/";
+pub const SKI_BASE: &str = "https://tiles.liftradar.eu/ski/v1/";
 pub const LIFTRADAR: &str = "https://liftradar.eu/";
 pub(super) const ZOOM: u32 = 10;
 const MAX_TILES: i64 = 9; // a ski day needs one to four; a longer route isn't a ski day
 const MARGIN_M: f64 = 1000.0; // tiles this far around the route too, for a lift just outside it
 
 /// The tiles' build and what they ask to be credited with (`meta.json`).
-pub const META_URL: &str = "https://liftradar.eu/ski/v1/meta.json";
+pub const META_URL: &str = "https://tiles.liftradar.eu/ski/v1/meta.json";
 
 /// Where a tile is, for the tiles' `build` (meta.json's): fetching it again after a build is new.
 pub fn tile_url([x, y]: [u32; 2], build: &str) -> String {

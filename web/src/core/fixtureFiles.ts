@@ -30,7 +30,7 @@ export function keep(dir: string, name: string, content: string | Uint8Array) {
 
 /** liftradar.eu as kept in shared/fixtures/inputs/ski: what is there, and a 404 for the rest. */
 export function fixtureLiftradar(log: string[] = []): typeof fetch {
-  const base = 'https://liftradar.eu/ski/v1/';
+  const base = 'https://tiles.liftradar.eu/ski/v1/';
   return (async (input: string | URL | Request) => {
     const url = String(input);
     log.push(url);
