@@ -74,9 +74,9 @@ enum Tiles {
             }
         }
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-            let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
-            image.bitsPerComponent == 8, image.bitsPerPixel == 24 || image.bitsPerPixel == 32,
-            let raw = image.dataProvider?.data as Data?
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+              image.bitsPerComponent == 8, image.bitsPerPixel == 24 || image.bitsPerPixel == 32,
+              let raw = image.dataProvider?.data as Data?
         else { return nil }
         let alpha = image.alphaInfo
         // RGB, or RGB then alpha (or padding); a decoder that puts alpha first isn't expected.

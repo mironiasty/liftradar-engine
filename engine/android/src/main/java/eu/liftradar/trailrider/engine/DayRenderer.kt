@@ -7,6 +7,7 @@ import android.graphics.Path
 import android.opengl.GLES30.*
 import android.opengl.GLSurfaceView
 import android.opengl.GLUtils
+import androidx.compose.ui.graphics.Color
 import eu.liftradar.trailrider.Look
 import eu.liftradar.trailrider.core.Frame
 import eu.liftradar.trailrider.core.Ground
@@ -15,7 +16,6 @@ import eu.liftradar.trailrider.core.Scene
 import eu.liftradar.trailrider.core.Sizing
 import eu.liftradar.trailrider.core.World
 import eu.liftradar.trailrider.core.detailTile
-import androidx.compose.ui.graphics.Color
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -515,9 +515,11 @@ class DayRenderer(
     private fun gridIndices(n: Int): Int {
         val cells = n - 1
         val indices = ByteBuffer.allocateDirect(cells * cells * 6 * 4).order(ByteOrder.nativeOrder()).asIntBuffer()
-        for (row in 0 until cells) for (col in 0 until cells) {
-            val a = row * n + col
-            indices.put(a).put(a + 1).put(a + n).put(a + n).put(a + 1).put(a + n + 1)
+        for (row in 0 until cells) {
+            for (col in 0 until cells) {
+                val a = row * n + col
+                indices.put(a).put(a + 1).put(a + n).put(a + n).put(a + 1).put(a + n + 1)
+            }
         }
         indices.flip()
         val buffer = newBuffer()
@@ -802,7 +804,6 @@ class DayRenderer(
         return Bound(radius, stretch, outward)
     }
 
-    /** The cables' straight pieces as instances: two points each. */
     /** A lift's cables: their straight pieces, two (x, y, z, 0) each, as a data texture (shared/shaders/lines.wgsl). */
     private class Cables(val texture: Int, val count: Int)
 

@@ -1,0 +1,13 @@
+# Swift's formatting, checked by SwiftFormat (.github/workflows/checks.yml, .githooks/pre-push). The code
+# is written compactly, up to 140 columns like rustfmt and Biome: the rules that would spread it out
+# (one-line bodies, blank lines between scopes, aligned arguments) are off, and only lines past 160 wrap.
+--swiftversion 5.10
+--indent 4
+--maxwidth 160
+--ranges no-space
+--importgrouping testable-last
+--indentstrings true
+--exclude **/build,**/*.xcodeproj
+# Written by tools/ (i18n.mjs, look.mjs, tokens.mjs) and the core's trailrider-shaders.
+--exclude **/L10n.swift,**/Look.swift,**/Tokens.swift,**/Generated
+--disable andOperator,blankLinesBetweenScopes,docComments,hoistAwait,hoistPatternLet,hoistTry,noForceTryInTests,noForceUnwrapInTests,numberFormatting,unusedArguments,wrapArguments,wrapFunctionBodies,wrapIfExpressionBodies,wrapIfStatementBodies,wrapLoopBodies,wrapMultilineStatementBraces,wrapPropertyBodies

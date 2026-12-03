@@ -8,19 +8,11 @@ import android.view.ScaleGestureDetector
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.size
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -30,15 +22,23 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -78,47 +78,47 @@ fun OrbitPreview(
     var labels by remember(scene) { mutableStateOf(emptyList<ScreenLabel>()) }
     Box(modifier) {
         key(scene) {
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { context ->
-                GLSurfaceView(context).apply {
-                    setEGLContextClientVersion(3)
-                    preserveEGLContextOnPause = true
-                    var drawn = false
-                    val surface = this
-                    var shown = emptyList<ScreenLabel>()
-                    val redraw = Runnable { requestRender() }
-                    setRenderer(DayRenderer(scene, density) { f ->
-                        // Drawn again at once while the camera moves; while it stands still only the chairs
-                        // go round, STILL_MS later is smooth enough for them (Frame's still), till a finger moves it.
-                        if (f.still) {
-                            surface.removeCallbacks(redraw)
-                            surface.postDelayed(redraw, STILL_MS)
-                        } else {
-                            surface.requestRender()
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { context ->
+                    GLSurfaceView(context).apply {
+                        setEGLContextClientVersion(3)
+                        preserveEGLContextOnPause = true
+                        var drawn = false
+                        val surface = this
+                        var shown = emptyList<ScreenLabel>()
+                        val redraw = Runnable { requestRender() }
+                        setRenderer(DayRenderer(scene, density) { f ->
+                            // Drawn again at once while the camera moves; while it stands still only the chairs
+                            // go round, STILL_MS later is smooth enough for them (Frame's still), till a finger moves it.
+                            if (f.still) {
+                                surface.removeCallbacks(redraw)
+                                surface.postDelayed(redraw, STILL_MS)
+                            } else {
+                                surface.requestRender()
+                            }
+                            if (f.labels != shown) {
+                                shown = f.labels
+                                val now = shown
+                                surface.post { labels = now }
+                            }
+                            if (!drawn) {
+                                drawn = true
+                                surface.post { onDrawn?.invoke() }
+                            }
+                        })
+                        renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
+                        val touches = OrbitTouches(scene, density, context, { onMove }) { onPick }
+                        setOnTouchListener { v, e ->
+                            requestRender()
+                            touches.onTouch(v, e)
                         }
-                        if (f.labels != shown) {
-                            shown = f.labels
-                            val now = shown
-                            surface.post { labels = now }
-                        }
-                        if (!drawn) {
-                            drawn = true
-                            surface.post { onDrawn?.invoke() }
-                        }
-                    })
-                    renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
-                    val touches = OrbitTouches(scene, density, context, { onMove }) { onPick }
-                    setOnTouchListener { v, e ->
-                        requestRender()
-                        touches.onTouch(v, e)
+                        view[0] = this
                     }
-                    view[0] = this
-                }
-            },
-        )
-    }
-    PlaceLabels(labels)
+                },
+            )
+        }
+        PlaceLabels(labels)
     }
     DisposableEffect(lifecycle, scene) {
         val observer = LifecycleEventObserver { _, event ->

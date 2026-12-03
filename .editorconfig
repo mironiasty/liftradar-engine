@@ -1,0 +1,35 @@
+# Kotlin's formatting, checked by ktlint (.github/workflows/checks.yml, .githooks/pre-push) and read by
+# Android Studio. The code is written compactly, up to 140 columns like rustfmt and Biome: the rules
+# that would wrap it another way are off, and only lines past 160 fail.
+root = true
+
+[*.{kt,kts}]
+indent_style = space
+indent_size = 4
+max_line_length = 160
+ktlint_code_style = intellij_idea
+ktlint_function_naming_ignore_when_annotated_with = Composable
+# GLES30's hundreds of constants and functions, one import for them in the GL code.
+ij_kotlin_packages_to_use_import_on_demand = android.opengl.GLES30.*
+ktlint_standard_argument-list-wrapping = disabled
+ktlint_standard_blank-line-before-declaration = disabled
+ktlint_standard_blank-line-between-when-conditions = disabled
+ktlint_standard_chain-method-continuation = disabled
+ktlint_standard_class-signature = disabled
+ktlint_standard_enum-wrapping = disabled
+ktlint_standard_function-literal = disabled
+ktlint_standard_function-signature = disabled
+ktlint_standard_if-else-wrapping = disabled
+ktlint_standard_multiline-expression-wrapping = disabled
+ktlint_standard_multiline-if-else = disabled
+ktlint_standard_parameter-list-wrapping = disabled
+ktlint_standard_property-naming = disabled
+ktlint_standard_spacing-between-declarations-with-comments = disabled
+ktlint_standard_statement-wrapping = disabled
+ktlint_standard_trailing-comma-on-call-site = disabled
+ktlint_standard_trailing-comma-on-declaration-site = disabled
+ktlint_standard_wrapping = disabled
+
+# Written by tools/ (look.mjs, tokens.mjs) and the core's trailrider-shaders: their generators format them.
+[{**/Look.kt,**/Tokens.kt,**/GeneratedShaders.kt}]
+ktlint = disabled

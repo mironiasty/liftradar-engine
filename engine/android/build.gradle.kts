@@ -15,10 +15,15 @@ val coreDir = projectDir.resolve("../../core").canonicalFile
 
 abstract class CoreLibrary : DefaultTask() {
     @get:Internal abstract val core: DirectoryProperty
+
     @get:InputFiles abstract val sources: ConfigurableFileCollection
+
     @get:Input abstract val ndkHome: Property<String>
+
     @get:OutputDirectory abstract val jniLibs: DirectoryProperty
+
     @get:OutputDirectory abstract val kotlin: DirectoryProperty
+
     @get:Inject abstract val exec: ExecOperations
 
     @TaskAction
@@ -62,8 +67,11 @@ val coreLibrary = tasks.register<CoreLibrary>("coreLibrary") {
 // (an app's test task sets -Djna.library.path to it and depends on this task).
 abstract class CoreHostLibrary : DefaultTask() {
     @get:Internal abstract val core: DirectoryProperty
+
     @get:InputFiles abstract val sources: ConfigurableFileCollection
+
     @get:OutputDirectory abstract val host: DirectoryProperty
+
     @get:Inject abstract val exec: ExecOperations
 
     @TaskAction

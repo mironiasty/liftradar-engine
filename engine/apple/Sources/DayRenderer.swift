@@ -1,7 +1,7 @@
 import CoreGraphics
 import MetalKit
-import UIKit
 import SwiftUI
+import UIKit
 
 /// Where the replay is, as the controls around the preview show it.
 struct Playhead: Equatable {
@@ -295,7 +295,7 @@ final class DayRenderer: NSObject, MTKViewDelegate {
         last = now
         let size = view.drawableSize
         guard size.width > 0, size.height > 0, let drawable = view.currentDrawable,
-            let commands = queue.makeCommandBuffer()
+              let commands = queue.makeCommandBuffer()
         else { return }
         let points = view.bounds.size
         let f = scene.frame(dt: dt, width: Double(points.width), height: Double(points.height))
@@ -330,10 +330,10 @@ final class DayRenderer: NSObject, MTKViewDelegate {
             texture.getBytes(&bytes, bytesPerRow: w * 4, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
             let info = CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
             guard let provider = CGDataProvider(data: Data(bytes) as CFData),
-                let image = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4,
-                                    space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: info, provider: provider,
-                                    decode: nil, shouldInterpolate: true, intent: .defaultIntent),
-                let middle = image.cropping(to: CGRect(x: (w - pw) / 2, y: (h - ph) / 2, width: pw, height: ph))
+                  let image = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: info, provider: provider,
+                                      decode: nil, shouldInterpolate: true, intent: .defaultIntent),
+                  let middle = image.cropping(to: CGRect(x: (w - pw) / 2, y: (h - ph) / 2, width: pw, height: ph))
             else { return }
             let picture = UIImage(cgImage: middle)
             DispatchQueue.main.async { then(picture) }
@@ -347,7 +347,9 @@ final class DayRenderer: NSObject, MTKViewDelegate {
         if msaa?.width != w || msaa?.height != h { makeTargets(w, h) }
         let m = f.viewProjUnitDepth
         let viewProj = simd_float4x4(columns: (
-            SIMD4(m[0], m[1], m[2], m[3]), SIMD4(m[4], m[5], m[6], m[7]), SIMD4(m[8], m[9], m[10], m[11]), SIMD4(m[12], m[13], m[14], m[15])))
+            SIMD4(m[0], m[1], m[2], m[3]), SIMD4(m[4], m[5], m[6], m[7]),
+            SIMD4(m[8], m[9], m[10], m[11]), SIMD4(m[12], m[13], m[14], m[15])
+        ))
         let eye = SIMD4(f.eye[0], f.eye[1], f.eye[2], 1)
         let sunDir = SIMD4(f.sunDir[0], f.sunDir[1], f.sunDir[2], 0)
         let sunColor = SIMD4(f.sunColor[0], f.sunColor[1], f.sunColor[2], 1)
@@ -603,7 +605,8 @@ final class DayRenderer: NSObject, MTKViewDelegate {
     }
 
     /// The halo first, leaving no depth, then the body, then the ink outline (meshes.ts).
-    private func drawModel(_ pass: MTLRenderCommandEncoder, _ mesh: Mesh, _ instances: MTLBuffer, _ count: Int, _ unit: Float, _ u: inout GeneratedShaders.Models.ModelParams) {
+    private func drawModel(_ pass: MTLRenderCommandEncoder, _ mesh: Mesh, _ instances: MTLBuffer, _ count: Int, _ unit: Float,
+                           _ u: inout GeneratedShaders.Models.ModelParams) {
         guard count > 0 else { return }
         pass.setVertexBuffer(mesh.vertices, offset: 0, index: Self.vertexSlot)
         pass.setVertexBuffer(instances, offset: 0, index: Self.instanceSlot)
@@ -841,7 +844,8 @@ final class DayRenderer: NSObject, MTKViewDelegate {
         pixels.withUnsafeMutableBytes { raw in
             guard let context = CGContext(
                 data: raw.baseAddress, width: size, height: size, bitsPerComponent: 8, bytesPerRow: size * 4,
-                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            )
             else { return }
             // The core's pixels go down from the top, north up, as the picture's rows do.
             context.translateBy(x: 0, y: CGFloat(size))
@@ -918,10 +922,12 @@ struct LivePreview: UIViewRepresentable {
             coordinator.renderer = DayRenderer(scene: scene, device: device) { frame in
                 let head = Playhead(
                     clipS: frame.clipS, totalS: frame.totalS, doneFraction: frame.doneFraction, playing: frame.playing,
-                    whereabout: Int(frame.whereabout))
+                    whereabout: Int(frame.whereabout)
+                )
                 let now = CACurrentMediaTime()
                 let due = coordinator.told.map {
-                    $0.playing != head.playing || $0.totalS != head.totalS || $0.whereabout != head.whereabout || ($0 != head && now - coordinator.toldAt >= 1 / Self.playheadHz)
+                    $0.playing != head.playing || $0.totalS != head.totalS || $0.whereabout != head
+                        .whereabout || ($0 != head && now - coordinator.toldAt >= 1 / Self.playheadHz)
                 } ?? true
                 guard due else { return }
                 coordinator.told = head
