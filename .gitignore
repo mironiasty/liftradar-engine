@@ -1,0 +1,34 @@
+.DS_Store
+node_modules/
+*.log
+.env*
+
+# The Rust core's builds
+core/target/
+# Models as glTF, written by cargo run -p trailrider-export (core/trailrider-export)
+shared/models/
+
+# The core's Swift bindings, written by apple/core.sh
+apple/build/
+xcuserdata/
+DerivedData/
+
+# The Android engine's Gradle output, the core's libraries and bindings among it
+android/build/
+android/.gradle/
+android/.kotlin/
+android/local.properties
+android/.idea/
+*.iml
+
+# The web engine: the core as WebAssembly (npm run wasm), screenshots (npm run shot), the viewer bundle
+# (npm run viewer) and the package (npm run pack)
+web/src/core/wasm/
+web/shots/
+web/dist-viewer/
+web/viewer.tar.gz
+web/dist-package/
+web/*.tgz
+
+# What tools/release.sh builds and uploads
+dist/

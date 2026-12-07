@@ -1,0 +1,38 @@
+{
+  "name": "@liftradar/engine",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "The 3D engine on the web: the animation, the resort viewer and the Rust core as WebAssembly.",
+  "scripts": {
+    "dev": "vite",
+    "test": "vitest run",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "typecheck": "tsc --noEmit",
+    "shot": "node tools/shot.mjs",
+    "golden": "node tools/golden.mjs",
+    "fixtures": "UPDATE_FIXTURES=1 vitest run src/core/fixtures.test.ts src/core/ski/fixtures.test.ts src/animation/fixtures.test.ts src/animation/heights.test.ts src/animation/lifts.test.ts src/animation/motion.test.ts src/animation/props.test.ts src/animation/camera.test.ts src/animation/models.test.ts src/animation/streetMap.test.ts src/animation/terrainLook.test.ts",
+    "viewer": "node tools/viewer.mjs",
+    "pack": "node tools/pack.mjs",
+    "wasm": "cd ../core && cargo build -p trailrider-wasm --release --target wasm32-unknown-unknown && wasm-bindgen --target bundler --remove-name-section --remove-producers-section --out-dir ../web/src/core/wasm --out-name core target/wasm32-unknown-unknown/release/trailrider_wasm.wasm",
+    "predev": "npm run wasm --silent",
+    "pretest": "npm run wasm --silent",
+    "pretypecheck": "npm run wasm --silent"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.6",
+    "@types/node": "^26.6.6",
+    "@webgpu/types": "0.1.74",
+    "jsdom": "^27.0.1",
+    "playwright-core": "1.64.1",
+    "typescript": "^7.0.2",
+    "unplugin-typegpu": "0.12.5",
+    "vite": "^7.3.7",
+    "vite-plugin-wasm": "3.6.0",
+    "vitest": "^3.2.7"
+  },
+  "dependencies": {
+    "typegpu": "0.12.7"
+  }
+}

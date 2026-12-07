@@ -1,4 +1,4 @@
-import type { Activity } from './model';
+import type { Activity } from '../animation-api';
 import { rethrow, timeZone } from './rust';
 import * as core from './wasm/core.js';
 

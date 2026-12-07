@@ -1,0 +1,16 @@
+# The engine as a release ships it (tools/release.sh packs it as engine.yml in engine-apple-<version>.zip): the
+# same Engine template as engine.yml, with the Rust core built beforehand. The zip holds Sources, the core's
+# Swift bindings and C side in build/core, and its static library for each SDK in lib/, so an app that takes a
+# release builds no Rust. An app's project.yml includes it and sets ENGINE_DIR to the unpacked folder.
+targetTemplates:
+  Engine:
+    sources:
+      - path: Sources
+      - path: build/core/TrailRiderCore.swift
+    settings:
+      base:
+        # The core's C side, as a module for its Swift bindings.
+        SWIFT_INCLUDE_PATHS: $(inherited) $(ENGINE_DIR)/build/core/include
+        # The core's static library for each SDK, named by its path (see engine.yml).
+        "OTHER_LDFLAGS[sdk=iphoneos*]": $(inherited) $(ENGINE_DIR)/lib/ios/libtrailrider_ffi.a
+        "OTHER_LDFLAGS[sdk=iphonesimulator*]": $(inherited) $(ENGINE_DIR)/lib/ios-sim/libtrailrider_ffi.a

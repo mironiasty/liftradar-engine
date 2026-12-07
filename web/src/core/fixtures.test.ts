@@ -9,12 +9,11 @@ process.env.TZ = 'Europe/Warsaw';
 import { readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { fileIdOf, outlineOf } from '../storage/library';
+import type { Activity } from '../animation-api';
 import { bytes, json, keep, SHARED } from './fixtureFiles';
 import { GpxError, parseGpx } from './gpx';
-import type { Activity } from './model';
+import { fileIdOf, outlineOf, startOf } from './library';
 import { prepare, rideStats } from './prepare';
-import { startOf } from './title';
 
 const OUT = join(SHARED, 'fixtures/core');
 
@@ -63,7 +62,7 @@ describe('core fixtures', () => {
         packed.set([p.lat, p.lon, p.ele ?? Number.NaN, p.time ?? Number.NaN], i * 4);
       });
       keep(dir, 'points.f64', bytes(packed));
-      // What the library keeps of it (storage/library.ts): its id, its outline, when it started.
+      // What the library keeps of it (library.ts): its id, its outline, when it started.
       keep(dir, 'file.json', json({ id: fileIdOf(text), outline: outlineOf(track), startedAt: startOf(track) }));
     });
 

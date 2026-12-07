@@ -1,7 +1,7 @@
 // What liftradar.eu's ski tiles hold, and what a ski day is recognised as: the shapes the Rust
 // core (core/trailrider-core/src/ski/types.rs) hands the web app.
 
-import type { Day, PisteColour } from '@animation';
+import type { Day, PisteColour } from '../../animation-api';
 
 type Position = [number, number] | [number, number, number];
 

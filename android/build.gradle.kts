@@ -1,17 +1,22 @@
 import javax.inject.Inject
 
-// TrailRider's 3D engine for the Android apps (TrailRider's apps/trailrider/android and LiftRadar's apps/liftradar/android),
-// included by their settings.gradle.kts as :engine: the OpenGL ES renderer and shaders, look.json's numbers
+// The 3D engine for the Android apps (TrailRider and LiftRadar), as a release's AAR or
+// included by an app's settings.gradle.kts from a checkout: the OpenGL ES renderer and shaders, look.json's numbers
 // (Look.kt), the tile fetching, and the Rust core (core/trailrider-ffi) as a native library for each ABI with
-// its Kotlin bindings, built before the module by cargo-ndk and uniffi-bindgen (see TrailRider's README, Android).
+// its Kotlin bindings, built before the module by cargo-ndk and uniffi-bindgen (see the README).
 // The including build's version catalog has the plugins and libraries named here.
 plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.compose)
+    `maven-publish`
 }
 
+// The release's coordinates: eu.liftradar:engine:<version>, the version given by tools/release.sh.
+group = "eu.liftradar"
+version = providers.gradleProperty("engineVersion").getOrElse("dev")
+
 val ndkVersionPinned = "27.1.12297006"
-val coreDir = projectDir.resolve("../../core").canonicalFile
+val coreDir = projectDir.resolve("../core").canonicalFile
 
 abstract class CoreLibrary : DefaultTask() {
     @get:Internal abstract val core: DirectoryProperty
@@ -118,6 +123,8 @@ android {
         // BuildConfig.DEBUG, for the frame timings (Perf.kt).
         buildConfig = true
     }
+
+    publishing { singleVariant("release") }
 }
 
 androidComponents {
@@ -134,4 +141,15 @@ dependencies {
     implementation(libs.compose.foundation)
     // UniFFI's Kotlin calls the core through JNA.
     implementation(libs.jna) { artifact { type = "aar" } }
+}
+
+// The AAR and its POM in build/repo, a Maven repository's layout, which tools/release.sh uploads.
+publishing {
+    publications {
+        register<MavenPublication>("release") {
+            artifactId = "engine"
+            afterEvaluate { from(components["release"]) }
+        }
+    }
+    repositories { maven { name = "release"; url = uri(layout.buildDirectory.dir("repo")) } }
 }

@@ -1,14 +1,14 @@
 #!/bin/sh
 # Builds the Rust core (core/trailrider-ffi) for iPhones and the simulator, as static libraries in
-# core/target/<target>/release that the apps link, and its Swift bindings: engine/apple/build/core/
+# core/target/<target>/release that the apps link, and its Swift bindings: apple/build/core/
 # TrailRiderCore.swift and the C side they call, build/core/include. Xcode runs it before every build of an
 # app that uses the engine, as the Core target (engine.yml); cargo only rebuilds what changed.
 set -e
-cd "$(dirname "$0")/../../core"
+cd "$(dirname "$0")/../core"
 export PATH="$HOME/.cargo/bin:/opt/homebrew/opt/rustup/bin:$PATH"
 # Xcode's own settings would steer cargo's linker toward the app's SDK.
 unset SDKROOT IPHONEOS_DEPLOYMENT_TARGET MACOSX_DEPLOYMENT_TARGET
-out=../engine/apple/build/core
+out=../apple/build/core
 export IPHONEOS_DEPLOYMENT_TARGET=17.0
 for target in aarch64-apple-ios aarch64-apple-ios-sim; do
   cargo build -p trailrider-ffi --release --target $target

@@ -1,0 +1,103 @@
+name: Checks
+
+# The engine's checks on each pull request and push to main, on Linux: the core (formatting, lints, tests,
+# the generated shaders), the web engine (Biome, tsc, tests), the Kotlin and Swift formatting, and look.json's
+# generated files. The iPhone and Android builds are in tools/release.sh, on a Mac.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: core
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - run: cargo fmt --check
+      - run: cargo lint
+      # The engines' shaders as generated from shared/shaders (docs/shared-shaders-plan.md).
+      - run: cargo run -q -p trailrider-shaders -- --check
+      - run: cargo test
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npx biome check .
+      # tsc and the tests read the core's WebAssembly bindings, which npm run wasm writes.
+      - run: rustup toolchain install
+        working-directory: core
+      - id: bindgen
+        run: echo "version=$(grep -A1 '^name = "wasm-bindgen"$' core/Cargo.lock | sed -n 's/version = "\(.*\)"/\1/p')" >> "$GITHUB_OUTPUT"
+        working-directory: .
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@${{ steps.bindgen.outputs.version }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+          key: wasm
+      - run: npm run wasm
+      - run: npx tsc --noEmit
+      - run: npx vitest run
+
+  # The engines' Kotlin and Swift formatted as .editorconfig and .swiftformat say.
+  mobile:
+    runs-on: ubuntu-latest
+    env:
+      KTLINT: "1.8.0"
+      SWIFTFORMAT: "0.64.7"
+    steps:
+      - uses: actions/checkout@v4
+      - name: ktlint
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/ktlint" "https://github.com/pinterest/ktlint/releases/download/$KTLINT/ktlint"
+          chmod +x "$RUNNER_TEMP/ktlint"
+          "$RUNNER_TEMP/ktlint" 'android/src/**/*.kt' '**/*.kts' '!**/build/**'
+      - name: SwiftFormat
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/swiftformat.zip" "https://github.com/nicklockwood/SwiftFormat/releases/download/$SWIFTFORMAT/swiftformat_linux.zip"
+          unzip -q "$RUNNER_TEMP/swiftformat.zip" -d "$RUNNER_TEMP"
+          chmod +x "$RUNNER_TEMP/swiftformat_linux"
+          "$RUNNER_TEMP/swiftformat_linux" apple --lint
+
+  # The look constants written from shared/look.json match what's committed.
+  generated:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node tools/look.mjs
+      - name: Nothing changed
+        run: |
+          if [ -n "$(git status --porcelain)" ]; then
+            git status --short
+            echo "::error::Generated files are out of date: run node tools/look.mjs and commit what it writes."
+            exit 1
+          fi

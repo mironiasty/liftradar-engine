@@ -3,8 +3,8 @@
 // types (viewer/viewer.d.ts), and packs it as viewer.tar.gz.
 //   npm run viewer                 build and pack, and say what liftradar's engine.json would pin
 //   npm run viewer -- --release    and publish it on liftradar's release viewer-<commit>
-// A release is of a commit that's on GitHub, with nothing changed: its tag names it. TrailRider's
-// repo is private, so the release is on liftradar's public one, beside its ski tiles (ski-latest),
+// A release is of a commit that's on GitHub, with nothing changed: its tag names it. The engine's
+// repo is private for now, so this release is on liftradar's public one, beside its ski tiles (ski-latest),
 // where its deploy can download it.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';

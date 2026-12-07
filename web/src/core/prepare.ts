@@ -1,4 +1,4 @@
-import type { Activity, Day, DayMeta } from '@animation';
+import type { Activity, Day, DayMeta } from '../animation-api';
 import { packPoints, type TrackPoint } from './gpx';
 import { rethrow, timeZone } from './rust';
 import * as core from './wasm/core.js';

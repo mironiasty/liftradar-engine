@@ -7,8 +7,7 @@
 // Recognising them is the Rust core's (core/trailrider-core/src/ski), run as WebAssembly: this only
 // fetches what it asks for and turns its answer back into objects.
 
-import type { Day, PisteColour, RecognisedLift } from '@animation';
-import type { LiftKind } from '../../animation-api';
+import type { Day, LiftKind, PisteColour, RecognisedLift } from '../../animation-api';
 import * as core from '../wasm/core.js';
 import type { DescentStretch, Descents, LiftRide, Recognised, Resort, SkiData, SkiLift, SkiRun } from './types';
 

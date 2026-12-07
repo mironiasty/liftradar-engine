@@ -8,9 +8,9 @@ import hintertux from '../../../shared/samples/hintertux.gpx?raw';
 import kasprowy from '../../../shared/samples/kasprowy-zjazd.gpx?raw';
 import { REAL, REAL_RANGES } from '../animation/realistic';
 import { parseGpx } from '../core/gpx';
-import { type Camera, cameraOf } from '../core/model';
 import { prepare } from '../core/prepare';
 import { recognise } from '../core/ski';
+import { type Camera, cameraOf } from './cameras';
 
 type Key = keyof typeof REAL;
 const q = new URLSearchParams(location.search);

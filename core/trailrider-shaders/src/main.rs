@@ -82,8 +82,8 @@ fn main() {
     swift.text.push_str("}\n");
     kotlin.text.push_str("}\n");
     let outputs = [
-        (root.join("engine/apple/Sources/Generated/GeneratedShaders.swift"), swift.text),
-        (root.join("engine/android/src/main/java/eu/liftradar/trailrider/engine/GeneratedShaders.kt"), kotlin.text),
+        (root.join("apple/Sources/Generated/GeneratedShaders.swift"), swift.text),
+        (root.join("android/src/main/java/eu/liftradar/trailrider/engine/GeneratedShaders.kt"), kotlin.text),
         (root.join("web/src/animation/generated/shaders.ts"), ts.text),
     ];
     let mut stale = Vec::new();
