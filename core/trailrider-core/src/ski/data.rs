@@ -139,6 +139,7 @@ impl SkiData {
                     reference: lift.reference,
                     osm: lift.osm,
                     lr: lift.lr,
+                    item: lift.item,
                     status: lift.status,
                     areas: lift.areas.iter().filter_map(|&i| own.get(i).copied()).collect(),
                     c: lift.c,

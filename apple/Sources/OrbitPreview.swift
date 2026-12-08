@@ -278,7 +278,9 @@ final class KeyedMTKView: MTKView {
 
 /// The names over the land (Frame's labels), each in a pale pill centred where the core says: a place's (larger
 /// for a village or bigger), a lift's after a small gondola, a piste's after a dot in its colour on the signs (as
-/// liftradar.eu's 3D page writes them).
+/// liftradar.eu's 3D page writes them). Under them each lift station's status where the core gives one (labels of
+/// kind `.station`, first in the list): a green dot on a white edge, or a red ring with × on pale red, as on
+/// liftradar's 2D map.
 final class MapLabelsView: UIView {
     var labels: [ScreenLabel] = [] {
         didSet { if labels != oldValue { setNeedsDisplay() } }
@@ -317,6 +319,10 @@ final class MapLabelsView: UIView {
     override func draw(_: CGRect) {
         guard let context = UIGraphicsGetCurrentContext() else { return }
         for label in labels {
+            if label.kind == .station {
+                Self.drawStation(at: CGPoint(x: CGFloat(label.x), y: CGFloat(label.y)), open: label.open == true)
+                continue
+            }
             let place = label.kind == .place
             let font = place
                 ? (label.major ? UIFont.systemFont(ofSize: 13, weight: .semibold) : UIFont.systemFont(ofSize: 11, weight: .medium))
@@ -327,7 +333,7 @@ final class MapLabelsView: UIView {
             let before: CGFloat = switch label.kind {
             case .lift: Self.mark + Self.gap
             case .piste: Self.dot + Self.gap
-            case .place: 0
+            case .place, .station: 0
             }
             let lead: CGFloat = place ? 7 : 5
             let width = lead + before + size.width + 7
@@ -343,10 +349,45 @@ final class MapLabelsView: UIView {
                 UIBezierPath(ovalIn: ring).fill()
                 Self.pisteColor(label.colour).setFill()
                 UIBezierPath(ovalIn: ring.insetBy(dx: 1, dy: 1)).fill()
-            case .place:
+            case .place, .station:
                 break
             }
             text.draw(at: CGPoint(x: box.minX + lead + before, y: box.minY + 2), withAttributes: attributes)
+        }
+    }
+
+    /// liftradar's 2D map's station colours (its ski style's station-open, station-closed, station-closed-fill).
+    private static let stationOpen = UIColor(red: 0x15 / 255, green: 0x80 / 255, blue: 0x3D / 255, alpha: 1)
+    private static let stationClosed = UIColor(red: 0xB9 / 255, green: 0x1C / 255, blue: 0x1C / 255, alpha: 1)
+    private static let stationClosedFill = UIColor(red: 0xFE / 255, green: 0xE2 / 255, blue: 0xE2 / 255, alpha: 1)
+
+    /// A station's status mark, 12 points across, centred at `c`.
+    private static func drawStation(at c: CGPoint, open: Bool) {
+        let r: CGFloat = 5
+        let edge: CGFloat = 2
+        let circle = { (radius: CGFloat) in UIBezierPath(ovalIn: CGRect(x: c.x - radius, y: c.y - radius, width: 2 * radius, height: 2 * radius)) }
+        if open {
+            UIColor(white: 0, alpha: 0.25).setFill()
+            circle(r + edge / 2 + 0.5).fill()
+            UIColor.white.setFill()
+            circle(r + edge / 2).fill()
+            stationOpen.setFill()
+            circle(r - edge / 2).fill()
+        } else {
+            stationClosedFill.setFill()
+            circle(r).fill()
+            stationClosed.setStroke()
+            let ring = circle(r)
+            ring.lineWidth = edge
+            ring.stroke()
+            let cross = UIBezierPath()
+            cross.move(to: CGPoint(x: c.x - 2, y: c.y - 2))
+            cross.addLine(to: CGPoint(x: c.x + 2, y: c.y + 2))
+            cross.move(to: CGPoint(x: c.x + 2, y: c.y - 2))
+            cross.addLine(to: CGPoint(x: c.x - 2, y: c.y + 2))
+            cross.lineWidth = 1.6
+            cross.lineCapStyle = .round
+            cross.stroke()
         }
     }
 

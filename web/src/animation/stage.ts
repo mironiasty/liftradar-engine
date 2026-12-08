@@ -9,7 +9,7 @@ import type { ModelLookValue } from './realistic.ts';
 export type Vec3 = readonly [number, number, number];
 
 export type Pylon = { foot: Vec3; top: Vec3; side: Vec3; yaw: number; pitch?: number }; // side: half the way to a cable; pitch: a magic carpet's belt up the slope
-export type Station = { at: Vec3; yaw: number; pitch?: number; middle?: boolean; variant?: number }; // middle: two lifts meet here; variant: which of its kind's
+export type Station = { at: Vec3; yaw: number; pitch?: number; middle?: boolean; variant?: number; status?: number }; // middle: two lifts meet here; variant: which of its kind's; status: its lift's, 0 none, 1 open, 2 closed
 /** A model standing on its own on a resort's land (the core's lift_scene::Mark), facing (+z) `yaw`. */
 export type Mark = { at: Vec3; yaw: number; model: ModelName };
 export type Pine = { foot: Vec3; size: number; house?: boolean; shade?: number; yaw?: number }; // or a house, with its roof shade, 0 to 1, and its own turn if it has one

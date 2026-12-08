@@ -1967,6 +1967,20 @@ vec3 turn(vec3 v, float yaw, float pitch) {
     return vec3(((v.x * cos(yaw)) + (z * sin(yaw))), y, ((z * cos(yaw)) - (v.x * sin(yaw))));
 }
 
+vec3 stationPaint(vec4 paint, float status) {
+    bool local = false;
+    if (!((paint.w < 0.5))) {
+        local = (status < 0.5);
+    } else {
+        local = true;
+    }
+    bool _e11 = local;
+    if (_e11) {
+        return paint.xyz;
+    }
+    return ((status > 1.5) ? vec3(0.7254902, 0.10980392, 0.10980392) : vec3(0.08235294, 0.5019608, 0.23921569));
+}
+
 void main() {
     Vertex vertex = Vertex(_p2vs_location0, _p2vs_location1, _p2vs_location2, _p2vs_location3);
     vec4 one = _p2vs_location4;
@@ -1974,19 +1988,20 @@ void main() {
     ModelOut out_ = ModelOut(vec4(0.0), vec3(0.0), vec3(0.0));
     vec4 p = vertex.position;
     float _e16 = u_model.grow;
-    vec3 local = ((vec3(p.x, (p.y - (p.w * two.y)), p.z) + (vertex.outward.xyz * _e16)) * two.z);
-    vec3 _e24 = turn(local, one.w, two.x);
+    vec3 local_1 = ((vec3(p.x, (p.y - (p.w * two.y)), p.z) + (vertex.outward.xyz * _e16)) * two.z);
+    vec3 _e24 = turn(local_1, one.w, two.x);
     float _e27 = u_model.unit;
     vec3 world = (one.xyz + (_e24 * _e27));
     mat4x4 _e34 = u_model.viewProj;
     out_.pos = (_e34 * vec4(world, 1.0));
     vec3 _e43 = turn(vertex.normal.xyz, one.w, two.x);
     out_.normal = _e43;
-    out_.color = vertex.paint.xyz;
-    ModelOut _e47 = out_;
-    gl_Position = _e47.pos;
-    _vs2fs_location0 = _e47.normal;
-    _vs2fs_location1 = _e47.color;
+    vec3 _e47 = stationPaint(vertex.paint, two.w);
+    out_.color = _e47;
+    ModelOut _e48 = out_;
+    gl_Position = _e48.pos;
+    _vs2fs_location0 = _e48.normal;
+    _vs2fs_location1 = _e48.color;
     return;
 }
 """

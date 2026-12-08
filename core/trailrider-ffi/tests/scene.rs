@@ -356,6 +356,7 @@ fn the_names_over_a_resort_by_their_layers_and_the_zoom() {
                 LabelKind::Lift => assert!(l.major && l.colour.is_none(), "{l:?}"),
                 LabelKind::Piste => assert!(l.colour.is_some() && l.lift_type.is_none(), "{l:?}"),
                 LabelKind::Place => assert!(l.lift_type.is_none() && l.colour.is_none()),
+                LabelKind::Station => panic!("a station's mark with no details given: {l:?}"),
             }
         }
         // None covers another.
@@ -368,6 +369,53 @@ fn the_names_over_a_resort_by_their_layers_and_the_zoom() {
     assert!(lifts > 0 && pistes > 0, "lifts {lifts}, pistes {pistes}");
     scene.set_labels(LabelLayers { places: false, lifts: false, pistes: false });
     assert!(scene.frame(0.016, 400.0, 800.0).labels.is_empty(), "every layer off");
+}
+
+#[test]
+fn each_station_of_a_lift_the_details_files_know_has_its_mark() {
+    use trailrider_ffi::{LabelKind, ResortLoader};
+    let resorts = served_ski("https://tiles.liftradar.eu/ski/v1/resorts.geojson");
+    let loader = ResortLoader::new(resorts, "at/hintertux".to_owned()).unwrap();
+    let meta: serde_json::Value = serde_json::from_str(&served_ski("https://tiles.liftradar.eu/ski/v1/meta.json")).unwrap();
+    // The kept tiles are older than their lifts' items: each of Hintertux's lifts gets one, L_<n>.
+    let mut n = 0;
+    let tiles: Vec<String> = loader
+        .ski_tile_urls("b".to_owned())
+        .iter()
+        .map(|url| {
+            let Ok(mut tile) = serde_json::from_str::<serde_json::Value>(&served_ski(url)) else { return String::new() };
+            for lift in tile["lifts"].as_array_mut().into_iter().flatten() {
+                if lift["lr"] == "at/hintertux" {
+                    lift["item"] = format!("at/hintertux/L_{n}").into();
+                    n += 1;
+                }
+            }
+            tile.to_string()
+        })
+        .collect();
+    loader.prepare(meta["attribution"].as_str().unwrap().to_owned(), tiles).unwrap();
+    // The first closed, the others open.
+    let lifts: Vec<String> =
+        (0..n).map(|k| format!(r#"{{"id": "L_{k}", "name": "{k}", "status": "{}"}}"#, if k == 0 { "closed" } else { "open" })).collect();
+    let details = format!(r#"{{"country": "at", "id": "hintertux", "lifts": [{}]}}"#, lifts.join(","));
+    loader.provide_details(vec![details]).unwrap();
+    while let Ok(wanted) = loader.height_tiles()
+        && !wanted.is_empty()
+    {
+        for tile in wanted {
+            loader.provide_height(tile.zoom, tile.x, tile.y, flat_tile());
+        }
+    }
+    let scene = loader.scene(World::Realistic, "2026-01-15".to_owned(), 3600).unwrap();
+    let f = scene.frame(0.016, 400.0, 800.0);
+    let marks: Vec<_> = f.labels.iter().filter(|l| l.kind == LabelKind::Station).collect();
+    assert!(n > 2 && marks.len() >= 2, "{n} lifts, {} marks", marks.len());
+    assert!(marks.iter().all(|m| m.name.is_empty() && m.open.is_some() && (0.0..=400.0).contains(&m.x) && (0.0..=800.0).contains(&m.y)));
+    assert!(marks.iter().any(|m| m.open == Some(true)), "open ones");
+    // Under the names: first in the list.
+    let first_name = f.labels.iter().position(|l| l.kind != LabelKind::Station).unwrap_or(f.labels.len());
+    assert!(f.labels[..first_name].iter().all(|l| l.kind == LabelKind::Station));
+    assert!(f.labels.iter().filter(|l| l.kind != LabelKind::Station).all(|l| l.open.is_none()));
 }
 
 #[test]

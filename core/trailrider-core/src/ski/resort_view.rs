@@ -84,7 +84,52 @@ pub struct ResortView {
     pub piste_info: Vec<PisteInfo>,
 }
 
+/// A liftradar resort's details file (`json/<country>/<id>.details.json`), as far as the lifts' statuses go.
+#[derive(Deserialize)]
+struct Details {
+    country: String,
+    id: String,
+    #[serde(default)]
+    lifts: Vec<DetailsLift>,
+}
+
+#[derive(Deserialize)]
+struct DetailsLift {
+    id: String,
+    #[serde(default)]
+    status: Option<String>,
+}
+
 impl ResortView {
+    /// Each lift's status from liftradar's details files (the resort's, and those of its linked area's
+    /// members, whose lifts it may show too), by the item the tiles link it to: open runs, closed and
+    /// preparation don't. A status it doesn't know, a lift no file lists and a file it can't read say
+    /// nothing. Called again, it starts anew from the files given.
+    pub fn set_details(&mut self, files: &[String]) {
+        let mut open = std::collections::HashMap::new();
+        for file in files {
+            let Ok(details) = serde_json::from_str::<Details>(file) else { continue };
+            for lift in details.lifts {
+                let running = match lift.status.as_deref() {
+                    Some("open") => true,
+                    Some("closed" | "preparation") => false,
+                    _ => continue,
+                };
+                open.insert(format!("{}/{}/{}", details.country, details.id, lift.id), running);
+            }
+        }
+        for lift in &mut self.lifts {
+            let said: Vec<bool> = lift.items.iter().filter_map(|item| open.get(item).copied()).collect();
+            lift.open = if said.contains(&true) {
+                Some(true)
+            } else if !said.is_empty() && said.len() == lift.items.len() {
+                Some(false)
+            } else {
+                None
+            };
+        }
+    }
+
     /// As a day's meta, with no samples, for the engine: on `date` (YYYY-MM-DD, for the sun) with the
     /// local clock `utc_offset_s` from UTC, its lifts as the resort's lifts nobody rode.
     pub fn meta(&self, date: &str, utc_offset_s: i32) -> DayMeta {
@@ -121,4 +166,58 @@ pub fn resort_view(data: &SkiData, place: &ResortPlace, margin_m: f64) -> Option
         lift_info,
         piste_info,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ski::types::{LiftFacts, LiftKind};
+
+    fn lift(items: &[&str]) -> ResortLift {
+        ResortLift {
+            kind: LiftKind::Gondola,
+            id: "1".into(),
+            line: [[0.0, 0.0], [1.0, 1.0]],
+            path: Vec::new(),
+            facts: LiftFacts::default(),
+            items: items.iter().map(|&i| i.to_owned()).collect(),
+            open: None,
+        }
+    }
+
+    fn view(lifts: Vec<ResortLift>) -> ResortView {
+        let land = ResortLand { origin: [0.0; 2], unit_m: 1.0, centre: [0.0; 2], half_m: 1.0, ground_scale: 1.0, lat: 47.0, lng: 11.0 };
+        ResortView {
+            name: "Hintertux".into(),
+            land,
+            outline: Vec::new(),
+            lifts,
+            pistes: Vec::new(),
+            lift_info: Vec::new(),
+            piste_info: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_lift_runs_when_any_of_its_items_does_and_is_closed_only_when_all_are() {
+        let details = r#"{"country": "at", "id": "hintertux", "lifts": [
+            {"id": "L_1", "name": "Gletscherbus 1", "status": "open"},
+            {"id": "L_2", "name": "8er Sommerberg", "status": "closed"},
+            {"id": "L_3", "name": "Schlegeis", "status": "preparation"},
+            {"id": "L_4", "name": "Babylift", "status": "something new"}
+        ]}"#;
+        let mut v = view(vec![
+            lift(&["at/hintertux/L_2", "at/hintertux/L_1"]),
+            lift(&["at/hintertux/L_2", "at/hintertux/L_3"]),
+            lift(&["at/hintertux/L_2", "at/hintertux/L_9"]),
+            lift(&["at/hintertux/L_4"]),
+            lift(&[]),
+        ]);
+        v.set_details(&["not json".into(), details.into()]);
+        let open: Vec<Option<bool>> = v.lifts.iter().map(|l| l.open).collect();
+        assert_eq!(open, [Some(true), Some(false), None, None, None]);
+        // Again without files: nothing is known any more.
+        v.set_details(&[]);
+        assert!(v.lifts.iter().all(|l| l.open.is_none()));
+    }
 }

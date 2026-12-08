@@ -297,14 +297,32 @@ fn standing(
         let ([a0, a1], [b0, b1]) = (ends(a), ends(b));
         lift_kind(lifts[a].kind.as_deref()) == lift_kind(lifts[b].kind.as_deref()) && apart(a0, b0) <= TWIN_M && apart(a1, b1) <= TWIN_M
     };
-    let mut out = Vec::new();
+    let mut out: Vec<(ResortLift, LiftInfo)> = Vec::new();
+    // Which of `out` each lift taken here is drawn as: a twin's or a piece's item goes with it.
+    let mut drawn_as: Vec<(usize, usize)> = Vec::new();
     for (k, lift) in lifts.iter().enumerate() {
         let running = !lift.status.as_deref().is_some_and(|status| GONE.contains(&status));
-        if !running || lift.c.len() < 2 || !of_resort(lift) || taken.iter().any(|&t| t == k || twins(k, t)) {
+        if !running || lift.c.len() < 2 || !of_resort(lift) {
+            continue;
+        }
+        if let Some(&t) = taken.iter().find(|&&t| t == k || twins(k, t)) {
+            if let (Some(item), Some(&(_, o))) = (&lift.item, drawn_as.iter().find(|(d, _)| *d == t)) {
+                let items = &mut out[o].0.items;
+                if !items.contains(item) {
+                    items.push(item.clone());
+                }
+            }
             continue;
         }
         taken.push(k);
         let (c, pieces) = whole_track(data, frame, k, &*of_resort, &taken);
+        let mut items: Vec<String> = Vec::new();
+        for item in std::iter::once(k).chain(pieces.iter().copied()).filter_map(|p| lifts[p].item.clone()) {
+            if !items.contains(&item) {
+                items.push(item);
+            }
+        }
+        drawn_as.extend(std::iter::once(k).chain(pieces.iter().copied()).map(|p| (p, out.len())));
         taken.extend(pieces);
         let id = lift.osm.clone().unwrap_or_else(|| format!("resort-lift-{k}"));
         let line = [frame.local(c[0][0], c[0][1]), frame.local(c[c.len() - 1][0], c[c.len() - 1][1])];
@@ -319,8 +337,15 @@ fn standing(
             rise_m: rise,
             duration_s: lift.duration.filter(|&d| d > 0.0),
         };
-        let resort_lift =
-            ResortLift { kind: lift_kind(lift.kind.as_deref()), id, line, path: track_of(frame, &c, lift), facts: facts_of(lift, frame) };
+        let resort_lift = ResortLift {
+            kind: lift_kind(lift.kind.as_deref()),
+            id,
+            line,
+            path: track_of(frame, &c, lift),
+            facts: facts_of(lift, frame),
+            items,
+            open: None,
+        };
         out.push((resort_lift, info));
     }
     out

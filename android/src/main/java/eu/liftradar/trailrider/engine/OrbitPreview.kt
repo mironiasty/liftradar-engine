@@ -118,6 +118,7 @@ fun OrbitPreview(
                 },
             )
         }
+        StationMarks(labels)
         PlaceLabels(labels)
     }
     DisposableEffect(lifecycle, scene) {
@@ -148,6 +149,7 @@ private const val STILL_MS = 50L
 @Composable
 private fun PlaceLabels(labels: List<ScreenLabel>) {
     for (label in labels) {
+        if (label.kind == LabelKind.STATION) continue
         key(label.kind, label.name) {
             val place = label.kind == LabelKind.PLACE
             Row(
@@ -172,7 +174,7 @@ private fun PlaceLabels(labels: List<ScreenLabel>) {
                             .padding(0.5.dp)
                             .background(pisteSignColor(label.colour), CircleShape),
                     )
-                    LabelKind.PLACE -> {}
+                    LabelKind.PLACE, LabelKind.STATION -> {}
                 }
                 BasicText(
                     label.name,
@@ -189,6 +191,41 @@ private fun PlaceLabels(labels: List<ScreenLabel>) {
 }
 
 private val LABEL_INK = Color(0xFF1A1A1A)
+
+/**
+ * Each lift station's status where the core gives one (Frame's labels of kind STATION), under the names: a green
+ * dot on a white edge where its lift runs, a red ring with × on pale red where it doesn't, 12 dp across, as
+ * liftradar's 2D map marks them.
+ */
+@Composable
+private fun StationMarks(labels: List<ScreenLabel>) {
+    val marks = labels.filter { it.kind == LabelKind.STATION }
+    if (marks.isEmpty()) return
+    Canvas(Modifier.fillMaxSize()) {
+        val r = 5.dp.toPx()
+        val edge = 2.dp.toPx()
+        val cross = 2.dp.toPx()
+        for (mark in marks) {
+            val c = Offset(mark.x.dp.toPx(), mark.y.dp.toPx())
+            if (mark.open == true) {
+                drawCircle(MARK_SHADE, r + edge / 2 + 0.5.dp.toPx(), c)
+                drawCircle(Color.White, r + edge / 2, c)
+                drawCircle(STATION_OPEN, r - edge / 2, c)
+            } else {
+                drawCircle(STATION_CLOSED_FILL, r, c)
+                drawCircle(STATION_CLOSED, r, c, style = Stroke(edge))
+                drawLine(STATION_CLOSED, c + Offset(-cross, -cross), c + Offset(cross, cross), 1.6.dp.toPx(), StrokeCap.Round)
+                drawLine(STATION_CLOSED, c + Offset(cross, -cross), c + Offset(-cross, cross), 1.6.dp.toPx(), StrokeCap.Round)
+            }
+        }
+    }
+}
+
+/** liftradar's 2D map's station colours (its ski style's station-open, station-closed, station-closed-fill). */
+private val STATION_OPEN = Color(0xFF15803D)
+private val STATION_CLOSED = Color(0xFFB91C1C)
+private val STATION_CLOSED_FILL = Color(0xFFFEE2E2)
+private val MARK_SHADE = Color(0x40000000)
 
 /** A piste's colour on the signs (green, blue, red, black, orange), as the names over the land show it; black for none. */
 fun pisteSignColor(colour: String?): Color = when (colour) {

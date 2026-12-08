@@ -32,7 +32,7 @@ pub mod slot {
     pub const BONE: usize = 7;
     /// Its color's index in look::model_palette.
     pub const PALETTE: usize = 8;
-    /// 1 where a figure's own color replaces the palette's.
+    /// 1 where an instance's own color replaces the palette's: a figure's jacket, a station's status.
     pub const TINT: usize = 11;
     /// Which way, and how far, the outline pushes it out.
     pub const OUTLINE: Range<usize> = 12..15;
@@ -143,7 +143,7 @@ struct Sink {
     ink: f64,
     /// The rigid part a vertex moves with.
     bone: f64,
-    /// 1 where a figure's own color replaces the palette's.
+    /// 1 where an instance's own color replaces the palette's: a figure's jacket, a station's status.
     tint: f64,
 }
 
@@ -206,6 +206,12 @@ pub struct Shapes<'a> {
 pub type Profile<'p> = &'p [[f64; 2]];
 
 impl<'a> Shapes<'a> {
+    /// From here on, whether an instance's own colour replaces the palette's (a lift station's canopy,
+    /// in its lift's status), as a figure's tinted parts take its jacket.
+    pub fn tint(self, on: bool) {
+        self.sink.borrow_mut().tint = if on { 1.0 } else { 0.0 };
+    }
+
     /// Shapes turned `yaw` radians about the vertical, then moved by `offset`, then tipped `roll`
     /// radians about the x axis (for the windmill's sails).
     pub fn turned(self, yaw: f64, offset: Vec3, roll: f64) -> Shapes<'a> {

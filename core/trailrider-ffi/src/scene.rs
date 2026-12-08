@@ -10,7 +10,7 @@ use std::f64::consts::PI;
 use std::sync::Mutex;
 use trailrider_core::camera::{FOLLOW_PITCH, FOVY, Rig, View, WIDE_PITCH, best_resort_view, fit_distance, view_projection};
 use trailrider_core::heights::{HeightGrid, raise_flat_land};
-use trailrider_core::lift_scene::{LiftStyle, Lifts};
+use trailrider_core::lift_scene::{LiftStyle, Lifts, STATION_OPEN, STATION_UNKNOWN, Station};
 use trailrider_core::look::{cartoon_unit, model_palette, rgb};
 use trailrider_core::models::{self, FigurePose, PROP_SIZE};
 use trailrider_core::motion::{CYCLE_RATE, HOLD_S, Motion, Pace, Shot, ShotTuning};
@@ -187,6 +187,11 @@ pub enum LabelKind {
     Place,
     Lift,
     Piste,
+    /// A lift station's status mark, with no name: a green dot where its lift runs, a red ring with ×
+    /// where it doesn't (`open`), as on liftradar's 2D map. Only where the details files say (ResortLoader's
+    /// `provide_details`), at every such station whatever the zoom, under the names, never moved or left
+    /// out for them: the names move off them instead.
+    Station,
 }
 
 /// Which names are written over a resort's land: the places', the lifts', the pistes'. Each that's on
@@ -222,6 +227,8 @@ pub struct ScreenLabel {
     pub lift_type: Option<String>,
     /// A piste's colour on the signs: green, blue, red, black, orange.
     pub colour: Option<String>,
+    /// A station's: its lift runs (true) or doesn't (false).
+    pub open: Option<bool>,
 }
 
 struct Live {
@@ -339,6 +346,8 @@ struct MapLabel {
     reach: f64,
     lift_type: Option<String>,
     colour: Option<PisteColour>,
+    /// A station's: its lift runs or doesn't.
+    open: Option<bool>,
 }
 
 /// What a tap picked in a resort's view: a lift or a piste.
@@ -411,6 +420,13 @@ fn instance(at: [f64; 3], yaw: f64, pitch: f64, stretch: f64, size: f64) -> [f32
     [at[0] as f32, at[1] as f32, at[2] as f32, yaw as f32, pitch as f32, stretch as f32, size as f32, 0.0]
 }
 
+/// A station's instance, its lift's status last (models.wgsl paints its canopy in it).
+fn station_instance(station: &Station) -> [f32; 8] {
+    let mut out = instance(station.at, station.yaw, station.pitch.unwrap_or(0.0), 0.0, 1.0);
+    out[7] = f32::from(station.status);
+    out
+}
+
 /// Each tree and house turned its own way, the same on every load (meshes.ts's `turn`).
 fn turn_of([x, _, z]: [f64; 3]) -> f64 {
     (((x * 12.9898 + z * 78.233).sin() * 43758.5453) % 1.0) * PI * 2.0
@@ -479,7 +495,7 @@ impl Scene {
             for station in &lifts.stations {
                 let kit = lift_look(station.kind, station.variant, world);
                 let mesh = if station.middle { kit.middle_station } else { kit.station };
-                put(mesh, false, instance(station.at, station.yaw, station.pitch.unwrap_or(0.0), 0.0, 1.0));
+                put(mesh, false, station_instance(station));
             }
         }
         let kit = prop_kit(world);
@@ -679,6 +695,7 @@ fn screen_labels(r: &ResortFrame, view: &View, layers: LabelLayers, w: f64, h: f
         LabelKind::Place => layers.places,
         LabelKind::Lift => layers.lifts && metres_per_px < LABEL_ZOOM_LIFTS,
         LabelKind::Piste => layers.pistes && metres_per_px < LABEL_ZOOM_PISTES,
+        LabelKind::Station => true,
     };
     let m = view_projection(view, w / h);
     let eye = eye_of(view);
@@ -693,6 +710,7 @@ fn screen_labels(r: &ResortFrame, view: &View, layers: LabelLayers, w: f64, h: f
             LabelKind::Place => 30.0,
             LabelKind::Lift => 12.0,
             LabelKind::Piste => 8.0,
+            LabelKind::Station => STATION_RISE_M,
         };
         let p = [label.at[0], label.at[1] + rise, label.at[2]];
         let far = (p[0] - eye[0]).hypot(p[2] - eye[2]).hypot(p[1] - eye[1]);
@@ -719,12 +737,30 @@ fn screen_labels(r: &ResortFrame, view: &View, layers: LabelLayers, w: f64, h: f
             seen.push((far, label, sx, sy));
         }
     }
-    let order = |kind: LabelKind| kind as u8;
+    // The stations' marks first, so they're drawn under the names.
+    let order = |kind: LabelKind| if kind == LabelKind::Station { 0 } else { kind as u8 + 1 };
     seen.sort_by(|a, b| order(a.1.kind).cmp(&order(b.1.kind)).then(b.1.rank.total_cmp(&a.1.rank)).then(a.0.total_cmp(&b.0)));
     let mut boxes: Vec<[f64; 4]> = Vec::new();
     let mut out: Vec<ScreenLabel> = Vec::new();
+    let mut marks = 0;
     for (_, label, where_x, at) in seen {
         let MapLabel { kind, name, .. } = label;
+        if *kind == LabelKind::Station {
+            out.push(ScreenLabel {
+                kind: *kind,
+                name: String::new(),
+                x: where_x as f32,
+                y: at as f32,
+                major: false,
+                lift_type: None,
+                colour: None,
+                open: label.open,
+            });
+            // The names move off it, as off one another.
+            boxes.push([where_x - STATION_HALF_PX, at - STATION_HALF_PX, where_x + STATION_HALF_PX, at + STATION_HALF_PX]);
+            marks += 1;
+            continue;
+        }
         let major = *kind != LabelKind::Place || label.rank > 0.0;
         if out.iter().any(|o| o.name == *name && (f64::from(o.x) - where_x).hypot(f64::from(o.y) - at) < LABEL_REPEAT_PX) {
             continue;
@@ -735,7 +771,7 @@ fn screen_labels(r: &ResortFrame, view: &View, layers: LabelLayers, w: f64, h: f
             + match kind {
                 LabelKind::Lift => 9.0,
                 LabelKind::Piste => 6.0,
-                LabelKind::Place => 0.0,
+                LabelKind::Place | LabelKind::Station => 0.0,
             };
         // Kept whole on the picture: one near its edge moved in.
         let x = where_x.max(half_w + 4.0).min(w - half_w - 4.0);
@@ -754,8 +790,9 @@ fn screen_labels(r: &ResortFrame, view: &View, layers: LabelLayers, w: f64, h: f
             major,
             lift_type: label.lift_type.clone(),
             colour: label.colour.map(|c| c.as_str().to_owned()),
+            open: None,
         });
-        if out.len() >= MOST_LABELS {
+        if out.len() - marks >= MOST_LABELS {
             break;
         }
     }
@@ -770,6 +807,10 @@ const LABEL_ZOOM_LIFTS: f64 = 12.0;
 const LABEL_ZOOM_PISTES: f64 = 5.0;
 /// Steps of the way to the eye tested against the land.
 const LABEL_STEPS: u32 = 40;
+/// A station's mark this far over it, clear of its roof (the web's RISE_M.station).
+const STATION_RISE_M: f64 = 14.0;
+/// Half the room a station's mark takes, which the names keep off (it's drawn 12 across).
+const STATION_HALF_PX: f64 = 7.0;
 /// At most this many names at once.
 const MOST_LABELS: usize = 150;
 /// A lift's or piste's name isn't written further than this many times the camera's distance (the fog's there).
@@ -1544,7 +1585,7 @@ impl Scene {
         for station in &lifts.stations {
             let kit = lift_look(station.kind, station.variant, world);
             let mesh = if station.middle { kit.middle_station } else { kit.station };
-            put(mesh, false, instance(station.at, station.yaw, station.pitch.unwrap_or(0.0), 0.0, 1.0));
+            put(mesh, false, station_instance(station));
         }
         // Where a lift goes on past the land's edge, and the pistes' tunnels' portals.
         for mark in &lifts.marks {
@@ -1597,6 +1638,7 @@ impl Scene {
                     reach,
                     lift_type: None,
                     colour: None,
+                    open: None,
                 }
             })
             .collect();
@@ -1660,7 +1702,16 @@ impl Scene {
         for ((lift, info), line) in view.lifts.iter().zip(&view.lift_info).zip(&lift_lines) {
             let (Some(name), Some(at)) = (named(&info.name, &info.reference), midway(line)) else { continue };
             let lift_type = lift.facts.lift_type.clone();
-            labels.push(MapLabel { kind: LabelKind::Lift, name, at, rank: info.length_m / 1000.0, reach: 2.0, lift_type, colour: None });
+            labels.push(MapLabel {
+                kind: LabelKind::Lift,
+                name,
+                at,
+                rank: info.length_m / 1000.0,
+                reach: 2.0,
+                lift_type,
+                colour: None,
+                open: None,
+            });
         }
         for (k, (piste, info)) in view.pistes.iter().zip(&view.piste_info).enumerate() {
             let at = match (&piste_lines[k], &piste_rings[k]) {
@@ -1669,7 +1720,30 @@ impl Scene {
                 _ => None,
             };
             let (Some(name), Some(at)) = (named(&info.name, &info.reference), at) else { continue };
-            labels.push(MapLabel { kind: LabelKind::Piste, name, at, rank: 0.0, reach: 1.3, lift_type: None, colour: Some(piste.colour) });
+            labels.push(MapLabel {
+                kind: LabelKind::Piste,
+                name,
+                at,
+                rank: 0.0,
+                reach: 1.3,
+                lift_type: None,
+                colour: Some(piste.colour),
+                open: None,
+            });
+        }
+        // Each station of a lift whose status the details files give, its mark.
+        for station in lifts.stations.iter().filter(|s| s.status != STATION_UNKNOWN) {
+            let open = Some(station.status == STATION_OPEN);
+            labels.push(MapLabel {
+                kind: LabelKind::Station,
+                name: String::new(),
+                at: station.at,
+                rank: 0.0,
+                reach: 2.0,
+                lift_type: None,
+                colour: None,
+                open,
+            });
         }
         let pick_lifts = view.lifts.iter().map(|l| l.facts.clone()).zip(view.lift_info.iter().cloned()).collect();
         let pick_pistes = view.pistes.iter().map(|p| p.colour).zip(view.piste_info.iter().cloned()).collect();
