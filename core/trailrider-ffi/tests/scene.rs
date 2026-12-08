@@ -484,6 +484,32 @@ fn a_finger_on_the_land_stops_the_camera_on_its_way() {
 }
 
 #[test]
+fn the_locate_button_comes_in_below_the_phone_looking_up_the_slope() {
+    use trailrider_ffi::You;
+    let scene = hintertux();
+    scene.frame(0.016, 400.0, 800.0);
+    let (lat, lon) = (47.0985, 11.6845);
+    scene.set_you(Some(You { lat, lon, accuracy_m: 20.0 }));
+    let wide = scene.frame(0.016, 400.0, 800.0);
+    let ring = wide.you.unwrap().radius;
+
+    assert!(scene.orbit_locate(lat, lon));
+    let mut frame = scene.frame(0.016, 400.0, 800.0);
+    for _ in 0..400 {
+        frame = scene.frame(0.016, 400.0, 800.0);
+    }
+    assert!(scene.frame(0.016, 400.0, 800.0).still, "there, and still");
+    let you = frame.you.unwrap();
+    assert!(you.in_view && !you.hidden, "{you:?}");
+    assert!((you.x - 200.0).abs() < 2.0 && (you.y - 400.0).abs() < 2.0, "in the middle: {you:?}");
+    // Which way it then faces is uphill_yaw's (the core's unit tests).
+    assert!(you.radius > ring * 3.0, "came in: the ring {} from {ring}", you.radius);
+
+    // Off the land: nothing moves.
+    assert!(!scene.orbit_locate(48.2082, 16.3738));
+}
+
+#[test]
 fn a_day_has_no_phone_on_it() {
     use trailrider_ffi::You;
     let day = scene("hintertux.gpx", "ski", World::Cartoon);

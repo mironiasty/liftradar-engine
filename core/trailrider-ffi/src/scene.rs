@@ -294,10 +294,19 @@ struct Live {
     layers: LabelLayers,
     picked: Option<(PickedKind, usize)>,
     marked: u32,
-    /// A resort on its own: where the phone is (`set_you`), and the point on the land (x, z) the camera
-    /// is gliding to (`orbit_look_at`).
+    /// A resort on its own: where the phone is (`set_you`), and where the camera is gliding to
+    /// (`orbit_look_at`, `orbit_locate`).
     you: Option<You>,
-    fly: Option<[f64; 2]>,
+    fly: Option<Fly>,
+}
+
+/// Where the camera is gliding to: a point on the land (x, z), and, for `orbit_locate`, how far off and
+/// turned which way it ends.
+#[derive(Clone, Copy)]
+struct Fly {
+    at: [f64; 2],
+    distance: Option<f64>,
+    yaw: Option<f64>,
 }
 
 #[derive(Clone, Copy)]
@@ -909,6 +918,26 @@ fn you_on_screen(r: &ResortFrame, view: &View, you: You, w: f64, h: f64) -> YouO
 const YOU_RISE_M: f64 = 2.0;
 /// A camera gliding to a point (`orbit_look_at`) is there this close, in metres.
 const FLY_DONE_M: f64 = 0.5;
+/// The locate button (`orbit_locate`) looks at the phone from this far, in metres: a slope and the lifts
+/// beside it.
+const LOCATE_M: f64 = 1200.0;
+/// … and works out which way the slope runs over this far each side of it, in metres.
+const SLOPE_M: f64 = 40.0;
+/// Flatter than this (rise over run) there is no slope to face: the camera keeps its turn.
+const FLAT: f64 = 0.02;
+
+/// The camera's yaw that has it below `x`, `z` on the slope, looking up it (eye_of puts the eye at
+/// (sin yaw, cos yaw) from what it looks at: downhill); None on the flat.
+fn uphill_yaw(ground: impl Fn(f64, f64) -> f64, x: f64, z: f64) -> Option<f64> {
+    let gx = (ground(x + SLOPE_M, z) - ground(x - SLOPE_M, z)) / (2.0 * SLOPE_M);
+    let gz = (ground(x, z + SLOPE_M) - ground(x, z - SLOPE_M)) / (2.0 * SLOPE_M);
+    (gx.hypot(gz) >= FLAT).then(|| (-gx).atan2(-gz))
+}
+
+/// `to` as an angle within half a turn of `from`, so a glide goes the short way round.
+fn nearest_turn(from: f64, to: f64) -> f64 {
+    from + (to - from + PI).rem_euclid(2.0 * PI) - PI
+}
 
 /// The point halfway along a line, by its length on the ground.
 fn midway(line: &[[f64; 3]]) -> Option<[f64; 3]> {
@@ -1638,7 +1667,24 @@ impl Scene {
         let Some(at) = r.on_land(lat, lon) else { return false };
         let mut live = self.live();
         live.touched = true;
-        live.fly = Some(at);
+        live.fly = Some(Fly { at, distance: None, yaw: None });
+        true
+    }
+
+    /// A resort on its own, the locate button: as `orbit_look_at`, and the camera also comes in to a
+    /// slope's view (LOCATE_M, within the zoom's limits) and turns to stand below the place looking up
+    /// the slope (as it was on the flat). False, and nothing moves, when the place isn't on the land.
+    pub fn orbit_locate(&self, lat: f64, lon: f64) -> bool {
+        let Some(r) = &self.resort else { return false };
+        let Some(at) = r.on_land(lat, lon) else { return false };
+        let yaw = uphill_yaw(|x, z| r.ground(x, z), at[0], at[1]);
+        let mut live = self.live();
+        live.touched = true;
+        live.glide = None;
+        let first = live.first_distance;
+        let distance = if first > 0.0 { LOCATE_M.clamp(first * 0.02, first * 4.0) } else { LOCATE_M };
+        let yaw = yaw.map(|yaw| nearest_turn(live.cam.yaw, yaw));
+        live.fly = Some(Fly { at, distance: Some(distance), yaw });
         true
     }
 }
@@ -1966,15 +2012,26 @@ impl Scene {
             glide.log_left -= step;
             live.glide = (glide.log_left.abs() > 1e-3).then_some(glide);
         }
-        if let Some([x, z]) = live.fly {
+        if let Some(fly) = live.fly {
             let k = 1.0 - (-dt / GLIDE_S).exp();
+            let [x, z] = fly.at;
             let to = [x, r.ground(x, z), z];
             for (at, to) in live.cam.target.iter_mut().zip(to) {
                 *at += (to - *at) * k;
             }
-            let left = (0..3).map(|i| live.cam.target[i] - to[i]).fold(0.0, |a: f64, d| a.hypot(d));
+            let mut left = (0..3).map(|i| live.cam.target[i] - to[i]).fold(0.0, |a: f64, d| a.hypot(d));
+            if let Some(distance) = fly.distance {
+                live.cam.distance *= (distance / live.cam.distance).powf(k);
+                left = left.max((live.cam.distance - distance).abs());
+            }
+            if let Some(yaw) = fly.yaw {
+                live.cam.yaw += (yaw - live.cam.yaw) * k;
+                left = left.max((live.cam.yaw - yaw).abs() * live.cam.distance);
+            }
             if left < FLY_DONE_M {
                 live.cam.target = to;
+                live.cam.distance = fly.distance.unwrap_or(live.cam.distance);
+                live.cam.yaw = fly.yaw.unwrap_or(live.cam.yaw);
                 live.fly = None;
             }
         }
@@ -2041,4 +2098,32 @@ fn painted(mut data: Vec<f32>) -> Vec<f32> {
         vertex[10] = b as f32;
     }
     data
+}
+
+#[cfg(test)]
+mod locate_tests {
+    use super::*;
+
+    #[test]
+    fn the_camera_stands_downhill_looking_up() {
+        // Rising to the north (-z) and a little to the east (+x): the eye goes the other way.
+        let ground = |x: f64, z: f64| 0.1 * x - 0.5 * z;
+        let yaw = uphill_yaw(ground, 0.0, 0.0).expect("a slope");
+        let (sin, cos) = yaw.sin_cos();
+        assert!(ground(sin * 100.0, cos * 100.0) < ground(-sin * 100.0, -cos * 100.0), "eye downhill: {yaw}");
+        assert!((sin + 0.1 / 0.26f64.sqrt()).abs() < 1e-9 && (cos - 0.5 / 0.26f64.sqrt()).abs() < 1e-9, "{yaw}");
+    }
+
+    #[test]
+    fn the_flat_has_no_way_down() {
+        assert!(uphill_yaw(|_, _| 1000.0, 0.0, 0.0).is_none());
+        assert!(uphill_yaw(|x, _| 0.01 * x, 0.0, 0.0).is_none());
+    }
+
+    #[test]
+    fn a_turn_goes_the_short_way_round() {
+        assert!((nearest_turn(0.1, 2.0 * PI - 0.1) - -0.1).abs() < 1e-12);
+        assert!((nearest_turn(7.0 * PI + 0.1, 0.0) - 8.0 * PI).abs() < 1e-12);
+        assert!((nearest_turn(1.0, 1.5) - 1.5).abs() < 1e-12);
+    }
 }
