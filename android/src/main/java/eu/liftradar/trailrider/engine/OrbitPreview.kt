@@ -47,6 +47,7 @@ import eu.liftradar.trailrider.core.LabelKind
 import eu.liftradar.trailrider.core.Picked
 import eu.liftradar.trailrider.core.Scene
 import eu.liftradar.trailrider.core.ScreenLabel
+import eu.liftradar.trailrider.core.YouOnScreen
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
@@ -59,7 +60,7 @@ import kotlin.math.hypot
  * fingers, in density-independent pixels. A tap asks the core what is under it (Scene's pick: a lift or a piste,
  * or nothing) and tells `onPick` on the main thread (the core marks it, and unmarks it on a tap on nothing). The
  * names each frame has (Frame's labels: places', and lifts' and pistes' as Scene.setLabels says) are written over
- * the land.
+ * the land, and over them the phone's dot where Scene.setYou says it is (Frame's you), as a map draws it.
  */
 @SuppressLint("ClickableViewAccessibility")
 @Composable
@@ -76,6 +77,7 @@ fun OrbitPreview(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val view = remember(scene) { arrayOfNulls<GLSurfaceView>(1) }
     var labels by remember(scene) { mutableStateOf(emptyList<ScreenLabel>()) }
+    var you by remember(scene) { mutableStateOf<YouOnScreen?>(null) }
     Box(modifier) {
         key(scene) {
             AndroidView(
@@ -87,6 +89,7 @@ fun OrbitPreview(
                         var drawn = false
                         val surface = this
                         var shown = emptyList<ScreenLabel>()
+                        var shownYou: YouOnScreen? = null
                         val redraw = Runnable { requestRender() }
                         setRenderer(DayRenderer(scene, density) { f ->
                             // Drawn again at once while the camera moves; while it stands still only the chairs
@@ -101,6 +104,11 @@ fun OrbitPreview(
                                 shown = f.labels
                                 val now = shown
                                 surface.post { labels = now }
+                            }
+                            if (f.you != shownYou) {
+                                shownYou = f.you
+                                val now = shownYou
+                                surface.post { you = now }
                             }
                             if (!drawn) {
                                 drawn = true
@@ -120,6 +128,7 @@ fun OrbitPreview(
         }
         StationMarks(labels)
         PlaceLabels(labels)
+        you?.let { YouDot(it) }
     }
     DisposableEffect(lifecycle, scene) {
         val observer = LifecycleEventObserver { _, event ->
@@ -220,6 +229,33 @@ private fun StationMarks(labels: List<ScreenLabel>) {
         }
     }
 }
+
+/**
+ * The phone's dot where the core says it is (Frame's you), over the names: blue on a white edge, in a pale blue
+ * ring as wide as its location may be off, as a map draws it; faded behind a hill. Nothing off the land or the
+ * picture.
+ */
+@Composable
+private fun YouDot(you: YouOnScreen) {
+    if (!you.onLand || !you.inView) return
+    Canvas(Modifier.fillMaxSize()) {
+        val c = Offset(you.x.dp.toPx(), you.y.dp.toPx())
+        val dot = 6.dp.toPx()
+        val edge = 2.5.dp.toPx()
+        val ring = you.radius.dp.toPx().coerceAtMost(size.maxDimension)
+        val alpha = if (you.hidden) 0.45f else 1f
+        if (ring > dot + edge) {
+            drawCircle(YOU_BLUE.copy(alpha = 0.15f * alpha), ring, c)
+            drawCircle(YOU_BLUE.copy(alpha = 0.35f * alpha), ring, c, style = Stroke(1.dp.toPx()))
+        }
+        drawCircle(MARK_SHADE.copy(alpha = 0.25f * alpha), dot + edge + 1.dp.toPx(), c)
+        drawCircle(Color.White.copy(alpha = alpha), dot + edge, c)
+        drawCircle(YOU_BLUE.copy(alpha = alpha), dot, c)
+    }
+}
+
+/** The phone's dot's blue, as the 2D map's. */
+private val YOU_BLUE = Color(0xFF1A73E8)
 
 /** liftradar's 2D map's station colours (its ski style's station-open, station-closed, station-closed-fill). */
 private val STATION_OPEN = Color(0xFF15803D)

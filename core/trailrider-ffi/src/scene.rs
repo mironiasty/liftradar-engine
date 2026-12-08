@@ -179,6 +179,32 @@ pub struct Frame {
     /// glide, no turning by itself): only the chairs move, so the phone can draw it less often (the
     /// web's resort view draws it at 20 fps) till a finger or a glide moves it. False on a day.
     pub still: bool,
+    /// A resort on its own: where the phone is (`set_you`), for its dot over the picture. None on a day,
+    /// and till the phone says where it is.
+    pub you: Option<YouOnScreen>,
+}
+
+/// Where the phone is, as its location says: degrees, and how far off it may be, in metres.
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
+pub struct You {
+    pub lat: f64,
+    pub lon: f64,
+    pub accuracy_m: f64,
+}
+
+/// The phone's place on the picture (density-independent pixels, as `frame`'s size), for the phone to
+/// draw its dot there, and a ring `radius` pixels round it for how far off it may be.
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
+pub struct YouOnScreen {
+    pub x: f32,
+    pub y: f32,
+    pub radius: f32,
+    /// On the resort's land; off it, nothing else here counts (x, y, radius 0, not in view).
+    pub on_land: bool,
+    /// On the picture: in front of the camera and inside its edges.
+    pub in_view: bool,
+    /// Behind a hill from where the camera is: the phone draws the dot faded.
+    pub hidden: bool,
 }
 
 /// Whose a name over the land is.
@@ -268,6 +294,10 @@ struct Live {
     layers: LabelLayers,
     picked: Option<(PickedKind, usize)>,
     marked: u32,
+    /// A resort on its own: where the phone is (`set_you`), and the point on the land (x, z) the camera
+    /// is gliding to (`orbit_look_at`).
+    you: Option<You>,
+    fly: Option<[f64; 2]>,
 }
 
 #[derive(Clone, Copy)]
@@ -333,6 +363,25 @@ struct ResortFrame {
     piste_infos: Vec<PisteInfo>,
     /// The names: the places', the lifts', the pistes', each where it stands on the land.
     labels: Vec<MapLabel>,
+    /// The land's square, for where a place in degrees is on it.
+    square: towns::Square,
+}
+
+impl ResortFrame {
+    /// The ground's height at `x`, `z` in the scene.
+    fn ground(&self, x: f64, z: f64) -> f64 {
+        let [cx, cy] = self.centre;
+        self.grid.at(cx + x / self.ground_scale, cy + z / self.ground_scale)
+    }
+
+    /// Where a place in degrees is in the scene (x, z), if it's on the land.
+    fn on_land(&self, lat: f64, lon: f64) -> Option<[f64; 2]> {
+        if !lat.is_finite() || !lon.is_finite() {
+            return None;
+        }
+        let at = self.square.ground(trailrider_core::to_mercator(lon, lat));
+        self.square.holds(at).then_some(at)
+    }
 }
 
 /// A name to write, where it stands in the scene.
@@ -589,6 +638,8 @@ impl Scene {
                 layers: PLACES_ONLY,
                 picked: None,
                 marked: 0,
+                you: None,
+                fly: None,
             }),
             places: Whereabouts::default(),
             resort: None,
@@ -823,6 +874,41 @@ const LABEL_REPEAT_PX: f64 = 220.0;
 const DAYLIGHT_RAD: f64 = 2.0 * PI / 180.0;
 /// The picked piste's mask, this many pixels a side over the land (the web's PICKED_PX).
 const PICKED_PX: f64 = 2048.0;
+
+/// Where the phone is on the picture (`Frame::you`).
+fn you_on_screen(r: &ResortFrame, view: &View, you: You, w: f64, h: f64) -> YouOnScreen {
+    let off = YouOnScreen { x: 0.0, y: 0.0, radius: 0.0, on_land: false, in_view: false, hidden: false };
+    let Some([x, z]) = r.on_land(you.lat, you.lon) else { return off };
+    let p = [x, r.ground(x, z) + YOU_RISE_M, z];
+    let m = view_projection(view, w / h);
+    let cw = m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15];
+    if cw <= 1e-6 {
+        return YouOnScreen { on_land: true, ..off };
+    }
+    let sx = ((m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12]) / cw + 1.0) / 2.0 * w;
+    let sy = (1.0 - (m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13]) / cw) / 2.0 * h;
+    let eye = eye_of(view);
+    let far = (p[0] - eye[0]).hypot(p[1] - eye[1]).hypot(p[2] - eye[2]);
+    let metres_per_px = far * 2.0 * (FOVY / 2.0).tan() / h;
+    let hidden = (1..LABEL_STEPS).any(|k| {
+        let t = f64::from(k) / f64::from(LABEL_STEPS);
+        let q = [p[0] + (eye[0] - p[0]) * t, p[1] + (eye[1] - p[1]) * t, p[2] + (eye[2] - p[2]) * t];
+        r.ground(q[0], q[2]) > q[1]
+    });
+    YouOnScreen {
+        x: sx as f32,
+        y: sy as f32,
+        radius: (you.accuracy_m.max(0.0) / metres_per_px.max(1e-9)) as f32,
+        on_land: true,
+        in_view: (0.0..=w).contains(&sx) && (0.0..=h).contains(&sy),
+        hidden,
+    }
+}
+
+/// The phone's dot this far over the ground, so the snow doesn't hide it.
+const YOU_RISE_M: f64 = 2.0;
+/// A camera gliding to a point (`orbit_look_at`) is there this close, in metres.
+const FLY_DONE_M: f64 = 0.5;
 
 /// The point halfway along a line, by its length on the ground.
 fn midway(line: &[[f64; 3]]) -> Option<[f64; 3]> {
@@ -1229,6 +1315,7 @@ impl Scene {
             labels: Vec::new(),
             marked: 0,
             still: false,
+            you: None,
         }
     }
 
@@ -1464,6 +1551,7 @@ impl Scene {
         let mut live = self.live();
         live.touched = true;
         live.glide = None;
+        live.fly = None;
         live.pan(dx, dy, height);
     }
 
@@ -1489,6 +1577,7 @@ impl Scene {
         let mut live = self.live();
         live.touched = true;
         live.glide = None;
+        live.fly = None;
         live.zoom_at(scale, x, y, width, height);
     }
 
@@ -1512,6 +1601,7 @@ impl Scene {
         let mut live = self.live();
         live.touched = true;
         live.glide = None;
+        live.fly = None;
         live.cam.yaw += radians;
         // The land at the fingers went round the middle with the turn: moved back under them.
         let (fx, fy) = (x - width / 2.0, y - height / 2.0);
@@ -1529,6 +1619,27 @@ impl Scene {
         let mut live = self.live();
         live.touched = true;
         live.cam.pitch = (live.cam.pitch + dy * 0.004).clamp(0.08, 1.5);
+    }
+
+    /// A resort on its own: where the phone is, or None when it isn't known (or isn't to be shown); each
+    /// frame then says where it is on the picture (`Frame::you`). Nothing on a day.
+    pub fn set_you(&self, you: Option<You>) {
+        if self.resort.is_none() {
+            return;
+        }
+        self.live().you = you;
+    }
+
+    /// A resort on its own: the camera glides over a quarter of a second or so to look at a place in
+    /// degrees, as it is, no closer or turned. False, and nothing moves, when the place isn't on the land
+    /// (or on a day). A finger moving the land stops the glide.
+    pub fn orbit_look_at(&self, lat: f64, lon: f64) -> bool {
+        let Some(r) = &self.resort else { return false };
+        let Some(at) = r.on_land(lat, lon) else { return false };
+        let mut live = self.live();
+        live.touched = true;
+        live.fly = Some(at);
+        true
     }
 }
 
@@ -1766,6 +1877,7 @@ impl Scene {
             half,
             piste_shapes: view.pistes.clone(),
             piste_infos: view.piste_info.clone(),
+            square,
         };
         let figure_name = figure_for(Activity::Ski, None, world);
         let figure = models::figure(figure_name).expect("every sport has a figure");
@@ -1821,6 +1933,8 @@ impl Scene {
                 layers: PLACES_ONLY,
                 picked: None,
                 marked: 0,
+                you: None,
+                fly: None,
             }),
         }
     }
@@ -1852,6 +1966,18 @@ impl Scene {
             glide.log_left -= step;
             live.glide = (glide.log_left.abs() > 1e-3).then_some(glide);
         }
+        if let Some([x, z]) = live.fly {
+            let k = 1.0 - (-dt / GLIDE_S).exp();
+            let to = [x, r.ground(x, z), z];
+            for (at, to) in live.cam.target.iter_mut().zip(to) {
+                *at += (to - *at) * k;
+            }
+            let left = (0..3).map(|i| live.cam.target[i] - to[i]).fold(0.0, |a: f64, d| a.hypot(d));
+            if left < FLY_DONE_M {
+                live.cam.target = to;
+                live.fly = None;
+            }
+        }
         let t = live.real;
         let mut chairs: BTreeMap<&'static str, Vec<f32>> = BTreeMap::new();
         for chair in live.lifts.place_chairs(t, 0, t, true, dt) {
@@ -1866,7 +1992,7 @@ impl Scene {
             (light.dir, light.color)
         });
         let view = live.cam;
-        let still = live.glide.is_none() && (live.touched || r.turn == 0.0) && live.drawn == Some((view, w, h));
+        let still = live.glide.is_none() && live.fly.is_none() && (live.touched || r.turn == 0.0) && live.drawn == Some((view, w, h));
         live.drawn = Some((view, w, h));
         Frame {
             view_proj: for_gl(view_projection(&view, w / h)),
@@ -1894,6 +2020,7 @@ impl Scene {
             labels: screen_labels(r, &view, live.layers, w, h, live.wide_distance),
             marked: live.marked,
             still,
+            you: live.you.map(|you| you_on_screen(r, &view, you, w, h)),
         }
     }
 }

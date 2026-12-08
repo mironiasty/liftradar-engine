@@ -438,3 +438,56 @@ fn a_day_picks_nothing() {
     scene.frame(0.016, 400.0, 800.0);
     assert!((0..20).all(|k| scene.pick(f64::from(k) * 20.0, 400.0, 400.0, 800.0).is_none()));
 }
+
+#[test]
+fn where_the_phone_is_on_a_resorts_picture() {
+    use trailrider_ffi::You;
+    let scene = hintertux();
+    assert!(scene.frame(0.016, 400.0, 800.0).you.is_none(), "none till the phone says where it is");
+
+    // Hintertux's glacier lifts' valley station, on the land.
+    scene.set_you(Some(You { lat: 47.0985, lon: 11.6845, accuracy_m: 20.0 }));
+    let you = scene.frame(0.016, 400.0, 800.0).you.expect("said where it is");
+    assert!(you.on_land);
+    assert!(you.radius > 0.0, "a ring for how far off it may be: {you:?}");
+
+    // The camera looks at it: it's then in the middle of the picture.
+    assert!(scene.orbit_look_at(47.0985, 11.6845));
+    assert!(!scene.frame(0.016, 400.0, 800.0).still, "on its way there");
+    let mut frame = scene.frame(0.016, 400.0, 800.0);
+    for _ in 0..200 {
+        frame = scene.frame(0.016, 400.0, 800.0);
+    }
+    let you = frame.you.unwrap();
+    assert!(you.in_view && !you.hidden, "{you:?}");
+    assert!((you.x - 200.0).abs() < 2.0 && (you.y - 400.0).abs() < 2.0, "in the middle: {you:?}");
+    assert!(scene.frame(0.016, 400.0, 800.0).still, "there, and still");
+
+    // Vienna is far off the land: nothing to look at, and no dot.
+    assert!(!scene.orbit_look_at(48.2082, 16.3738));
+    scene.set_you(Some(You { lat: 48.2082, lon: 16.3738, accuracy_m: 20.0 }));
+    let you = scene.frame(0.016, 400.0, 800.0).you.unwrap();
+    assert!(!you.on_land && !you.in_view);
+
+    scene.set_you(None);
+    assert!(scene.frame(0.016, 400.0, 800.0).you.is_none());
+}
+
+#[test]
+fn a_finger_on_the_land_stops_the_camera_on_its_way() {
+    let scene = hintertux();
+    scene.frame(0.016, 400.0, 800.0);
+    assert!(scene.orbit_look_at(47.0985, 11.6845));
+    scene.orbit_pan(10.0, 0.0, 800.0);
+    scene.frame(0.016, 400.0, 800.0);
+    assert!(scene.frame(0.016, 400.0, 800.0).still, "no longer gliding");
+}
+
+#[test]
+fn a_day_has_no_phone_on_it() {
+    use trailrider_ffi::You;
+    let day = scene("hintertux.gpx", "ski", World::Cartoon);
+    day.set_you(Some(You { lat: 47.0985, lon: 11.6845, accuracy_m: 20.0 }));
+    assert!(day.frame(0.016, 400.0, 800.0).you.is_none());
+    assert!(!day.orbit_look_at(47.0985, 11.6845));
+}

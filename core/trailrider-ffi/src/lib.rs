@@ -28,7 +28,7 @@ pub use realistic::{DetailTile, detail_tile};
 pub use resort::{ResortFound, ResortLoader};
 pub use scene::{
     Daylight, FigureInfo, Frame, Ground, LabelKind, LabelLayers, MeshLayer, MovingLayer, PaceSetting, Picked, PickedKind, PisteMap,
-    PisteShape, Run, Scene, ScreenLabel, Sizing, StreetPicture, Terrain, World,
+    PisteShape, Run, Scene, ScreenLabel, Sizing, StreetPicture, Terrain, World, You, YouOnScreen,
 };
 
 uniffi::setup_scaffolding!();
