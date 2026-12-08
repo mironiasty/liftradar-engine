@@ -7,7 +7,8 @@ import SwiftUI
 /// closer there, a two-finger tap further. The core keeps the camera (Scene's orbit_* calls); this only hands it
 /// the fingers, in points. A tap asks the core what is under it (Scene's pick: a lift or a piste, or nothing) and
 /// tells `onPick` on the main thread (the core marks it in the scene till another tap, or `unpick`). The names
-/// each frame has (Frame's labels: places', lifts', pistes', as `set_labels` says) are written over the land.
+/// each frame has (Frame's labels: places', lifts', pistes', as `set_labels` says) are written over the land, and
+/// over them the phone's dot where `set_you` says it is (Frame's you), as a map draws it.
 /// With a mouse or a trackpad (an iPad's, or a Mac running the iPad app): a drag moves the land, a scroll (the wheel,
 /// two fingers on the trackpad) zooms where the pointer is, the trackpad's pinch and twist as the fingers', and a
 /// drag with ⌥ or the right button turns the view round and tips it. On a keyboard the arrows move the land, + and −
@@ -177,8 +178,16 @@ struct OrbitPreview: UIViewRepresentable {
                 if let view, view.preferredFramesPerSecond != fps {
                     if Thread.isMainThread { view.preferredFramesPerSecond = fps } else { DispatchQueue.main.async { view.preferredFramesPerSecond = fps } }
                 }
-                let labels = f.labels
-                if Thread.isMainThread { names?.labels = labels } else { DispatchQueue.main.async { names?.labels = labels } }
+                let (labels, you) = (f.labels, f.you)
+                if Thread.isMainThread {
+                    names?.labels = labels
+                    names?.you = you
+                } else {
+                    DispatchQueue.main.async {
+                        names?.labels = labels
+                        names?.you = you
+                    }
+                }
                 guard !drawn else { return }
                 drawn = true
                 DispatchQueue.main.async { onDrawn?() }
@@ -286,6 +295,11 @@ final class MapLabelsView: UIView {
         didSet { if labels != oldValue { setNeedsDisplay() } }
     }
 
+    /// The phone's place on the picture (Frame's you), its dot drawn over the names.
+    var you: YouOnScreen? {
+        didSet { if you != oldValue { setNeedsDisplay() } }
+    }
+
     override init(frame: CGRect) {
         super.init(frame: frame)
         isOpaque = false
@@ -354,6 +368,32 @@ final class MapLabelsView: UIView {
             }
             text.draw(at: CGPoint(x: box.minX + lead + before, y: box.minY + 2), withAttributes: attributes)
         }
+        if let you, you.onLand, you.inView { Self.drawYou(you, in: bounds) }
+    }
+
+    /// The phone's dot's blue, as the 2D map's.
+    private static let youBlue = UIColor(red: 0x1A / 255, green: 0x73 / 255, blue: 0xE8 / 255, alpha: 1)
+
+    /// The phone's dot: blue on a white edge, in a pale blue ring as wide as its location may be off, as a map draws
+    /// it; faded behind a hill.
+    private static func drawYou(_ you: YouOnScreen, in bounds: CGRect) {
+        let c = CGPoint(x: CGFloat(you.x), y: CGFloat(you.y))
+        let circle = { (radius: CGFloat) in UIBezierPath(ovalIn: CGRect(x: c.x - radius, y: c.y - radius, width: 2 * radius, height: 2 * radius)) }
+        let (dot, edge): (CGFloat, CGFloat) = (6, 2.5)
+        let alpha: CGFloat = you.hidden ? 0.45 : 1
+        let ring = min(CGFloat(you.radius), max(bounds.width, bounds.height))
+        if ring > dot + edge {
+            youBlue.withAlphaComponent(0.15 * alpha).setFill()
+            circle(ring).fill()
+            youBlue.withAlphaComponent(0.35 * alpha).setStroke()
+            circle(ring).stroke()
+        }
+        UIColor(white: 0, alpha: 0.25 * alpha).setFill()
+        circle(dot + edge + 1).fill()
+        UIColor(white: 1, alpha: alpha).setFill()
+        circle(dot + edge).fill()
+        youBlue.withAlphaComponent(alpha).setFill()
+        circle(dot).fill()
     }
 
     /// liftradar's 2D map's station colours (its ski style's station-open, station-closed, station-closed-fill).
