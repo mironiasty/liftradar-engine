@@ -4,7 +4,8 @@
 // only, lit as the land is. A pass a draw: `flat` 1 draws the outline or halo in `flatColor`.
 //
 // A vertex is 4 vec4 (attributes 0 to 3): position + stretch, normal + bone, r g b + tint, outline
-// direction. A model's instance (4, 5): position + yaw, pitch + stretch + size. A figure's: position
+// direction. A model's instance (4, 5): position + yaw, pitch + stretch + size + status (a lift station's:
+// 0 none, 1 open, 2 closed, painting its tinted parts, the canopy, in the 2D map's colours). A figure's: position
 // + yaw, its jacket; its bones in `bones`, a row an instance, 4 texels (columns) a bone.
 
 // #include look.wgsl
@@ -65,8 +66,16 @@ fn meshVertex(vertex: Vertex, @location(4) one: vec4f, @location(5) two: vec4f) 
   var out: ModelOut;
   out.pos = model.viewProj * vec4f(world, 1.0);
   out.normal = turn(vertex.normal.xyz, one.w, two.x);
-  out.color = vertex.paint.xyz;
+  out.color = stationPaint(vertex.paint, two.w);
   return out;
+}
+
+/// A vertex's colour, or on a tinted one (a station's canopy) its lift's status: open or closed.
+fn stationPaint(paint: vec4f, status: f32) -> vec3f {
+  if (paint.w < 0.5 || status < 0.5) {
+    return paint.xyz;
+  }
+  return select(LIFT_STATION_OPEN, LIFT_STATION_CLOSED, status > 1.5);
 }
 
 fn bone(instance: u32, b: u32) -> mat4x4f {

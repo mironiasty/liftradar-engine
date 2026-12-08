@@ -139,6 +139,17 @@ impl SkiTiles {
         Ok(ski::resort_view(&self.data, &place, margin_m).map(|view| to_json(&view)))
     }
 
+    /// `resortView`, each lift with its status from liftradar's details files (`json/<country>/<id>.details.json`:
+    /// the resort's and its linked area's members'), as ResortView::set_details reads them: the lifts' `open`.
+    #[wasm_bindgen(js_name = resortViewWithDetails)]
+    pub fn resort_view_with_details(&self, place: &str, margin_m: f64, details: Vec<String>) -> Result<Option<String>, JsError> {
+        let place: ski::ResortPlace = serde_json::from_str(place).map_err(|e| JsError::new(&e.to_string()))?;
+        Ok(ski::resort_view(&self.data, &place, margin_m).map(|mut view| {
+            view.set_details(&details);
+            to_json(&view)
+        }))
+    }
+
     /// What the day is recognised as on these tiles.
     pub fn recognise(&self, meta: &str, samples: &[f32], altitude: &[f32]) -> Result<SkiRecognition, JsError> {
         let day = day_of(meta, samples, altitude)?;

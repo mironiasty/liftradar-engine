@@ -12,7 +12,8 @@ import type { FigureFrame, LiftType, Mark, Pine, Pylon, Stage, Station, Vec3 } f
 
 const FLOATS = 8;
 
-export type Instance = { at: Vec3; yaw: number; pitch?: number; stretch?: number; size?: number };
+/** `status`: a lift station's, painting its canopy (models.wgsl): 0 none, 1 open, 2 closed. */
+export type Instance = { at: Vec3; yaw: number; pitch?: number; stretch?: number; size?: number; status?: number };
 
 /** `unit` is world metres per model unit, or how to find it on each frame. */
 export function createMeshLayer(
@@ -35,8 +36,8 @@ export function createMeshLayer(
     clear() {
       count = 0;
     },
-    add({ at, yaw, pitch = 0, stretch = 0, size = 1 }: Instance) {
-      if (count * FLOATS < data.length) data.set([...at, yaw, pitch, stretch, size, 0], count++ * FLOATS);
+    add({ at, yaw, pitch = 0, stretch = 0, size = 1, status = 0 }: Instance) {
+      if (count * FLOATS < data.length) data.set([...at, yaw, pitch, stretch, size, status], count++ * FLOATS);
     },
     upload() {
       device.queue.writeBuffer(instances, 0, data);
@@ -199,8 +200,8 @@ export function createLiftStage(
       pylons.forEach(({ foot, top, yaw, pitch }) => {
         pylonLayer.add({ at: top, yaw, pitch, stretch: (top[1] - foot[1]) / unit - LOOK.lift3d.cableHeight });
       });
-      stations.forEach(({ at, yaw, pitch, middle }) => {
-        (middle ? middleLayer : stationLayer).add({ at, yaw, pitch });
+      stations.forEach(({ at, yaw, pitch, middle, status }) => {
+        (middle ? middleLayer : stationLayer).add({ at, yaw, pitch, status });
       });
       if (cable.length) {
         const cableLayer = createMeshLayer(root, cableLoop(cable, kit.rope), 1, unit, depthFormat);

@@ -42,6 +42,9 @@ pub(super) struct TileLift {
     pub osm: Option<String>,
     #[serde(default)]
     pub lr: Option<String>,
+    /// The lift in a liftradar resort's details file, `<country>/<id>/<item id>`, for its status.
+    #[serde(default)]
+    pub item: Option<String>,
     /// operating, disused or abandoned (the tiles leave out the ones not built yet).
     #[serde(default)]
     pub status: Option<String>,
@@ -74,6 +77,8 @@ pub struct SkiLift {
     pub osm: Option<String>,
     /// The liftradar resort, <country>/<id>.
     pub lr: Option<String>,
+    /// The lift in a liftradar resort's details file, `<country>/<id>/<item id>`.
+    pub item: Option<String>,
     /// operating, disused or abandoned.
     pub status: Option<String>,
     pub areas: Vec<usize>,
@@ -346,6 +351,14 @@ pub struct ResortLift {
     pub path: Vec<Point2>,
     #[serde(flatten)]
     pub facts: LiftFacts,
+    /// The lifts in liftradar resorts' details files, `<country>/<id>/<item id>`, for its status: its own,
+    /// and those of the twins and pieces drawn as it (two gondolas side by side are drawn as one).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<String>,
+    /// Running (true: any of its items runs) or not (false: all of them are known not to), as its
+    /// resort's details file says (ResortView::set_details); none where it doesn't say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open: Option<bool>,
 }
 
 /// What the map says of a lift for a page to show when it's picked (a resort seen on its own):

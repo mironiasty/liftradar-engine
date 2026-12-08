@@ -91,6 +91,7 @@ const scale = document.querySelector<HTMLElement>('#scale')!;
 function write(labels: ScreenLabel[]) {
   written.innerHTML = labels
     .map((l) => {
+      if (l.kind === 'station') return `<div class="station ${l.open ? 'open' : 'closed'}" style="left:${l.x}px;top:${l.y}px"></div>`;
       const before =
         l.kind === 'lift'
           ? icon(l.liftType)
@@ -133,15 +134,24 @@ menu.addEventListener('change', (e) => {
 });
 
 let view: ReturnType<typeof createResortViewer> | null = null;
-const show = () => {
+// The resort's statuses from liftradar.eu (its details file), for the stations' canopies; ?details=0 without.
+const details =
+  q.get('details') === '0'
+    ? Promise.resolve(null)
+    : fetch(`https://liftradar.eu/json/${resort}.details.json`)
+        .then((r) => (r.ok ? r.text() : null))
+        .catch(() => null);
+const show = async () => {
   view?.destroy();
   written.innerHTML = '';
   // A canvas keeps the GPU context it was configured with: a fresh one for each build.
   const fresh = canvas.cloneNode() as HTMLCanvasElement;
   document.querySelector('canvas')!.replaceWith(fresh);
   document.title = 'Ośrodek w 3D';
+  const file = await details;
   view = createResortViewer(fresh, {
     resort,
+    ...(file ? { details: [file] } : {}),
     liftM: values.lift,
     treeM: values.tree,
     pylonM: values.pylon,

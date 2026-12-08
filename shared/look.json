@@ -237,7 +237,9 @@
     "shoe": "#c2530f"
   },
   "lift": {
-    "cable": "#3f4046"
+    "cable": "#3f4046",
+    "stationOpen": "#15803d",
+    "stationClosed": "#b91c1c"
   },
   "models": {
     "snow": "#fafcff",

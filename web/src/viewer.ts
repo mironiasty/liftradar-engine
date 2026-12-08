@@ -14,6 +14,11 @@ export interface MountOptions {
   resort: string;
   /** The site the ski tiles come from: https://tiles.liftradar.eu when unset. */
   base?: string;
+  /**
+   * liftradar's details files (`json/<country>/<id>.details.json`: the resort's and its linked area's
+   * members'), as text: a running lift's stations get a green canopy, a closed one's red. Unset: as before.
+   */
+  details?: string[];
   onStatus?(status: ResortStatus): void;
   /**
    * Once ready: the resort's name as the tiles have it, how many lifts and pistes are drawn, whether
@@ -94,6 +99,7 @@ export function mountResort(canvas: HTMLCanvasElement, options: MountOptions): M
   const view = createResortViewer(canvas, {
     resort: options.resort,
     ...(options.base ? { base: options.base } : {}),
+    ...(options.details ? { details: options.details } : {}),
     onStatus: (status) => options.onStatus?.(status),
     onInfo: ({ name, lifts, pistes, towns, daylight }) => options.onInfo?.({ name, lifts, pistes, towns, daylight }),
     ...(options.labels ? { labels: options.labels } : {}),

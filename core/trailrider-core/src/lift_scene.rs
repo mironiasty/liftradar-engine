@@ -259,6 +259,26 @@ pub struct Station {
     /// Of a lift ridden that day: the wide view frames it. The resort's other lifts it doesn't.
     #[serde(skip)]
     pub ridden: bool,
+    /// Its lift's status, painting its canopy: STATION_UNKNOWN, STATION_OPEN or STATION_CLOSED.
+    #[serde(default, skip_serializing_if = "is_first")]
+    pub status: u8,
+}
+
+/// A station's status (Station::status): its lift's not known, running, or not.
+pub const STATION_UNKNOWN: u8 = 0;
+pub const STATION_OPEN: u8 = 1;
+pub const STATION_CLOSED: u8 = 2;
+
+/// A station's status from its lifts' (one at an end, two in a middle station): open where any runs,
+/// closed where all are known closed, else not known.
+fn station_status(open: &[Option<bool>]) -> u8 {
+    if open.contains(&Some(true)) {
+        STATION_OPEN
+    } else if !open.is_empty() && open.iter().all(|o| *o == Some(false)) {
+        STATION_CLOSED
+    } else {
+        STATION_UNKNOWN
+    }
 }
 
 /// A model standing on its own on a resort's land: where a lift goes on past its edge (LIFT_EXIT),
@@ -366,6 +386,8 @@ struct Line {
     tunnel: bool,
     /// Which of meta.resort_lifts it is, for one of the resort's lifts nobody rode (standing_lines).
     resort: Option<usize>,
+    /// Running or not, as that lift's resort says (ResortLift::open); none where it doesn't say.
+    open: Option<bool>,
 }
 
 /// A line that bends, in local units: its points, and how far along it each is, 0 to 1.
@@ -1272,6 +1294,7 @@ fn standing_lines(meta: &DayMeta, ridden: &[Line], land: &Land, centre: Point, g
                 path: lift.path.clone(),
                 tunnel: false,
                 resort: Some(index),
+                open: lift.open,
             }
         })
         .collect()
@@ -1321,6 +1344,7 @@ fn matched_line(rides: &[Ride], group: Vec<usize>, m: &RecognisedLift) -> Line {
         path: m.path.clone(),
         tunnel: false,
         resort: None,
+        open: None,
         group,
     }
 }
@@ -1356,6 +1380,7 @@ fn fitted_line(rides: &[Ride], group: Vec<usize>) -> Line {
         path: Vec::new(),
         tunnel: false,
         resort: None,
+        open: None,
         group,
     }
 }
@@ -1394,6 +1419,7 @@ fn place_middle_stations(lines: &mut [Line], place: &Place) -> Vec<Station> {
             kind: lines[lower].kind,
             variant: lines[lower].variant,
             ridden: !lines[lower].group.is_empty() || !lines[upper].group.is_empty(),
+            status: station_status(&[lines[lower].open, lines[upper].open]),
         });
     }
     stations
@@ -1431,6 +1457,7 @@ fn rig_lifts(lines: &[Line], rides: &mut [Ride], place: &Place, stations: &mut V
                 kind: line.kind,
                 variant: line.variant,
                 ridden: !line.group.is_empty(),
+                status: station_status(&[line.open]),
             });
         }
         if !line.middle_top {
@@ -1442,6 +1469,7 @@ fn rig_lifts(lines: &[Line], rides: &mut [Ride], place: &Place, stations: &mut V
                 kind: line.kind,
                 variant: line.variant,
                 ridden: !line.group.is_empty(),
+                status: station_status(&[line.open]),
             });
         }
         // A shuttle's cars, the first at 0 and the second at 0.5.
@@ -1694,6 +1722,15 @@ fn progress_of(rides: &[Ride], lifts: &[Lift], s: &[f32]) -> Vec<Vec<f64>> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_station_is_open_where_any_lift_runs_and_closed_where_all_are_known_closed() {
+        assert_eq!(station_status(&[Some(true)]), STATION_OPEN);
+        assert_eq!(station_status(&[Some(false), Some(true)]), STATION_OPEN);
+        assert_eq!(station_status(&[Some(false), Some(false)]), STATION_CLOSED);
+        assert_eq!(station_status(&[Some(false), None]), STATION_UNKNOWN);
+        assert_eq!(station_status(&[None]), STATION_UNKNOWN);
+    }
+
     fn shuttle(length: f64, wait: f64) -> Lift {
         Lift {
             kind: LiftKind::Tram,
@@ -1776,6 +1813,7 @@ mod tests {
             path: Vec::new(),
             tunnel: false,
             resort: None,
+            open: None,
         };
         let (lift, _) = lift_on(&line, &[], &place);
         let reach = carrier_reach(LiftKind::Gondola, 3) * sizes.px_m;

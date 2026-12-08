@@ -93,6 +93,16 @@ impl ResortLoader {
         *self.prepared() = Some(Prepared { view, builder, town: Town::default() });
         Ok(found)
     }
+    /// The lifts' statuses from liftradar's details files (`json/<country>/<id>.details.json`: the resort's
+    /// and its linked area's members'), as fetched, for the scene to build: a running lift's stations
+    /// with a green canopy, a closed one's red (ResortView::set_details). Before `scene`; without it, or
+    /// for a lift the files don't list, the stations are as they've always been.
+    pub fn provide_details(&self, files: Vec<String>) -> Result<(), CoreError> {
+        let mut prepared = self.prepared();
+        let p = prepared.as_mut().ok_or_else(|| CoreError::Usage { detail: "provide_details before prepare".into() })?;
+        p.view.set_details(&files);
+        Ok(())
+    }
 
     /// The elevation tiles still wanted, once prepared. Fetch each, decode it, `provide_height` it,
     /// and ask again: an empty tile asks for the one above it.

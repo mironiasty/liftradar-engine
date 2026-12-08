@@ -7,13 +7,16 @@
 // piste's is moved up or down a line instead (left out only where no line is free), so at a zoom where
 // they show, all of them do. A name isn't repeated close by.
 // A trial (liftradar's lift and piste names on the 3D map): only the web has it yet.
+// Each station of a lift whose status the details files give has its mark too ('station', no name): a
+// green dot or a red ring with ×, at every zoom, first (under the names), never moved or left out for them:
+// the names move off them instead.
 
 import type { PisteColour } from '../animation-api';
 import { FOVY, projectToScreen } from './orbit.ts';
 import type { Vec3 } from './stage.ts';
 import type { TownLabel } from './towns.ts';
 
-export type LabelKind = 'place' | 'lift' | 'piste';
+export type LabelKind = 'place' | 'lift' | 'piste' | 'station';
 
 /** Which names are written. */
 export type LabelLayers = { places: boolean; lifts: boolean; pistes: boolean };
@@ -36,13 +39,25 @@ export type MapLabel = {
   liftType?: string;
   /** A piste's colour on the signs. */
   colour?: PisteColour;
+  /** A station's: its lift runs (true) or doesn't (false). */
+  open?: boolean;
 };
 
 /** A name to write this frame, centred at `x, y` on the canvas (CSS pixels); `major` for a village or bigger. */
-export type ScreenLabel = { kind: LabelKind; name: string; x: number; y: number; major: boolean; liftType?: string; colour?: PisteColour };
+export type ScreenLabel = {
+  kind: LabelKind;
+  name: string;
+  x: number;
+  y: number;
+  major: boolean;
+  liftType?: string;
+  colour?: PisteColour;
+  /** A station's mark: its lift runs (true) or doesn't (false). */
+  open?: boolean;
+};
 
 /** Written this far over where it stands, so a fold of the land in front doesn't hide it. */
-const RISE_M: Record<LabelKind, number> = { place: 30, lift: 12, piste: 8 };
+const RISE_M: Record<LabelKind, number> = { place: 30, lift: 12, piste: 8, station: 14 };
 /** Steps of the way to the eye tested against the land. */
 const STEPS = 40;
 /** At most this many names at once. */
@@ -53,7 +68,9 @@ const FAR = 4;
 const NUDGE = [0, -22, 22, -44, 44];
 /** A name isn't written twice this close (pixels): a piste in many pieces, a lift's two sections. */
 const REPEAT_PX = 220;
-const ORDER: Record<LabelKind, number> = { place: 0, lift: 1, piste: 2 };
+/** Half the room a station's mark takes, which the names keep off (it's drawn 12 across). */
+const STATION_HALF_PX = 7;
+const ORDER: Record<LabelKind, number> = { station: 0, place: 1, lift: 2, piste: 3 };
 /** How far a place's name is written, by its size: a hamlet's nearer, a town's further. */
 const PLACE_REACH = [0.8, 2, 4, 4];
 
@@ -131,6 +148,7 @@ export function screenLabels(
     place: layers.places,
     lift: layers.lifts && metresPerPx < zoom.lifts,
     piste: layers.pistes && metresPerPx < zoom.pistes,
+    station: true,
   };
   // How far the camera's target is: metresPerPx × the canvas's height across, seen at FOVY.
   const distance = (metresPerPx * h) / (2 * Math.tan(FOVY / 2));
@@ -154,8 +172,15 @@ export function screenLabels(
   seen.sort((a, b) => ORDER[a.label.kind] - ORDER[b.label.kind] || b.label.rank - a.label.rank || a.far - b.far);
   const boxes: [number, number, number, number][] = [];
   const out: ScreenLabel[] = [];
+  let marks = 0;
   for (const { label, x: where, y: at } of seen) {
     const { kind, name } = label;
+    if (kind === 'station') {
+      out.push({ kind, name: '', x: where, y: at, major: false, ...(label.open !== undefined ? { open: label.open } : {}) });
+      boxes.push([where - STATION_HALF_PX, at - STATION_HALF_PX, where + STATION_HALF_PX, at + STATION_HALF_PX]);
+      marks++;
+      continue;
+    }
     const major = kind !== 'place' || label.rank > 0;
     if (out.some((o) => o.name === name && Math.hypot(o.x - where, o.y - at) < REPEAT_PX)) continue;
     // The pill's half width: the text, its padding, and a lift's picture or a piste's dot before it.
@@ -181,7 +206,7 @@ export function screenLabels(
       ...(label.liftType ? { liftType: label.liftType } : {}),
       ...(label.colour ? { colour: label.colour } : {}),
     });
-    if (out.length >= MOST) break;
+    if (out.length - marks >= MOST) break;
   }
   return out;
 }

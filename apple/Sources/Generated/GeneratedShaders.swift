@@ -1762,6 +1762,23 @@ metal::float3 turnYaw(
     return metal::float3((v_1.x * metal::cos(yaw_1)) + (v_1.z * metal::sin(yaw_1)), v_1.y, (v_1.z * metal::cos(yaw_1)) - (v_1.x * metal::sin(yaw_1)));
 }
 
+metal::float3 stationPaint(
+    metal::float4 paint,
+    float status
+) {
+    bool local = {};
+    if (!((paint.w < 0.5))) {
+        local = status < 0.5;
+    } else {
+        local = true;
+    }
+    bool _e11 = local;
+    if (_e11) {
+        return paint.xyz;
+    }
+    return (status > 1.5) ? metal::float3(0.7254902, 0.10980392, 0.10980392) : metal::float3(0.08235294, 0.5019608, 0.23921569);
+}
+
 metal::float4x4 bone(
     uint instance,
     uint b,
@@ -1778,7 +1795,7 @@ metal::float4x4 bone(
 struct meshVertexInput {
     metal::float4 position [[attribute(0)]];
     metal::float4 normal_1 [[attribute(1)]];
-    metal::float4 paint [[attribute(2)]];
+    metal::float4 paint_1 [[attribute(2)]];
     metal::float4 outward [[attribute(3)]];
     metal::float4 one [[attribute(4)]];
     metal::float4 two [[attribute(5)]];
@@ -1792,23 +1809,24 @@ vertex meshVertexOutput meshVertex(
   meshVertexInput varyings [[stage_in]]
 , constant ModelParams& model [[buffer(0)]]
 ) {
-    const Vertex vertex_ = { varyings.position, varyings.normal_1, varyings.paint, varyings.outward };
+    const Vertex vertex_ = { varyings.position, varyings.normal_1, varyings.paint_1, varyings.outward };
     const auto one = varyings.one;
     const auto two = varyings.two;
     ModelOut out = {};
     metal::float4 p = vertex_.position;
     float _e16 = model.grow;
-    metal::float3 local = (metal::float3(vertex_.position.x, vertex_.position.y - (vertex_.position.w * two.y), vertex_.position.z) + (vertex_.outward.xyz * _e16)) * two.z;
-    metal::float3 _e24 = turn(local, one.w, two.x);
+    metal::float3 local_1 = (metal::float3(vertex_.position.x, vertex_.position.y - (vertex_.position.w * two.y), vertex_.position.z) + (vertex_.outward.xyz * _e16)) * two.z;
+    metal::float3 _e24 = turn(local_1, one.w, two.x);
     float _e27 = model.unit;
     metal::float3 world = one.xyz + (_e24 * _e27);
     metal::float4x4 _e34 = model.viewProj;
     out.pos = _e34 * metal::float4(world, 1.0);
     metal::float3 _e43 = turn(vertex_.normal.xyz, one.w, two.x);
     out.normal = _e43;
-    out.color = vertex_.paint.xyz;
-    ModelOut _e47 = out;
-    const auto _tmp = _e47;
+    metal::float3 _e47 = stationPaint(vertex_.paint, two.w);
+    out.color = _e47;
+    ModelOut _e48 = out;
+    const auto _tmp = _e48;
     return meshVertexOutput { _tmp.pos, _tmp.normal, _tmp.color };
 }
 
@@ -1820,7 +1838,7 @@ uint naga_f2u32(float value) {
 struct figureVertexInput {
     metal::float4 position [[attribute(0)]];
     metal::float4 normal_1 [[attribute(1)]];
-    metal::float4 paint [[attribute(2)]];
+    metal::float4 paint_1 [[attribute(2)]];
     metal::float4 outward [[attribute(3)]];
     metal::float4 one_1 [[attribute(4)]];
     metal::float4 jacket [[attribute(5)]];
@@ -1836,7 +1854,7 @@ vertex figureVertexOutput figureVertex(
 , constant ModelParams& model [[buffer(0)]]
 , metal::texture2d<float, metal::access::sample> bones [[texture(0)]]
 ) {
-    const Vertex vertex_1 = { varyings_1.position, varyings_1.normal_1, varyings_1.paint, varyings_1.outward };
+    const Vertex vertex_1 = { varyings_1.position, varyings_1.normal_1, varyings_1.paint_1, varyings_1.outward };
     const auto one_1 = varyings_1.one_1;
     const auto jacket = varyings_1.jacket;
     ModelOut out_1 = {};
@@ -1854,8 +1872,8 @@ vertex figureVertexOutput figureVertex(
     metal::float3 outward = (_e9 * metal::float4(vertex_1.outward.xyz, 0.0)).xyz;
     float _e59 = model.grow;
     float _e62 = model.inkPx;
-    metal::float3 local_1 = posed + (outward * metal::max(_e59, _e62 * unitsPerPx));
-    metal::float3 _e69 = turnYaw(local_1, one_1.w);
+    metal::float3 local_2 = posed + (outward * metal::max(_e59, _e62 * unitsPerPx));
+    metal::float3 _e69 = turnYaw(local_2, one_1.w);
     float _e72 = model.unit;
     metal::float3 world_1 = one_1.xyz + (_e69 * (_e72 * grow));
     metal::float4x4 _e80 = model.viewProj;

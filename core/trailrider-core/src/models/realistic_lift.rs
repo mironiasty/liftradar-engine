@@ -206,10 +206,13 @@ fn draw_terminal_of(s: Shapes, z0: f64, z1: f64, wheels: &[f64], gap: f64) {
     for side in [-1.0, 1.0] {
         s.bx([side * half - 0.8, 0.0, back + 1.0], [side * half + 0.8, y + 4.0, back + 2.6], "liftSteel", 0.3);
     }
-    // The canopy: a shallow sloping slab of grey metal, its edge darker, a little snow on it.
+    // The canopy: a shallow sloping slab of grey metal, its edge darker, a little snow on it. All three
+    // tinted: a lift with a status paints them in it (open or closed), the snow too, as it's what's seen from above.
+    s.tint(true);
     s.bx_tilt([-half - 1.0, y + 4.0, back], [half + 1.0, y + 6.2, front], "liftCanopy", 0.6, 0.04);
     s.bx([-half - 1.2, y + 3.6, front - 0.6], [half + 1.2, y + 4.4, front + 0.4], "liftDark", 0.2);
     s.bx([-half + 1.0, y + 6.0, back + 2.0], [half - 1.0, y + 6.7, front - 2.0], "snow", 0.5);
+    s.tint(false);
     // The operator's booth, glazed on three sides.
     let (bx0, bx1) = (16.0 + more, 24.0 + more);
     let (bz0, bz1) = (z0 + 2.0, z0 + 10.0);
