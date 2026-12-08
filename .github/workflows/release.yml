@@ -1,0 +1,75 @@
+name: Release
+
+# A release of the engine, v<version>, made by tools/release.sh on a Mac runner (the iPhone build needs one):
+# Actions → Release → Run workflow on main, with the version. The script checks the commit is on main and the
+# tag is new, builds the iPhone, Android and web engines and uploads them as a GitHub release.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version, e.g. 0.2.0 (the tag is v<version>)"
+        required: true
+        type: string
+      dry_run:
+        description: "Build only, upload the files as the run's artifact instead of a release"
+        type: boolean
+        default: false
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      NDK_VERSION: "27.1.12297006"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Rust
+        working-directory: core
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+          key: release
+      - id: bindgen
+        run: echo "version=$(grep -A1 '^name = "wasm-bindgen"$' core/Cargo.lock | sed -n 's/version = "\(.*\)"/\1/p')" >> "$GITHUB_OUTPUT"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@${{ steps.bindgen.outputs.version }},cargo-ndk
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Android NDK
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" >/dev/null
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
+        run: tools/release.sh "$VERSION" $DRY_RUN
+
+      - if: inputs.dry_run
+        uses: actions/upload-artifact@v4
+        with:
+          name: engine-${{ inputs.version }}
+          path: dist/
+          retention-days: 7
