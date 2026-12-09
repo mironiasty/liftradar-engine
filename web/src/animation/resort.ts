@@ -55,9 +55,14 @@ export interface ResortViewOptions {
   marginM?: number;
   /**
    * liftradar's details files (`json/<country>/<id>.details.json`, the resort's and its linked area's
-   * members'), as text: each lift's stations then have a green canopy where it runs, red where it doesn't.
+   * members'), as text: each lift's stations then have a green ball and roof where it runs, red where it doesn't.
    */
   details?: string[];
+  /**
+   * The resorts liftradar says are closed (`<country>/<id>`), of the resort and its linked area's members: every
+   * lift of theirs is closed whatever its details file says, red and standing still.
+   */
+  closed?: string[];
   /** Seen from this high, in radians above the ground. */
   pitch?: number;
   /** The camera this many times as far as the whole resort needs: below 1 closer in. */
@@ -147,7 +152,13 @@ const on = (site: string | undefined) => (url: string) =>
   site && url.startsWith(TILES) ? site.replace(/\/$/, '') + url.slice(TILES.length) : url;
 
 /** The resort found in resorts.geojson, and what the core makes of it on the tiles under it, from `site`. */
-async function loadResort(id: string, marginM: number, site?: string, details?: string[]): Promise<ResortViewData> {
+async function loadResort(
+  id: string,
+  marginM: number,
+  site?: string,
+  details: string[] = [],
+  closed: string[] = [],
+): Promise<ResortViewData> {
   const at = on(site);
   const base = at(core.skiBase());
   const meta = await json<{ build: string; resorts: string; attribution: string }>(at(core.skiMetaUrl()));
@@ -160,7 +171,8 @@ async function loadResort(id: string, marginM: number, site?: string, details?: 
   const texts = await Promise.all(urls.map(async (url) => (await (await fetched(url))?.text()) ?? ''));
   const tiles = core.mergeSkiTiles(meta.attribution, texts);
   try {
-    const view = details?.length ? tiles.resortViewWithDetails(place, marginM, details) : tiles.resortView(place, marginM);
+    const view =
+      details.length || closed.length ? tiles.resortViewWithStatus(place, marginM, details, closed) : tiles.resortView(place, marginM);
     if (!view) throw new Error(`no outline for ${id}`);
     return JSON.parse(view) as ResortViewData;
   } finally {
@@ -185,7 +197,7 @@ export function createResortViewer(canvas: HTMLCanvasElement, options: ResortVie
     options.onStatus('tiles');
     const R = LOOK.resort;
     const liftM = options.liftM ?? R.liftM;
-    const resort = await loadResort(options.resort, options.marginM ?? R.marginM, options.base, options.details);
+    const resort = await loadResort(options.resort, options.marginM ?? R.marginM, options.base, options.details, options.closed);
     if (destroyed) return;
     // The towns round it, while the land loads (towns.ts); without them (offline, OpenFreeMap down) it's drawn bare.
     const townTiles = fetchTowns(resort.land).catch(() => null);

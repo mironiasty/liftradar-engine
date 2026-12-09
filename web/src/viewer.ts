@@ -19,6 +19,12 @@ export interface MountOptions {
    * members'), as text: a ball over each of a running lift's stations is green, a closed one's red. Unset: no balls.
    */
   details?: string[];
+  /**
+   * The resorts liftradar says are closed (`<country>/<id>`, its index's `status`), of the resort and its linked
+   * area's members: every lift of theirs is closed whatever its details file says, its balls red and its chairs
+   * standing still, as in the apps. Unset: each lift as its details file says.
+   */
+  closed?: string[];
   onStatus?(status: ResortStatus): void;
   /**
    * Once ready: the resort's name as the tiles have it, how many lifts and pistes are drawn, whether
@@ -100,6 +106,7 @@ export function mountResort(canvas: HTMLCanvasElement, options: MountOptions): M
     resort: options.resort,
     ...(options.base ? { base: options.base } : {}),
     ...(options.details ? { details: options.details } : {}),
+    ...(options.closed ? { closed: options.closed } : {}),
     onStatus: (status) => options.onStatus?.(status),
     onInfo: ({ name, lifts, pistes, towns, daylight }) => options.onInfo?.({ name, lifts, pistes, towns, daylight }),
     ...(options.labels ? { labels: options.labels } : {}),

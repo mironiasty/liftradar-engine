@@ -13,6 +13,12 @@ export interface MountOptions {
    * members'), as text: a ball over each of a running lift's stations is green, a closed one's red. Unset: no balls.
    */
   details?: string[];
+  /**
+   * The resorts liftradar says are closed (`<country>/<id>`, its index's `status`), of the resort and its linked
+   * area's members: every lift of theirs is closed whatever its details file says, its balls red and its chairs
+   * standing still, as in the apps. Unset: each lift as its details file says.
+   */
+  closed?: string[];
   /** Fetching the ski tiles, then the elevation tiles, then drawn; or why it couldn't be. */
   onStatus?(status: ResortStatus): void;
   /**
