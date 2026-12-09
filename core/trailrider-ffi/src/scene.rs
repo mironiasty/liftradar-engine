@@ -175,10 +175,12 @@ pub struct Frame {
     /// A resort on its own: the names to write over the land this frame (places', and lifts' and pistes'
     /// where `set_labels` turned them on, by the zoom), none on a day.
     pub labels: Vec<ScreenLabel>,
-    /// A resort on its own, close enough: the size of the pistes' names on the snow to draw (`ground_text`'s
-    /// glyphs of this em, metres; ground_names.rs); a piste whose name is on the snow at it has no pill in
-    /// `labels`. 0 on a day, further, or till the phone has asked for them.
-    pub ground_em: f32,
+    /// A resort on its own: the sizes of the pistes' names on the snow (`ground_text`'s glyphs' ems, metres),
+    /// and how much each shows this frame, 0 to 1 (at most two at once, crossfading as the zoom changes;
+    /// trailrider_core::ground_text::shown). A piste whose name is on the snow at the sizes shown has no pill
+    /// in `labels`. All 0 on a day, or till the phone has asked for them.
+    pub ground_ems: Vec<f32>,
+    pub ground_fades: Vec<f32>,
     /// A resort on its own: how many times what's marked (a picked lift or piste) has changed; when it isn't
     /// what it was the frame before, `picked_cables` and `picked_piste` say what's marked now. 0 on a day.
     pub marked: u32,
@@ -1359,7 +1361,8 @@ impl Scene {
                 live.hold.at(&self.places, sample, playing, clip_now * 1000.0)
             },
             labels: Vec::new(),
-            ground_em: 0.0,
+            ground_ems: Vec::new(),
+            ground_fades: Vec::new(),
             marked: 0,
             still: false,
             you: None,
@@ -1562,7 +1565,7 @@ impl Scene {
     }
 
     /// A resort on its own: its pistes' names on the snow, from the phone's font's glyphs (`atlas`, of
-    /// `piste_name_characters`), to upload once and draw with ground_text.wgsl at the frames' `ground_em`.
+    /// `piste_name_characters`), to upload once and draw with ground_text.wgsl as the frames' `ground_fades` say.
     /// From the next frame, the pistes written there have no pill. None on a day or with nothing to write.
     pub fn ground_text(&self, atlas: GlyphAtlas) -> Option<GroundText> {
         let r = self.resort.as_ref()?;
@@ -2097,13 +2100,12 @@ impl Scene {
         });
         let view = live.cam;
         // The pistes' names on the snow at the size this zoom has, and which labels they stand for.
-        let ground_em = if live.layers.pistes && !live.ground.is_empty() {
-            ground_names::ground_em(view.distance * 2.0 * (FOVY / 2.0).tan() / h)
+        let fades = if live.layers.pistes && !live.ground.is_empty() {
+            trailrider_core::ground_text::shown(view.distance * 2.0 * (FOVY / 2.0).tan() / h)
         } else {
-            0.0
+            [0.0; 3]
         };
-        let bit = ground_names::em_bit(ground_em);
-        let on_ground: Vec<usize> = live.ground.iter().enumerate().filter(|(_, b)| *b & bit != 0).map(|(k, _)| k).collect();
+        let on_ground = ground_names::on_ground(&live.ground, &fades);
         let still = live.glide.is_none() && live.fly.is_none() && (live.touched || r.turn == 0.0) && live.drawn == Some((view, w, h));
         live.drawn = Some((view, w, h));
         Frame {
@@ -2130,7 +2132,8 @@ impl Scene {
             playing: true,
             whereabout: -1,
             labels: screen_labels(r, &view, live.layers, w, h, live.wide_distance, &on_ground),
-            ground_em: ground_em as f32,
+            ground_ems: trailrider_core::ground_text::EMS_M.iter().map(|&e| e as f32).collect(),
+            ground_fades: fades.iter().map(|&f| f as f32).collect(),
             marked: live.marked,
             still,
             you: live.you.map(|you| you_on_screen(r, &view, you, w, h)),

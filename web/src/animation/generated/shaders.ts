@@ -2275,8 +2275,9 @@ export const GROUND_TEXT_WGSL = /* wgsl */ `
 // The pistes' names on the snow (the core's scene/ground_names.rs): a glyph an instance, draped on the land
 // as a small grid (GRID_U × GRID_V quads, 6 vertices each), its letter from the atlas's distance field,
 // white on an edge in its piste's colour, fading into the fog with the land. Each name is there twice,
-// reading each way, and at each size: an instance shows only at the frame's size (\`em\`) and only the way
-// that reads left to right on the picture; the rest fold away off the picture.
+// reading each way, and at each size: an instance shows as much as the frame's fade for its size (\`ems\`,
+// \`fades\`: at most two at once, crossfading) and only the way that reads left to right on the picture;
+// the rest fold away off the picture.
 //
 // An instance is 5 vec4 (attributes 0 to 4): its middle on the line and the way along (x, z, tx, tz); its
 // box round that, ems (u0, u1 along, v0, v1 up); its cell in the atlas (s0, t0, s1, t1); its edge's colour
@@ -2288,7 +2289,8 @@ struct GroundTextParams {
   spacing: f32, // metres between height points
   fogNear: f32,
   fogFar: f32,
-  em: f32, // the size shown, metres an em; 0 for none
+  ems: vec4f, // the sizes, metres an em (the core's ground_text::EMS_M), 0 past them
+  fades: vec4f, // how much each shows, 0 to 1
   spreadPx: f32, // atlas pixels from a glyph's edge to the field's 0 or 1
   emPx: f32, // atlas pixels an em
   edgeEm: f32, // how wide the edge round each letter is, ems
@@ -2364,9 +2366,13 @@ fn glyphVertex(
   out.fade = 0.0;
   let em = abs(paint.w);
   let back = paint.w < 0.0;
-  // Only the size shown, and only the way that reads left to right: the name's end right of its start.
+  // As much as its size shows, and only the way that reads left to right: the name's end right of its start.
+  let size = dot(text.fades, select(vec4f(0.0), vec4f(1.0), abs(text.ems - vec4f(em)) < vec4f(0.5)));
+  if (size <= 0.001) {
+    return out;
+  }
   let forward = acrossPicture(ends.z, ends.w) >= acrossPicture(ends.x, ends.y);
-  if (text.em <= 0.0 || abs(em - text.em) > 0.5 || forward == back) {
+  if (forward == back) {
     return out;
   }
   // This vertex's corner of its quad of the grid, 0 to 1 across the glyph's box.
@@ -2386,7 +2392,7 @@ fn glyphVertex(
   out.pos = vec4f(c.xy, c.z - 0.001 * c.w, c.w);
   // The atlas's rows go down: the box's top (f.y 1) is the cell's top (t0).
   out.uv = vec2f(mix(cell.x, cell.z, f.x), mix(cell.w, cell.y, f.y));
-  out.fade = 1.0 - smoothstep(text.fogNear, text.fogFar, length(world - text.eye));
+  out.fade = size * (1.0 - smoothstep(text.fogNear, text.fogFar, length(world - text.eye)));
   return out;
 }
 
@@ -2408,7 +2414,7 @@ fn glyphFragment(in: GlyphOut) -> @location(0) vec4f {
 
 /** `GroundTextParams` as the shaders read it. */
 export class GroundTextParams {
-  readonly data = new ArrayBuffer(112);
+  readonly data = new ArrayBuffer(160);
   private readonly f = new Float32Array(this.data);
   private readonly u = new Uint32Array(this.data);
   set viewProj(v: ArrayLike<number>) {
@@ -2426,23 +2432,26 @@ export class GroundTextParams {
   set fogFar(v: number) {
     this.f[21] = v;
   }
-  set em(v: number) {
-    this.f[22] = v;
+  set ems(v: ArrayLike<number>) {
+    for (let k = 0; k < 4; k++) this.f[24 + k] = v[k]!;
+  }
+  set fades(v: ArrayLike<number>) {
+    for (let k = 0; k < 4; k++) this.f[28 + k] = v[k]!;
   }
   set spreadPx(v: number) {
-    this.f[23] = v;
+    this.f[32] = v;
   }
   set emPx(v: number) {
-    this.f[24] = v;
+    this.f[33] = v;
   }
   set edgeEm(v: number) {
-    this.f[25] = v;
+    this.f[34] = v;
   }
   set lift(v: number) {
-    this.f[26] = v;
+    this.f[35] = v;
   }
   set n(v: number) {
-    this.u[27] = v;
+    this.u[36] = v;
   }
 }
 

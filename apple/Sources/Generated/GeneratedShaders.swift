@@ -2084,12 +2084,15 @@ struct GroundTextParams {
     float spacing;
     float fogNear;
     float fogFar;
-    float em;
+    char _pad5[8];
+    metal::float4 ems;
+    metal::float4 fades;
     float spreadPx;
     float emPx;
     float edgeEm;
     float lift;
     uint n;
+    char _pad12[12];
 };
 struct GlyphOut {
     metal::float4 pos;
@@ -2098,7 +2101,7 @@ struct GlyphOut {
     metal::packed_float3 edge;
     float fade;
 };
-struct type_11 {
+struct type_10 {
     metal::float2 inner[6];
 };
 constant uint GRID_U = 4u;
@@ -2206,59 +2209,51 @@ vertex glyphVertexOutput glyphVertex(
     const auto paint = varyings.paint;
     const auto ends = varyings.ends;
     GlyphOut out = {};
-    bool local = {};
-    bool local_1 = {};
     out.pos = metal::float4(2.0, 2.0, 2.0, 1.0);
     out.uv = metal::float2(0.0);
     out.edge = paint.xyz;
     out.fade = 0.0;
     float em = metal::abs(paint.w);
     bool back = paint.w < 0.0;
-    float _e27 = acrossPicture(ends.z, ends.w, text, heights);
-    float _e30 = acrossPicture(ends.x, ends.y, text, heights);
-    bool forward = _e27 >= _e30;
-    float _e34 = text.em;
-    if (!((_e34 <= 0.0))) {
-        float _e42 = text.em;
-        local = metal::abs(em - _e42) > 0.5;
-    } else {
-        local = true;
-    }
-    bool _e48 = local;
-    if (!(_e48)) {
-        local_1 = forward == back;
-    } else {
-        local_1 = true;
-    }
-    bool _e54 = local_1;
-    if (_e54) {
-        GlyphOut _e55 = out;
-        const auto _tmp = _e55;
+    metal::float4 _e27 = text.fades;
+    metal::float4 _e34 = text.ems;
+    float size = metal::dot(_e27, metal::select(metal::float4(0.0), metal::float4(1.0), metal::abs(_e34 - metal::float4(em)) < metal::float4(0.5)));
+    if (size <= 0.001) {
+        GlyphOut _e45 = out;
+        const auto _tmp = _e45;
         return glyphVertexOutput { _tmp.pos, _tmp.uv, _tmp.edge, _tmp.fade };
+    }
+    float _e48 = acrossPicture(ends.z, ends.w, text, heights);
+    float _e51 = acrossPicture(ends.x, ends.y, text, heights);
+    bool forward = _e48 >= _e51;
+    if (forward == back) {
+        GlyphOut _e54 = out;
+        const auto _tmp_1 = _e54;
+        return glyphVertexOutput { _tmp_1.pos, _tmp_1.uv, _tmp_1.edge, _tmp_1.fade };
     }
     uint quad_ = naga_div(v, 6u);
     uint k = naga_mod(v, 6u);
-    metal::float2 corner = type_11 {{metal::float2(0.0, 0.0), metal::float2(1.0, 0.0), metal::float2(0.0, 1.0), metal::float2(0.0, 1.0), metal::float2(1.0, 0.0), metal::float2(1.0, 1.0)}}.inner[k];
-    metal::float2 f_1 = metal::float2((static_cast<float>(naga_mod(quad_, GRID_U)) + type_11 {{metal::float2(0.0, 0.0), metal::float2(1.0, 0.0), metal::float2(0.0, 1.0), metal::float2(0.0, 1.0), metal::float2(1.0, 0.0), metal::float2(1.0, 1.0)}}.inner[k].x) / 4.0, (static_cast<float>(naga_div(quad_, GRID_U)) + type_11 {{metal::float2(0.0, 0.0), metal::float2(1.0, 0.0), metal::float2(0.0, 1.0), metal::float2(0.0, 1.0), metal::float2(1.0, 0.0), metal::float2(1.0, 1.0)}}.inner[k].y) / 2.0);
+    metal::float2 corner = type_10 {{metal::float2(0.0, 0.0), metal::float2(1.0, 0.0), metal::float2(0.0, 1.0), metal::float2(0.0, 1.0), metal::float2(1.0, 0.0), metal::float2(1.0, 1.0)}}.inner[k];
+    metal::float2 f_1 = metal::float2((static_cast<float>(naga_mod(quad_, GRID_U)) + type_10 {{metal::float2(0.0, 0.0), metal::float2(1.0, 0.0), metal::float2(0.0, 1.0), metal::float2(0.0, 1.0), metal::float2(1.0, 0.0), metal::float2(1.0, 1.0)}}.inner[k].x) / 4.0, (static_cast<float>(naga_div(quad_, GRID_U)) + type_10 {{metal::float2(0.0, 0.0), metal::float2(1.0, 0.0), metal::float2(0.0, 1.0), metal::float2(0.0, 1.0), metal::float2(1.0, 0.0), metal::float2(1.0, 1.0)}}.inner[k].y) / 2.0);
     float u = metal::mix(box.x, box.y, f_1.x);
     float up = metal::mix(box.z, box.w, f_1.y);
     metal::float2 along = middle.zw;
     metal::float2 left = metal::float2(along.y, -(along.x));
     metal::float2 xz = middle.xy + (((along * u) + (left * up)) * em);
-    float _e117 = heightAt(xz.x, xz.y, text, heights);
-    float _e120 = text.lift;
-    metal::float3 world = metal::float3(xz.x, _e117 + _e120, xz.y);
-    metal::float4x4 _e126 = text.viewProj;
-    metal::float4 c_2 = _e126 * metal::float4(world, 1.0);
+    float _e116 = heightAt(xz.x, xz.y, text, heights);
+    float _e119 = text.lift;
+    metal::float3 world = metal::float3(xz.x, _e116 + _e119, xz.y);
+    metal::float4x4 _e125 = text.viewProj;
+    metal::float4 c_2 = _e125 * metal::float4(world, 1.0);
     out.pos = metal::float4(c_2.xy, c_2.z - (0.001 * c_2.w), c_2.w);
     out.uv = metal::float2(metal::mix(cell.x, cell.z, f_1.x), metal::mix(cell.w, cell.y, f_1.y));
-    float _e152 = text.fogNear;
-    float _e155 = text.fogFar;
-    metal::float3 _e158 = text.eye;
-    out.fade = 1.0 - metal::smoothstep(_e152, _e155, metal::length(world - _e158));
+    float _e151 = text.fogNear;
+    float _e154 = text.fogFar;
+    metal::float3 _e157 = text.eye;
+    out.fade = size * (1.0 - metal::smoothstep(_e151, _e154, metal::length(world - _e157)));
     GlyphOut _e164 = out;
-    const auto _tmp_1 = _e164;
-    return glyphVertexOutput { _tmp_1.pos, _tmp_1.uv, _tmp_1.edge, _tmp_1.fade };
+    const auto _tmp_2 = _e164;
+    return glyphVertexOutput { _tmp_2.pos, _tmp_2.uv, _tmp_2.edge, _tmp_2.fade };
 }
 
 
@@ -2305,18 +2300,19 @@ fragment glyphFragmentOutput glyphFragment(
 """#
         /// `GroundTextParams` as the shaders read it.
         struct GroundTextParams: UniformFloats {
-            var floats = [Float](repeating: 0, count: 28)
+            var floats = [Float](repeating: 0, count: 40)
             var viewProj: simd_float4x4 { get { matrix(0) } set { put(newValue, 0) } }
             var eye: SIMD3<Float> { get { vector(16) } set { put(newValue, 16) } }
             var spacing: Float { get { floats[19] } set { floats[19] = newValue } }
             var fogNear: Float { get { floats[20] } set { floats[20] = newValue } }
             var fogFar: Float { get { floats[21] } set { floats[21] = newValue } }
-            var em: Float { get { floats[22] } set { floats[22] = newValue } }
-            var spreadPx: Float { get { floats[23] } set { floats[23] = newValue } }
-            var emPx: Float { get { floats[24] } set { floats[24] = newValue } }
-            var edgeEm: Float { get { floats[25] } set { floats[25] = newValue } }
-            var lift: Float { get { floats[26] } set { floats[26] = newValue } }
-            var n: UInt32 { get { floats[27].bitPattern } set { floats[27] = Float(bitPattern: newValue) } }
+            var ems: SIMD4<Float> { get { vector(24) } set { put(newValue, 24) } }
+            var fades: SIMD4<Float> { get { vector(28) } set { put(newValue, 28) } }
+            var spreadPx: Float { get { floats[32] } set { floats[32] = newValue } }
+            var emPx: Float { get { floats[33] } set { floats[33] = newValue } }
+            var edgeEm: Float { get { floats[34] } set { floats[34] = newValue } }
+            var lift: Float { get { floats[35] } set { floats[35] = newValue } }
+            var n: UInt32 { get { floats[36].bitPattern } set { floats[36] = Float(bitPattern: newValue) } }
         }
     }
 }

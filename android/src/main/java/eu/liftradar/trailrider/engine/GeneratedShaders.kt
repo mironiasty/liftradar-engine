@@ -2369,7 +2369,8 @@ struct GroundTextParams {
     float spacing;
     float fogNear;
     float fogFar;
-    float em;
+    vec4 ems;
+    vec4 fades;
     float spreadPx;
     float emPx;
     float edgeEm;
@@ -2450,37 +2451,32 @@ void main() {
     vec4 paint = _p2vs_location3;
     vec4 ends = _p2vs_location4;
     GlyphOut out_ = GlyphOut(vec4(0.0), vec2(0.0), vec3(0.0), 0.0);
-    bool local = false;
-    bool local_1 = false;
     out_.pos = vec4(2.0, 2.0, 2.0, 1.0);
     out_.uv = vec2(0.0);
     out_.edge = paint.xyz;
     out_.fade = 0.0;
     float em = abs(paint.w);
     bool back = (paint.w < 0.0);
-    float _e27 = acrossPicture(ends.z, ends.w);
-    float _e30 = acrossPicture(ends.x, ends.y);
-    bool forward = (_e27 >= _e30);
-    float _e34 = u_text.em;
-    if (!((_e34 <= 0.0))) {
-        float _e42 = u_text.em;
-        local = (abs((em - _e42)) > 0.5);
-    } else {
-        local = true;
+    vec4 _e27 = u_text.fades;
+    vec4 _e34 = u_text.ems;
+    float size = dot(_e27, mix(vec4(0.0), vec4(1.0), lessThan(abs((_e34 - vec4(em))), vec4(0.5))));
+    if ((size <= 0.001)) {
+        GlyphOut _e45 = out_;
+        gl_Position = _e45.pos;
+        _vs2fs_location0 = _e45.uv;
+        _vs2fs_location1 = _e45.edge;
+        _vs2fs_location2 = _e45.fade;
+        return;
     }
-    bool _e48 = local;
-    if (!(_e48)) {
-        local_1 = (forward == back);
-    } else {
-        local_1 = true;
-    }
-    bool _e54 = local_1;
-    if (_e54) {
-        GlyphOut _e55 = out_;
-        gl_Position = _e55.pos;
-        _vs2fs_location0 = _e55.uv;
-        _vs2fs_location1 = _e55.edge;
-        _vs2fs_location2 = _e55.fade;
+    float _e48 = acrossPicture(ends.z, ends.w);
+    float _e51 = acrossPicture(ends.x, ends.y);
+    bool forward = (_e48 >= _e51);
+    if ((forward == back)) {
+        GlyphOut _e54 = out_;
+        gl_Position = _e54.pos;
+        _vs2fs_location0 = _e54.uv;
+        _vs2fs_location1 = _e54.edge;
+        _vs2fs_location2 = _e54.fade;
         return;
     }
     uint quad = (v / 6u);
@@ -2492,17 +2488,17 @@ void main() {
     vec2 along = middle.zw;
     vec2 left = vec2(along.y, -(along.x));
     vec2 xz = (middle.xy + (((along * u) + (left * up)) * em));
-    float _e117 = heightAt(xz.x, xz.y);
-    float _e120 = u_text.lift;
-    vec3 world = vec3(xz.x, (_e117 + _e120), xz.y);
-    mat4x4 _e126 = u_text.viewProj;
-    vec4 c_2 = (_e126 * vec4(world, 1.0));
+    float _e116 = heightAt(xz.x, xz.y);
+    float _e119 = u_text.lift;
+    vec3 world = vec3(xz.x, (_e116 + _e119), xz.y);
+    mat4x4 _e125 = u_text.viewProj;
+    vec4 c_2 = (_e125 * vec4(world, 1.0));
     out_.pos = vec4(c_2.xy, (c_2.z - (0.001 * c_2.w)), c_2.w);
     out_.uv = vec2(mix(cell.x, cell.z, f_1.x), mix(cell.w, cell.y, f_1.y));
-    float _e152 = u_text.fogNear;
-    float _e155 = u_text.fogFar;
-    vec3 _e158 = u_text.eye;
-    out_.fade = (1.0 - smoothstep(_e152, _e155, length((world - _e158))));
+    float _e151 = u_text.fogNear;
+    float _e154 = u_text.fogFar;
+    vec3 _e157 = u_text.eye;
+    out_.fade = (size * (1.0 - smoothstep(_e151, _e154, length((world - _e157)))));
     GlyphOut _e164 = out_;
     gl_Position = _e164.pos;
     _vs2fs_location0 = _e164.uv;
@@ -2522,7 +2518,8 @@ struct GroundTextParams {
     float spacing;
     float fogNear;
     float fogFar;
-    float em;
+    vec4 ems;
+    vec4 fades;
     float spreadPx;
     float emPx;
     float edgeEm;
@@ -2572,7 +2569,7 @@ void main() {
         const val TEXTURE_ATLAS = "t_atlas"
         /** `GroundTextParams` as the shaders read it. */
         class GroundTextParams {
-            val floats = FloatArray(28)
+            val floats = FloatArray(40)
             fun viewProj(v: FloatArray) = v.copyInto(floats, 0, 0, 16)
             fun eye(v: FloatArray) = v.copyInto(floats, 16, 0, 3)
             var spacing: Float
@@ -2584,24 +2581,23 @@ void main() {
             var fogFar: Float
                 get() = floats[21]
                 set(v) { floats[21] = v }
-            var em: Float
-                get() = floats[22]
-                set(v) { floats[22] = v }
+            fun ems(v: FloatArray) = v.copyInto(floats, 24, 0, 4)
+            fun fades(v: FloatArray) = v.copyInto(floats, 28, 0, 4)
             var spreadPx: Float
-                get() = floats[23]
-                set(v) { floats[23] = v }
+                get() = floats[32]
+                set(v) { floats[32] = v }
             var emPx: Float
-                get() = floats[24]
-                set(v) { floats[24] = v }
+                get() = floats[33]
+                set(v) { floats[33] = v }
             var edgeEm: Float
-                get() = floats[25]
-                set(v) { floats[25] = v }
+                get() = floats[34]
+                set(v) { floats[34] = v }
             var lift: Float
-                get() = floats[26]
-                set(v) { floats[26] = v }
+                get() = floats[35]
+                set(v) { floats[35] = v }
             var n: Int
-                get() = floats[27].toRawBits()
-                set(v) { floats[27] = Float.fromBits(v) }
+                get() = floats[36].toRawBits()
+                set(v) { floats[36] = Float.fromBits(v) }
         }
     }
 }

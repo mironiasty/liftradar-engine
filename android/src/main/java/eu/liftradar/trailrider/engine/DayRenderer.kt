@@ -422,7 +422,7 @@ class DayRenderer(
             glDepthMask(true)
         }
         // The pistes' names on the snow, over the land and under what stands on it.
-        if (!perf.skip("names")) snowNames?.draw(f.groundEm, viewProj, eye, f.fogNear, f.fogFar, heights, n, spacing)
+        if (!perf.skip("names")) snowNames?.draw(f.groundEms, f.groundFades, viewProj, eye, f.fogNear, f.fogFar, heights, n, spacing)
 
         glDepthFunc(GL_LEQUAL)
         val t = Look.Realistic.Tuning

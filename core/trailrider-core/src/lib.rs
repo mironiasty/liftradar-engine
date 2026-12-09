@@ -8,6 +8,7 @@ pub mod camera;
 mod day;
 mod earth;
 mod gpx;
+pub mod ground_text;
 pub mod heights;
 pub mod library;
 pub mod lift_scene;

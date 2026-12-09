@@ -54,16 +54,17 @@ internal class SnowNames private constructor(
 ) {
     private val params = GeneratedShaders.GroundText.GroundTextParams()
 
-    /** The names at `em` metres an em, on the land in `heights` (n points a side, `spacing` apart). */
-    fun draw(em: Float, viewProj: FloatArray, eye: FloatArray, fogNear: Float, fogFar: Float, heights: Int, n: Int, spacing: Float) {
-        if (em <= 0f) return
+    /** The names at sizes `ems` (metres an em) as much as `fades` says, on the land in `heights` (n points a side, `spacing` apart). */
+    fun draw(ems: List<Float>, fades: List<Float>, viewProj: FloatArray, eye: FloatArray, fogNear: Float, fogFar: Float, heights: Int, n: Int, spacing: Float) {
+        if (fades.none { it > 0f }) return
         params.viewProj(viewProj)
         params.eye(eye)
         params.spacing = spacing
         params.n = n
         params.fogNear = fogNear
         params.fogFar = fogFar
-        params.em = em
+        params.ems(FloatArray(4) { ems.getOrElse(it) { 0f } })
+        params.fades(FloatArray(4) { fades.getOrElse(it) { 0f } })
         params.spreadPx = spreadPx
         params.emPx = emPx
         params.edgeEm = EDGE_EM
