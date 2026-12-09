@@ -1,5 +1,5 @@
-// TrailRider's viewer bundle: a liftradar resort in 3D (liftradar.eu's 3d.html). Shipped with
-// viewer.js in viewer.tar.gz; built from TrailRider's web/src/viewer.ts.
+// liftradar-engine's viewer bundle: a liftradar resort in 3D (liftradar.eu's 3d.html). Shipped with
+// viewer.js in viewer-<version>.tar.gz; built from liftradar-engine's web/src/viewer.ts.
 
 export type ResortStatus = 'tiles' | 'terrain' | 'ready' | { error: string };
 
@@ -8,6 +8,11 @@ export interface MountOptions {
   resort: string;
   /** The site the ski tiles come from (its `/ski/v1/`): https://tiles.liftradar.eu when unset. */
   base?: string;
+  /**
+   * liftradar's details files (`json/<country>/<id>.details.json`: the resort's and its linked area's
+   * members'), as text: a ball over each of a running lift's stations is green, a closed one's red. Unset: no balls.
+   */
+  details?: string[];
   /** Fetching the ski tiles, then the elevation tiles, then drawn; or why it couldn't be. */
   onStatus?(status: ResortStatus): void;
   /**

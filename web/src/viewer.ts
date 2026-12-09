@@ -16,7 +16,7 @@ export interface MountOptions {
   base?: string;
   /**
    * liftradar's details files (`json/<country>/<id>.details.json`: the resort's and its linked area's
-   * members'), as text: a running lift's stations get a green canopy, a closed one's red. Unset: as before.
+   * members'), as text: a ball over each of a running lift's stations is green, a closed one's red. Unset: no balls.
    */
   details?: string[];
   onStatus?(status: ResortStatus): void;
