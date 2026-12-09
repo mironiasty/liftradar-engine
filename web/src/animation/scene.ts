@@ -14,6 +14,7 @@ import { LOOK } from './look.ts';
 import { createPointerLayer, type Pointer } from './pointer.ts';
 import { realLook } from './realistic.ts';
 import { bindGroup, bindGroupLayout, dataTexture, uniformBuffer } from './shaderBindings.ts';
+import { createSnowNamesLayer } from './snowNames.ts';
 import type { Stage } from './stage.ts';
 import {
   createTargets,
@@ -116,6 +117,8 @@ export async function createDayScene(
     });
   const noCable = uniformBuffer(device, new CableParams().data);
   const trailBind = linesBind(noCable, dataTexture(device, new Float32Array(8)).createView());
+  // The pistes' names on the snow (snowNames.ts), with the land.
+  const snowNames = createSnowNamesLayer(device, colorFormat, DEPTH_FORMAT, SAMPLES);
 
   /** A raw render pass over the frame, kept as drawn. */
   const overFrame = (color: GPUTextureView, depth: GPUTextureView, draw: (pass: GPURenderPassEncoder) => void) => {
@@ -212,6 +215,8 @@ export async function createDayScene(
     setPickedCables,
     /** The picked piste's mask over the terrain (pistes.ts paintPicked); null for none. */
     setPickedPiste: terrain.setPicked,
+    /** The pistes' names on the snow (snowNames.ts layOutSnowNames); null for none. */
+    setSnowNames: snowNames.set,
     render(
       value: d.Infer<typeof Params>,
       land: d.Infer<typeof TerrainParams>,
@@ -220,6 +225,8 @@ export async function createDayScene(
       grooves: { halfM: number } | null,
       pointers: Pointer[],
       realTime: number,
+      /** The names on the snow: their sizes, metres an em, and how much each shows (snowNamesShown). */
+      snow?: { ems: readonly number[]; fades: readonly number[] },
     ) {
       if (!terrain.ready) return;
       const { color, depth } = targets.views();
@@ -245,6 +252,12 @@ export async function createDayScene(
       groovePass.end();
       device.queue.submit([encoder.finish()]);
       terrain.draw(land, color, depth);
+      const heights = terrain.heights;
+      if (snow && heights) {
+        overFrame(color, depth, (pass) =>
+          snowNames.draw(pass, { ...land, eye: [land.eye.x, land.eye.y, land.eye.z] }, heights, snow.ems, snow.fades),
+        );
+      }
       const frame = {
         viewProj: value.viewProj,
         viewPx: value.viewPx,

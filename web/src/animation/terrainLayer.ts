@@ -141,6 +141,7 @@ export function createTerrainLayer(
   const shadowBuffer = uniformBuffer(device, shadow.data);
 
   let draw: ((value: d.Infer<typeof TerrainParams>, color: GPUTextureView, depth: GPUTextureView) => void) | null = null;
+  let heights: GPUTextureView | null = null;
 
   return {
     /** The picked piste's mask, PICKED_PX square over the terrain square (pistes.ts paintPicked); null for none. */
@@ -177,6 +178,7 @@ export function createTerrainLayer(
       lookTexture.write((look ?? new Uint8Array([255, 128, 128, 0])).buffer as ArrayBuffer);
 
       const heightView = heightTexture.createView();
+      heights = heightView;
       const terrainBind = bindGroup(device, terrainLayout, TERRAIN_LAYOUT, {
         land: { buffer: landBuffer },
         real: { buffer: realBuffer },
@@ -243,6 +245,11 @@ export function createTerrainLayer(
 
     get ready() {
       return draw !== null;
+    },
+
+    /** The heights, a texel a grid point (r32float), once set. */
+    get heights() {
+      return heights;
     },
 
     /** Clears color and depth, then draws the terrain. */
