@@ -10,7 +10,11 @@ use std::f64::consts::PI;
 use std::sync::Mutex;
 
 mod ground_names;
+mod route;
 use ground_names::{GlyphAtlas, GroundText};
+pub use route::{
+    LegKind, RouteAnswer, RouteEndOnScreen, RouteFrom, RouteHardest, RouteKind, RouteLeg, RouteLift, RouteOptions, RouteProblem, RouteWay,
+};
 use trailrider_core::camera::{FOLLOW_PITCH, FOVY, Rig, View, WIDE_PITCH, best_resort_view, fit_distance, view_projection};
 use trailrider_core::heights::{HeightGrid, raise_flat_land};
 use trailrider_core::lift_scene::{LiftStyle, Lifts, STATION_UNKNOWN, Station};
@@ -19,7 +23,7 @@ use trailrider_core::models::{self, FigurePose, PROP_SIZE};
 use trailrider_core::motion::{CYCLE_RATE, HOLD_S, Motion, Pace, Shot, ShotTuning};
 use trailrider_core::plan::DayPlan;
 use trailrider_core::props::{PisteTest, Prop, scatter_pines, scatter_props};
-use trailrider_core::ski::{LiftFacts, LiftInfo, Piste, PisteColour, PisteInfo, ResortView, piste_run};
+use trailrider_core::ski::{LiftFacts, LiftInfo, LiftKind, Piste, PisteColour, PisteInfo, ResortView, piste_run};
 use trailrider_core::sun::{sun_light, sun_position};
 use trailrider_core::terrain_look::terrain_look;
 use trailrider_core::towns::{self, PlaceClass, PlaceLabel, Road, Villages};
@@ -193,6 +197,8 @@ pub struct Frame {
     /// A resort on its own: where the phone is (`set_you`), for its dot over the picture. None on a day,
     /// and till the phone says where it is.
     pub you: Option<YouOnScreen>,
+    /// A resort on its own, a way shown (`show_route`): where it ends, for the phone's flag. None else.
+    pub route_end: Option<RouteEndOnScreen>,
 }
 
 /// Where the phone is, as its location says: degrees, and how far off it may be, in metres.
@@ -309,6 +315,10 @@ struct Live {
     /// (`orbit_look_at`, `orbit_locate`).
     you: Option<You>,
     fly: Option<Fly>,
+    /// A resort on its own: the ways to a lift last found (`route`), and the one marked on the land
+    /// (`show_route`), while nothing is picked.
+    routes: Vec<trailrider_core::ski::Route>,
+    shown_route: Option<usize>,
     /// For each of the resort's labels, at which sizes its name is on the snow (ground_names' bits), once the
     /// phone has asked for them (`ground_text`); empty till then.
     ground: Vec<u8>,
@@ -381,6 +391,12 @@ struct ResortFrame {
     piste_rings: Vec<Option<Vec<[f64; 3]>>>,
     lifts: Vec<(LiftFacts, LiftInfo)>,
     pistes: Vec<(PisteColour, PisteInfo)>,
+    /// Each lift's kind and whether it runs (ResortView::set_status), for the ways to a lift.
+    lift_kinds: Vec<LiftKind>,
+    lift_open: Vec<Option<bool>>,
+    /// The lifts and pistes as a network for the ways to a lift (ski::route), made at the first one asked
+    /// for, with the piste each of its ways is.
+    network: std::sync::OnceLock<(trailrider_core::ski::Network, Vec<usize>)>,
     /// The pistes as the map has them and what it says of them, for a picked one's run and mask.
     piste_shapes: Vec<Piste>,
     piste_infos: Vec<PisteInfo>,
@@ -436,6 +452,8 @@ pub enum PickedKind {
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct Picked {
     pub kind: PickedKind,
+    /// A lift's index, as `route_lifts` and `route` have it (none for a piste).
+    pub lift: Option<u32>,
     pub name: Option<String>,
     /// Its number on the signs.
     pub reference: Option<String>,
@@ -667,6 +685,8 @@ impl Scene {
                 marked: 0,
                 you: None,
                 fly: None,
+                routes: Vec::new(),
+                shown_route: None,
             }),
             places: Whereabouts::default(),
             resort: None,
@@ -1378,6 +1398,7 @@ impl Scene {
             marked: 0,
             still: false,
             you: None,
+            route_end: None,
         }
     }
 
@@ -1437,6 +1458,7 @@ impl Scene {
             let (facts, info) = &r.lifts[k];
             return Some(Picked {
                 kind: PickedKind::Lift,
+                lift: Some(k as u32),
                 name: info.name.clone(),
                 reference: info.reference.clone(),
                 lift_type: facts.lift_type.clone(),
@@ -1475,6 +1497,7 @@ impl Scene {
         let run = piste_run(&r.piste_shapes, &r.piste_infos, &r.piste_lines, piste);
         Some(Picked {
             kind: PickedKind::Piste,
+            lift: None,
             name: info.name.clone(),
             reference: info.reference.clone(),
             lift_type: None,
@@ -1496,10 +1519,16 @@ impl Scene {
     }
 
     /// A resort on its own: the picked lift's cables (two points a straight piece, `x, y, z, 0` each, as
-    /// `cables`), the pieces the core says are its own, to draw over the others wider and amber; empty
-    /// when no lift is picked (Frame's `marked` says when this changes).
+    /// `cables`), the pieces the core says are its own, to draw over the others wider and amber; with
+    /// nothing picked, the shown way's (`show_route`): its lifts' and its walks'. Empty when neither (Frame's
+    /// `marked` says when this changes).
     pub fn picked_cables(&self) -> Vec<u8> {
         let live = self.live();
+        if live.picked.is_none()
+            && let Some(shown) = live.shown_route.and_then(|k| live.routes.get(k))
+        {
+            return bytes(&self.route_cables(&live, shown));
+        }
         let Some((PickedKind::Lift, k)) = live.picked else { return Vec::new() };
         let kept: Vec<f32> = live
             .lifts
@@ -1516,9 +1545,18 @@ impl Scene {
     /// and edged in `fill`, its lines a little wider than painted, so the pistes' own picture's edges bound
     /// it), PICKED_PX a side over the same square as `pistes`; the land's shader draws the piste there in
     /// its colour in full. All its pieces: every piste with its name, number and colour (ski::piste_run; one
-    /// of no name nor number alone). None when no piste is picked.
+    /// of no name nor number alone). With nothing picked, the shown way's pistes (`show_route`). None when
+    /// neither.
     pub fn picked_piste(&self) -> Option<PisteMap> {
         let r = self.resort.as_ref()?;
+        {
+            let live = self.live();
+            if live.picked.is_none()
+                && let Some(shown) = live.shown_route.and_then(|k| live.routes.get(k))
+            {
+                return route::route_mask(r, shown);
+            }
+        }
         let Some((PickedKind::Piste, k)) = self.live().picked else { return None };
         let run: Vec<&Piste> =
             piste_run(&r.piste_shapes, &r.piste_infos, &r.piste_lines, k).pieces.iter().map(|&j| &r.piste_shapes[j]).collect();
@@ -1963,6 +2001,9 @@ impl Scene {
             piste_rings,
             lifts: pick_lifts,
             pistes: pick_pistes,
+            lift_kinds: view.lifts.iter().map(|l| l.kind).collect(),
+            lift_open: view.lifts.iter().map(|l| l.open).collect(),
+            network: std::sync::OnceLock::new(),
             labels,
             framed,
             seen,
@@ -2035,6 +2076,8 @@ impl Scene {
                 marked: 0,
                 you: None,
                 fly: None,
+                routes: Vec::new(),
+                shown_route: None,
             }),
         }
     }
@@ -2143,6 +2186,7 @@ impl Scene {
             marked: live.marked,
             still,
             you: live.you.map(|you| you_on_screen(r, &view, you, w, h)),
+            route_end: route::route_end_on_screen(r, live, &view, w, h),
         }
     }
 }

@@ -11,6 +11,7 @@ mod piste_run;
 mod pistes;
 mod resort;
 mod resort_view;
+mod route;
 mod types;
 
 pub use data::{LIFTRADAR, META_URL, SKI_BASE, SkiData, TileError, resort_json_url, resort_page, ski_tiles, tile_url, tiles_for};
@@ -19,6 +20,7 @@ pub use piste_run::{PisteRun, piste_run};
 pub use pistes::piste_colour;
 pub use resort::ResortFinding;
 pub use resort_view::{ResortPlace, ResortView, find_resort, outline_tiles, resort_view};
+pub use route::{Leg, LegWhat, NetLift, NetWay, Network, Route, RouteError, RouteKind, RouteOptions, RouteStart, SNAP_M};
 pub use types::{
     AreaResort, ColourMetres, DescentStretch, Descents, LiftFacts, LiftInfo, LiftKind, LiftRide, Piste, PisteColour, PisteInfo,
     PisteTunnel, RecognisedLift, Resort, ResortLift, SkiArea, SkiLift, SkiLiftOut, SkiRun,
