@@ -175,12 +175,14 @@ pub struct Frame {
     /// A resort on its own: the names to write over the land this frame (places', and lifts' and pistes'
     /// where `set_labels` turned them on, by the zoom), none on a day.
     pub labels: Vec<ScreenLabel>,
-    /// A resort on its own: the sizes of the pistes' names on the snow (`ground_text`'s glyphs' ems, metres),
-    /// and how much each shows this frame, 0 to 1 (at most two at once, crossfading as the zoom changes;
-    /// trailrider_core::ground_text::shown). A piste whose name is on the snow at the sizes shown has no pill
-    /// in `labels`. All 0 on a day, or till the phone has asked for them.
+    /// A resort on its own: the sizes of the pistes' and lifts' names on the snow (`ground_text`'s glyphs' ems,
+    /// metres), and how much each shows this frame, 0 to 1 (at most two at once, crossfading as the zoom changes;
+    /// trailrider_core::ground_text::shown); and how much the pistes' names show, and the lifts' (`set_labels`'s
+    /// pistes and lifts). Once the phone has asked for them, the pistes and lifts have no pills in `labels`. All
+    /// 0 on a day, or till the phone has asked for them.
     pub ground_ems: Vec<f32>,
     pub ground_fades: Vec<f32>,
+    pub ground_kinds: Vec<f32>,
     /// A resort on its own: how many times what's marked (a picked lift or piste) has changed; when it isn't
     /// what it was the frame before, `picked_cables` and `picked_piste` say what's marked now. 0 on a day.
     pub marked: u32,
@@ -763,7 +765,8 @@ const VILLAGE_FILL: u32 = 0xFFF6_F0E6;
 /// the places first, then the lifts (the longer first), then the pistes, each nearer first. A place's
 /// name is left out where it would cover one already written; a lift's or a piste's is moved up or down
 /// a line instead (left out only where no line is free). A name isn't repeated close by.
-fn screen_labels(r: &ResortFrame, view: &View, layers: LabelLayers, w: f64, h: f64, wide: f64, on_ground: &[usize]) -> Vec<ScreenLabel> {
+/// `on_snow`: the pistes' and lifts' names are written on the snow, so they have no pills.
+fn screen_labels(r: &ResortFrame, view: &View, layers: LabelLayers, w: f64, h: f64, wide: f64, on_snow: bool) -> Vec<ScreenLabel> {
     if r.labels.is_empty() {
         return Vec::new();
     }
@@ -779,8 +782,8 @@ fn screen_labels(r: &ResortFrame, view: &View, layers: LabelLayers, w: f64, h: f
     let [cx, cy] = r.centre;
     let ground = |x: f64, z: f64| r.grid.at(cx + x / r.ground_scale, cy + z / r.ground_scale);
     let mut seen: Vec<(f64, &MapLabel, f64, f64)> = Vec::new();
-    for (k, label) in r.labels.iter().enumerate() {
-        if !on(label.kind) || on_ground.contains(&k) {
+    for label in &r.labels {
+        if !on(label.kind) || (on_snow && matches!(label.kind, LabelKind::Piste | LabelKind::Lift)) {
             continue;
         }
         let rise = match label.kind {
@@ -1364,6 +1367,7 @@ impl Scene {
             labels: Vec::new(),
             ground_ems: Vec::new(),
             ground_fades: Vec::new(),
+            ground_kinds: Vec::new(),
             marked: 0,
             still: false,
             you: None,
@@ -1567,7 +1571,7 @@ impl Scene {
 
     /// A resort on its own: its pistes' and lifts' names on the snow, from the phone's font's glyphs (`atlas`, of
     /// `piste_name_characters`), to upload once and draw with ground_text.wgsl as the frames' `ground_fades` say.
-    /// From the next frame, the pistes written there have no pill. None on a day or with nothing to write.
+    /// From the next frame, the pistes and lifts have no pills. None on a day or with nothing to write.
     pub fn ground_text(&self, atlas: GlyphAtlas) -> Option<GroundText> {
         let r = self.resort.as_ref()?;
         let (text, on_ground) = ground_names::ground_text(r, &atlas)?;
@@ -2100,13 +2104,14 @@ impl Scene {
             (light.dir, light.color)
         });
         let view = live.cam;
-        // The pistes' names on the snow at the size this zoom has, and which labels they stand for.
-        let fades = if live.layers.pistes && !live.ground.is_empty() {
+        // The pistes' and lifts' names on the snow at the size this zoom has.
+        let on_snow = !live.ground.is_empty();
+        let fades = if on_snow && (live.layers.pistes || live.layers.lifts) {
             trailrider_core::ground_text::shown(view.distance * 2.0 * (FOVY / 2.0).tan() / h)
         } else {
-            [0.0; 3]
+            [0.0; 4]
         };
-        let on_ground = ground_names::on_ground(&live.ground, &fades);
+        let kinds = [live.layers.pistes, live.layers.lifts].map(|on| if on { 1.0 } else { 0.0 });
         let still = live.glide.is_none() && live.fly.is_none() && (live.touched || r.turn == 0.0) && live.drawn == Some((view, w, h));
         live.drawn = Some((view, w, h));
         Frame {
@@ -2132,9 +2137,10 @@ impl Scene {
             done_fraction: 0.0,
             playing: true,
             whereabout: -1,
-            labels: screen_labels(r, &view, live.layers, w, h, live.wide_distance, &on_ground),
+            labels: screen_labels(r, &view, live.layers, w, h, live.wide_distance, on_snow),
             ground_ems: trailrider_core::ground_text::EMS_M.iter().map(|&e| e as f32).collect(),
             ground_fades: fades.iter().map(|&f| f as f32).collect(),
+            ground_kinds: kinds.to_vec(),
             marked: live.marked,
             still,
             you: live.you.map(|you| you_on_screen(r, &view, you, w, h)),

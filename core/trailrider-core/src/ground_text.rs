@@ -53,14 +53,15 @@ pub struct Laid {
 /// A glyph's floats: its middle on the line and the way along (x, z, tx, tz); its box round that, ems
 /// (u0, u1 along, v0, v1 up from the line); its cell in the atlas (s0, t0 top left, s1, t1); its edge's
 /// colour and its em, metres, negative for the way back; the name's ends on the line (x, z each); its
-/// fill's colour and a 0.
+/// fill's colour and what it names (0 a piste, 1 a lift).
 pub const GLYPH_FLOATS: usize = 24;
 
-/// An em of the names on the snow, metres: each name laid out at each.
-pub const EMS_M: [f64; 3] = [18.0, 36.0, 72.0];
-/// A size shows once its em is this many pixels at the camera's target, fully FADE_PX more.
-const MIN_PX: f64 = 12.0;
-const FADE_PX: f64 = 3.0;
+/// An em of the names on the snow, metres: each name laid out at each (at most 4: ground_text.wgsl's vec4).
+pub const EMS_M: [f64; 4] = [9.0, 18.0, 36.0, 72.0];
+/// A size shows once its em is this many pixels at the camera's target, fully FADE_PX more: on a phone (dp), a
+/// name's em is between MIN_PX and twice MIN_PX + FADE_PX but closer in than the smallest's.
+const MIN_PX: f64 = 10.0;
+const FADE_PX: f64 = 2.0;
 /// Between the characters, ems.
 const TRACKING: f64 = 0.04;
 /// The line must be this many times the name's length: room at both ends.
@@ -83,12 +84,12 @@ const LIFT_FILL: u32 = 0x2B2F36;
 
 /// How much each of EMS_M shows at `metres_per_px` (at the camera's target), 0 to 1: a size fades in as its
 /// em grows to MIN_PX + FADE_PX on the picture, and out as the next smaller one fades in.
-pub fn shown(metres_per_px: f64) -> [f64; 3] {
+pub fn shown(metres_per_px: f64) -> [f64; 4] {
     let rise = |em: f64| {
         let t = ((em / metres_per_px - MIN_PX) / FADE_PX).clamp(0.0, 1.0);
         t * t * (3.0 - 2.0 * t)
     };
-    let mut out = [0.0; 3];
+    let mut out = [0.0; 4];
     for (k, &em) in EMS_M.iter().enumerate() {
         out[k] = rise(em) * if k == 0 { 1.0 } else { 1.0 - rise(EMS_M[k - 1]) };
     }
@@ -198,7 +199,7 @@ pub fn lay_out(names: &[GroundName], atlas: &Atlas) -> Option<Laid> {
                     let em_signed = if back { -em_m } else { em_m };
                     glyphs.extend([at[0], at[1], dx / len, dz / len, u0, u1, v0, v1, s0, t0, s1, t1]);
                     glyphs.extend([edge[0], edge[1], edge[2], em_signed, a[0], a[1], b[0], b[1]]);
-                    glyphs.extend([fill[0], fill[1], fill[2], 0.0]);
+                    glyphs.extend([fill[0], fill[1], fill[2], f64::from(u8::from(name.paint == Paint::Lift))]);
                 }
             }
         }
@@ -405,14 +406,22 @@ mod tests {
 
     #[test]
     fn one_size_shows_at_a_time_but_where_they_crossfade() {
-        // 18 m: 36 px at 0.5 m a pixel, 12 px (just going) at 1.5.
-        assert_eq!(shown(0.5), [1.0, 0.0, 0.0]);
-        assert_eq!(shown(2.0), [0.0, 1.0, 0.0]);
-        assert_eq!(shown(4.0), [0.0, 0.0, 1.0]);
-        assert_eq!(shown(7.0), [0.0, 0.0, 0.0]);
-        // Between 18 m at 12 and 15 px: both, adding up to one.
-        let [a, b, c] = shown(18.0 / 13.5);
-        assert!(a > 0.1 && b > 0.1 && c == 0.0 && (a + b - 1.0).abs() < 1e-9, "{a} {b}");
+        // 9 m: 18 px at 0.5 m a pixel, 10 px (just going) at 0.9.
+        assert_eq!(shown(0.5), [1.0, 0.0, 0.0, 0.0]);
+        assert_eq!(shown(1.5), [0.0, 1.0, 0.0, 0.0]);
+        assert_eq!(shown(3.0), [0.0, 0.0, 1.0, 0.0]);
+        assert_eq!(shown(6.0), [0.0, 0.0, 0.0, 1.0]);
+        assert_eq!(shown(8.0), [0.0, 0.0, 0.0, 0.0]);
+        // Between 18 m at 10 and 12 px: both, adding up to one.
+        let [a, b, c, d] = shown(18.0 / 11.0);
+        assert!(a == 0.0 && b > 0.1 && c > 0.1 && d == 0.0 && (b + c - 1.0).abs() < 1e-9, "{b} {c}");
+        // No size's em ever more than twice MIN_PX + FADE_PX on the picture, as long as the smallest isn't.
+        for k in 1..400 {
+            let mpp = f64::from(k) * 0.02;
+            for (t, f) in shown(mpp).iter().enumerate() {
+                assert!(*f == 0.0 || t == 0 || EMS_M[t] / mpp <= 2.0 * (MIN_PX + FADE_PX) + 1e-9, "{mpp} {t}");
+            }
+        }
     }
 
     #[test]
@@ -430,15 +439,15 @@ mod tests {
             alpha: &alpha,
         };
         let long = [[0.0, 0.0], [2000.0, 0.0]];
-        let short = [[0.0, 100.0], [20.0, 100.0]];
+        let short = [[0.0, 100.0], [10.0, 100.0]];
         let names = [
             GroundName { name: "AB", paint: Paint::Piste(Some(PisteColour::Red)), line: &long },
             GroundName { name: "AB", paint: Paint::Piste(None), line: &short },
         ];
         let laid = lay_out(&names, &atlas).expect("something written");
-        assert_eq!(laid.written, [0b111, 0]);
-        // Two glyphs, both ways, three sizes.
-        assert_eq!(laid.glyphs.len(), 2 * 2 * 3 * GLYPH_FLOATS);
+        assert_eq!(laid.written, [0b1111, 0]);
+        // Two glyphs, both ways, four sizes.
+        assert_eq!(laid.glyphs.len(), 2 * 2 * 4 * GLYPH_FLOATS);
         assert_eq!((laid.width, laid.height, laid.field.len()), (20, 10, 200));
     }
 
@@ -478,11 +487,12 @@ mod tests {
             GroundName { name: "AB", paint: Paint::Lift, line: &lift },
         ];
         let laid = lay_out(&names, &atlas).expect("something written");
-        assert_eq!(laid.written, [0b111, 0b111]);
+        assert_eq!(laid.written, [0b1111, 0b1111]);
         for em in EMS_M {
             let glyphs = middles(&laid, em);
             // The lift's, first: dark, in the middle of its line, beside it.
             let (lifts, pistes): (Vec<_>, Vec<_>) = glyphs.iter().partition(|(_, fill)| fill[0] < 0.5);
+            assert!(laid.glyphs.chunks(GLYPH_FLOATS).all(|g| (g[23] == 1.0) == (g[20] < 0.5)));
             assert!(lifts.iter().all(|(p, _)| p[0].abs() < em && (p[1].abs() - LIFT_SIDE_EMS * em).abs() < 1e-3), "{lifts:?}");
             // The piste's, clear of it.
             assert!(pistes.iter().all(|(p, _)| p[1].abs() >= 2.0 * CLEAR_EMS * em - 1e-6), "{em}: {pistes:?}");
@@ -492,7 +502,7 @@ mod tests {
             let pistes: Vec<f64> = middles(&laid, em).iter().filter(|(_, fill)| fill[0] > 0.5).map(|(p, _)| p[1]).collect();
             pistes.iter().sum::<f64>() / pistes.len() as f64
         };
-        assert!((middle(EMS_M[0]) - middle(EMS_M[2])).abs() < 1.0, "{} {}", middle(EMS_M[0]), middle(EMS_M[2]));
+        assert!((middle(EMS_M[0]) - middle(EMS_M[3])).abs() < 1.0, "{} {}", middle(EMS_M[0]), middle(EMS_M[3]));
     }
 
     #[test]
@@ -506,7 +516,7 @@ mod tests {
             GroundName { name: "BA", paint: Paint::Piste(None), line: &line },
         ];
         let laid = lay_out(&names, &atlas).expect("something written");
-        assert_eq!(laid.written[0] & 0b100, 0b100);
-        assert_eq!(laid.written[1] & 0b100, 0);
+        assert_eq!(laid.written[0] & 0b1000, 0b1000);
+        assert_eq!(laid.written[1] & 0b1000, 0);
     }
 }

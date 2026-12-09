@@ -2282,7 +2282,7 @@ export const GROUND_TEXT_WGSL = /* wgsl */ `
 // An instance is 6 vec4 (attributes 0 to 5): its middle on the line and the way along (x, z, tx, tz); its
 // box round that, ems (u0, u1 along, v0, v1 up); its cell in the atlas (s0, t0, s1, t1); its edge's colour
 // and its em in metres (negative: the way back); the name's ends on the line (ax, az, bx, bz); its fill's
-// colour (and a 0).
+// colour and what it names (0 a piste, 1 a lift: \`kinds\` says how much of each shows).
 
 struct GroundTextParams {
   viewProj: mat4x4f,
@@ -2297,6 +2297,7 @@ struct GroundTextParams {
   edgeEm: f32, // how wide the edge round each letter is, ems
   lift: f32, // metres over the snow
   n: u32, // height points a side
+  kinds: vec2f, // how much the pistes' names show, and the lifts', 0 to 1
 }
 
 @group(0) @binding(0) var<uniform> text: GroundTextParams;
@@ -2371,7 +2372,8 @@ fn glyphVertex(
   let em = abs(paint.w);
   let back = paint.w < 0.0;
   // As much as its size shows, and only the way that reads left to right: the name's end right of its start.
-  let size = dot(text.fades, select(vec4f(0.0), vec4f(1.0), abs(text.ems - vec4f(em)) < vec4f(0.5)));
+  let kind = select(text.kinds.x, text.kinds.y, ink.w > 0.5);
+  let size = kind * dot(text.fades, select(vec4f(0.0), vec4f(1.0), abs(text.ems - vec4f(em)) < vec4f(0.5)));
   if (size <= 0.001) {
     return out;
   }
@@ -2456,6 +2458,9 @@ export class GroundTextParams {
   }
   set n(v: number) {
     this.u[36] = v;
+  }
+  set kinds(v: ArrayLike<number>) {
+    for (let k = 0; k < 2; k++) this.f[38 + k] = v[k]!;
   }
 }
 

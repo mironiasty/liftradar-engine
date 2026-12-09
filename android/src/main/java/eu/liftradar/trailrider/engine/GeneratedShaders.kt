@@ -2376,6 +2376,7 @@ struct GroundTextParams {
     float edgeEm;
     float lift;
     uint n;
+    vec2 kinds;
 };
 struct GlyphOut {
     vec4 pos;
@@ -2462,28 +2463,31 @@ void main() {
     out_.fade = 0.0;
     float em = abs(paint.w);
     bool back = (paint.w < 0.0);
-    vec4 _e30 = u_text.fades;
-    vec4 _e37 = u_text.ems;
-    float size = dot(_e30, mix(vec4(0.0), vec4(1.0), lessThan(abs((_e37 - vec4(em))), vec4(0.5))));
+    float _e31 = u_text.kinds.x;
+    float _e35 = u_text.kinds.y;
+    float kind = ((ink.w > 0.5) ? _e35 : _e31);
+    vec4 _e42 = u_text.fades;
+    vec4 _e49 = u_text.ems;
+    float size = (kind * dot(_e42, mix(vec4(0.0), vec4(1.0), lessThan(abs((_e49 - vec4(em))), vec4(0.5)))));
     if ((size <= 0.001)) {
-        GlyphOut _e48 = out_;
-        gl_Position = _e48.pos;
-        _vs2fs_location0 = _e48.uv;
-        _vs2fs_location1 = _e48.edge;
-        _vs2fs_location2 = _e48.fade;
-        _vs2fs_location3 = _e48.fill;
+        GlyphOut _e61 = out_;
+        gl_Position = _e61.pos;
+        _vs2fs_location0 = _e61.uv;
+        _vs2fs_location1 = _e61.edge;
+        _vs2fs_location2 = _e61.fade;
+        _vs2fs_location3 = _e61.fill;
         return;
     }
-    float _e51 = acrossPicture(ends.z, ends.w);
-    float _e54 = acrossPicture(ends.x, ends.y);
-    bool forward = (_e51 >= _e54);
+    float _e64 = acrossPicture(ends.z, ends.w);
+    float _e67 = acrossPicture(ends.x, ends.y);
+    bool forward = (_e64 >= _e67);
     if ((forward == back)) {
-        GlyphOut _e57 = out_;
-        gl_Position = _e57.pos;
-        _vs2fs_location0 = _e57.uv;
-        _vs2fs_location1 = _e57.edge;
-        _vs2fs_location2 = _e57.fade;
-        _vs2fs_location3 = _e57.fill;
+        GlyphOut _e70 = out_;
+        gl_Position = _e70.pos;
+        _vs2fs_location0 = _e70.uv;
+        _vs2fs_location1 = _e70.edge;
+        _vs2fs_location2 = _e70.fade;
+        _vs2fs_location3 = _e70.fill;
         return;
     }
     uint quad = (v / 6u);
@@ -2495,23 +2499,23 @@ void main() {
     vec2 along = middle.zw;
     vec2 left = vec2(along.y, -(along.x));
     vec2 xz = (middle.xy + (((along * u) + (left * up)) * em));
-    float _e119 = heightAt(xz.x, xz.y);
-    float _e122 = u_text.lift;
-    vec3 world = vec3(xz.x, (_e119 + _e122), xz.y);
-    mat4x4 _e128 = u_text.viewProj;
-    vec4 c_2 = (_e128 * vec4(world, 1.0));
+    float _e132 = heightAt(xz.x, xz.y);
+    float _e135 = u_text.lift;
+    vec3 world = vec3(xz.x, (_e132 + _e135), xz.y);
+    mat4x4 _e141 = u_text.viewProj;
+    vec4 c_2 = (_e141 * vec4(world, 1.0));
     out_.pos = vec4(c_2.xy, (c_2.z - (0.001 * c_2.w)), c_2.w);
     out_.uv = vec2(mix(cell.x, cell.z, f_1.x), mix(cell.w, cell.y, f_1.y));
-    float _e154 = u_text.fogNear;
-    float _e157 = u_text.fogFar;
-    vec3 _e160 = u_text.eye;
-    out_.fade = (size * (1.0 - smoothstep(_e154, _e157, length((world - _e160)))));
-    GlyphOut _e167 = out_;
-    gl_Position = _e167.pos;
-    _vs2fs_location0 = _e167.uv;
-    _vs2fs_location1 = _e167.edge;
-    _vs2fs_location2 = _e167.fade;
-    _vs2fs_location3 = _e167.fill;
+    float _e167 = u_text.fogNear;
+    float _e170 = u_text.fogFar;
+    vec3 _e173 = u_text.eye;
+    out_.fade = (size * (1.0 - smoothstep(_e167, _e170, length((world - _e173)))));
+    GlyphOut _e180 = out_;
+    gl_Position = _e180.pos;
+    _vs2fs_location0 = _e180.uv;
+    _vs2fs_location1 = _e180.edge;
+    _vs2fs_location2 = _e180.fade;
+    _vs2fs_location3 = _e180.fill;
     return;
 }
 """
@@ -2533,6 +2537,7 @@ struct GroundTextParams {
     float edgeEm;
     float lift;
     uint n;
+    vec2 kinds;
 };
 struct GlyphOut {
     vec4 pos;
@@ -2608,6 +2613,7 @@ void main() {
             var n: Int
                 get() = floats[36].toRawBits()
                 set(v) { floats[36] = Float.fromBits(v) }
+            fun kinds(v: FloatArray) = v.copyInto(floats, 38, 0, 2)
         }
     }
 }

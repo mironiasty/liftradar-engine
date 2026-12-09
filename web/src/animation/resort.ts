@@ -32,7 +32,7 @@ import { scatterPines } from './props.ts';
 import { REAL, terrainLook } from './realistic.ts';
 import { type PickShapes, pickAt } from './resortPick.ts';
 import { createDayScene } from './scene.ts';
-import { layOutSnowNames, onTheSnow, type SnowName, snowNamesShown } from './snowNames.ts';
+import { layOutSnowNames, type SnowName, snowNamesShown } from './snowNames.ts';
 import type { Vec3 } from './stage.ts';
 import { sunLight, sunPosition } from './sun.ts';
 import { loadHeightGrid } from './terrain.ts';
@@ -498,11 +498,10 @@ export function createResortViewer(canvas: HTMLCanvasElement, options: ResortVie
       const line = shapes.pisteLines[k];
       if (line) snowNames.push({ name, colour: piste.colour, line: line.map((p): [number, number] => [p[0], p[2]]), label });
     });
-    // The names written on the snow along their pistes, and which sizes each is written at (snowNames.ts).
+    // The pistes' and lifts' names written on the snow along them (snowNames.ts).
     const snowText = layOutSnowNames(snowNames);
     scene.setSnowNames(snowText);
-    const writtenAt = new Map(snowNames.map((n, k) => [n.label, snowText?.written[k] ?? 0]));
-    let snow = { ems: [] as number[], fades: [] as number[] };
+    let snow = { ems: [] as number[], fades: [] as number[], kinds: [] as number[] };
     // Each station of a lift whose status the details files give, its mark.
     for (const station of lifts.stations) {
       if (station.status) labels.push({ kind: 'station', name: '', at: station.at, rank: 0, reach: 2, open: station.status === 1 });
@@ -556,9 +555,12 @@ export function createResortViewer(canvas: HTMLCanvasElement, options: ResortVie
         const metresPerPx = (cam.distance * 2 * Math.tan(FOVY / 2)) / h;
         options.onZoom?.(metresPerPx);
         const zoom = options.labelZoom ?? LABEL_ZOOM;
-        snow = layers.pistes ? snowNamesShown(metresPerPx) : { ems: [], fades: [] };
-        // A piste whose name is on the snow has no pill.
-        const pills = labels.filter((l) => !onTheSnow(writtenAt.get(l) ?? 0, snow.fades));
+        snow = {
+          ...(layers.pistes || layers.lifts ? snowNamesShown(metresPerPx) : { ems: [], fades: [] }),
+          kinds: [layers.pistes ? 1 : 0, layers.lifts ? 1 : 0],
+        };
+        // With their names on the snow, the pistes and lifts have no pills.
+        const pills = snowText ? labels.filter((l) => l.kind !== 'piste' && l.kind !== 'lift') : labels;
         const shown = screenLabels(pills, layers, raw, [eye.x, eye.y, eye.z], w, h, wideDistance, heightAt, metresPerPx, zoom);
         const key = JSON.stringify(shown);
         if (key !== written) {

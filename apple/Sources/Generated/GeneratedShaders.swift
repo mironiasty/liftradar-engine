@@ -2092,7 +2092,8 @@ struct GroundTextParams {
     float edgeEm;
     float lift;
     uint n;
-    char _pad12[12];
+    char _pad12[4];
+    metal::float2 kinds;
 };
 struct GlyphOut {
     metal::float4 pos;
@@ -2220,20 +2221,23 @@ vertex glyphVertexOutput glyphVertex(
     out.fade = 0.0;
     float em = metal::abs(paint.w);
     bool back = paint.w < 0.0;
-    metal::float4 _e30 = text.fades;
-    metal::float4 _e37 = text.ems;
-    float size = metal::dot(_e30, metal::select(metal::float4(0.0), metal::float4(1.0), metal::abs(_e37 - metal::float4(em)) < metal::float4(0.5)));
+    float _e31 = text.kinds.x;
+    float _e35 = text.kinds.y;
+    float kind = (ink.w > 0.5) ? _e35 : _e31;
+    metal::float4 _e42 = text.fades;
+    metal::float4 _e49 = text.ems;
+    float size = kind * metal::dot(_e42, metal::select(metal::float4(0.0), metal::float4(1.0), metal::abs(_e49 - metal::float4(em)) < metal::float4(0.5)));
     if (size <= 0.001) {
-        GlyphOut _e48 = out;
-        const auto _tmp = _e48;
+        GlyphOut _e61 = out;
+        const auto _tmp = _e61;
         return glyphVertexOutput { _tmp.pos, _tmp.uv, _tmp.edge, _tmp.fade, _tmp.fill };
     }
-    float _e51 = acrossPicture(ends.z, ends.w, text, heights);
-    float _e54 = acrossPicture(ends.x, ends.y, text, heights);
-    bool forward = _e51 >= _e54;
+    float _e64 = acrossPicture(ends.z, ends.w, text, heights);
+    float _e67 = acrossPicture(ends.x, ends.y, text, heights);
+    bool forward = _e64 >= _e67;
     if (forward == back) {
-        GlyphOut _e57 = out;
-        const auto _tmp_1 = _e57;
+        GlyphOut _e70 = out;
+        const auto _tmp_1 = _e70;
         return glyphVertexOutput { _tmp_1.pos, _tmp_1.uv, _tmp_1.edge, _tmp_1.fade, _tmp_1.fill };
     }
     uint quad_ = naga_div(v, 6u);
@@ -2245,19 +2249,19 @@ vertex glyphVertexOutput glyphVertex(
     metal::float2 along = middle.zw;
     metal::float2 left = metal::float2(along.y, -(along.x));
     metal::float2 xz = middle.xy + (((along * u) + (left * up)) * em);
-    float _e119 = heightAt(xz.x, xz.y, text, heights);
-    float _e122 = text.lift;
-    metal::float3 world = metal::float3(xz.x, _e119 + _e122, xz.y);
-    metal::float4x4 _e128 = text.viewProj;
-    metal::float4 c_2 = _e128 * metal::float4(world, 1.0);
+    float _e132 = heightAt(xz.x, xz.y, text, heights);
+    float _e135 = text.lift;
+    metal::float3 world = metal::float3(xz.x, _e132 + _e135, xz.y);
+    metal::float4x4 _e141 = text.viewProj;
+    metal::float4 c_2 = _e141 * metal::float4(world, 1.0);
     out.pos = metal::float4(c_2.xy, c_2.z - (0.001 * c_2.w), c_2.w);
     out.uv = metal::float2(metal::mix(cell.x, cell.z, f_1.x), metal::mix(cell.w, cell.y, f_1.y));
-    float _e154 = text.fogNear;
-    float _e157 = text.fogFar;
-    metal::float3 _e160 = text.eye;
-    out.fade = size * (1.0 - metal::smoothstep(_e154, _e157, metal::length(world - _e160)));
-    GlyphOut _e167 = out;
-    const auto _tmp_2 = _e167;
+    float _e167 = text.fogNear;
+    float _e170 = text.fogFar;
+    metal::float3 _e173 = text.eye;
+    out.fade = size * (1.0 - metal::smoothstep(_e167, _e170, metal::length(world - _e173)));
+    GlyphOut _e180 = out;
+    const auto _tmp_2 = _e180;
     return glyphVertexOutput { _tmp_2.pos, _tmp_2.uv, _tmp_2.edge, _tmp_2.fade, _tmp_2.fill };
 }
 
@@ -2319,6 +2323,7 @@ fragment glyphFragmentOutput glyphFragment(
             var edgeEm: Float { get { floats[34] } set { floats[34] = newValue } }
             var lift: Float { get { floats[35] } set { floats[35] = newValue } }
             var n: UInt32 { get { floats[36].bitPattern } set { floats[36] = Float(bitPattern: newValue) } }
+            var kinds: SIMD2<Float> { get { vector(38) } set { put(newValue, 38) } }
         }
     }
 }

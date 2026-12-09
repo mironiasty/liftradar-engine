@@ -75,9 +75,10 @@ final class SnowNames {
         }
     }
 
-    /// The names at sizes `ems` (metres an em) as much as `fades` says, on the land in `heights` (n points a side,
+    /// The names at sizes `ems` (metres an em) as much as `fades` says, the pistes' and the lifts' as much as `kinds`
+    /// says, on the land in `heights` (n points a side,
     /// `spacing` apart), into `pass` with `depth` (tested, not written).
-    func draw(_ pass: MTLRenderCommandEncoder, depth: MTLDepthStencilState, ems: [Float], fades: [Float], viewProj: simd_float4x4,
+    func draw(_ pass: MTLRenderCommandEncoder, depth: MTLDepthStencilState, ems: [Float], fades: [Float], kinds: [Float], viewProj: simd_float4x4,
               eye: SIMD3<Float>, fogNear: Float, fogFar: Float, heights: MTLTexture, n: Int, spacing: Float, slot: Int) {
         guard fades.contains(where: { $0 > 0 }) else { return }
         typealias Slot = GeneratedShaders.GroundText.Slot
@@ -91,6 +92,7 @@ final class SnowNames {
         let four = { (v: [Float]) in SIMD4((0..<4).map { $0 < v.count ? v[$0] : 0 }) }
         u.ems = four(ems)
         u.fades = four(fades)
+        u.kinds = SIMD2(kinds.count > 0 ? kinds[0] : 1, kinds.count > 1 ? kinds[1] : 1)
         u.spreadPx = spreadPx
         u.emPx = emPx
         u.edgeEm = Self.edgeEm

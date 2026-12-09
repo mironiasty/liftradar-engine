@@ -225,8 +225,8 @@ export async function createDayScene(
       grooves: { halfM: number } | null,
       pointers: Pointer[],
       realTime: number,
-      /** The names on the snow: their sizes, metres an em, and how much each shows (snowNamesShown). */
-      snow?: { ems: readonly number[]; fades: readonly number[] },
+      /** The names on the snow: their sizes, metres an em, how much each shows (snowNamesShown), and the pistes' and lifts'. */
+      snow?: { ems: readonly number[]; fades: readonly number[]; kinds: readonly number[] },
     ) {
       if (!terrain.ready) return;
       const { color, depth } = targets.views();
@@ -255,7 +255,7 @@ export async function createDayScene(
       const heights = terrain.heights;
       if (snow && heights) {
         overFrame(color, depth, (pass) =>
-          snowNames.draw(pass, { ...land, eye: [land.eye.x, land.eye.y, land.eye.z] }, heights, snow.ems, snow.fades),
+          snowNames.draw(pass, { ...land, eye: [land.eye.x, land.eye.y, land.eye.z] }, heights, snow.ems, snow.fades, snow.kinds),
         );
       }
       const frame = {

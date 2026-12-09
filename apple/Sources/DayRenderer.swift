@@ -432,7 +432,7 @@ final class DayRenderer: NSObject, MTKViewDelegate {
             pass.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         }
         // The pistes' names on the snow, over the land.
-        snowNames?.draw(pass, depth: depthKeep, ems: f.groundEms, fades: f.groundFades, viewProj: viewProj, eye: landU.eye,
+        snowNames?.draw(pass, depth: depthKeep, ems: f.groundEms, fades: f.groundFades, kinds: f.groundKinds, viewProj: viewProj, eye: landU.eye,
                         fogNear: f.fogNear, fogFar: f.fogFar, heights: heightsTexture, n: n, spacing: spacing, slot: Self.instanceSlot)
 
         var modelU = GeneratedShaders.Models.ModelParams()

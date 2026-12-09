@@ -95,11 +95,6 @@ export function snowNamesShown(metresPerPx: number): { ems: number[]; fades: num
   return { ems: [...core.groundEms()], fades: [...core.groundShown(metresPerPx)] };
 }
 
-/** Whether a name written at `written` (a bit a size) shows at least half at `fades`: then it has no pill. */
-export function onTheSnow(written: number, fades: readonly number[]): boolean {
-  return fades.reduce((sum, f, k) => sum + (written & (1 << k) ? f : 0), 0) >= 0.5;
-}
-
 /** What a frame needs of the land for the names. */
 export type SnowFrame = {
   viewProj: ArrayLike<number>;
@@ -177,8 +172,15 @@ export function createSnowNamesLayer(device: GPUDevice, colorFormat: GPUTextureF
       };
     },
 
-    /** The names at sizes `ems` as much as `fades` says, on the land in `heights`, into `pass`. */
-    draw(pass: GPURenderPassEncoder, frame: SnowFrame, heights: GPUTextureView, ems: readonly number[], fades: readonly number[]) {
+    /** The names at sizes `ems` as much as `fades` says, the pistes' and lifts' as much as `kinds`, on the land in `heights`, into `pass`. */
+    draw(
+      pass: GPURenderPassEncoder,
+      frame: SnowFrame,
+      heights: GPUTextureView,
+      ems: readonly number[],
+      fades: readonly number[],
+      kinds: readonly number[],
+    ) {
       if (!names || !fades.some((f) => f > 0)) return;
       if (bound?.heights !== heights) {
         bound = {
@@ -199,6 +201,7 @@ export function createSnowNamesLayer(device: GPUDevice, colorFormat: GPUTextureF
       params.fogFar = frame.fogFar;
       params.ems = [0, 1, 2, 3].map((k) => ems[k] ?? 0);
       params.fades = [0, 1, 2, 3].map((k) => fades[k] ?? 0);
+      params.kinds = [kinds[0] ?? 1, kinds[1] ?? 1];
       params.spreadPx = names.spreadPx;
       params.emPx = names.emPx;
       params.edgeEm = EDGE_EM;

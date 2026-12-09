@@ -1,8 +1,8 @@
 //! The pistes' and lifts' names on the snow for the phones (trailrider_core::ground_text lays them out; their renderers
 //! draw them with shared/shaders/ground_text.wgsl): the phone draws the names' characters
 //! (`Scene::piste_name_characters`) in its own font into an atlas (GlyphAtlas), `Scene::ground_text` lays them
-//! out once, and each frame says how much each size shows (Frame's `ground_ems`, `ground_fades`). A piste or
-//! lift with its name on the snow at the sizes shown has no pill.
+//! out once, and each frame says how much each size shows (Frame's `ground_ems`, `ground_fades`) and each kind
+//! (`ground_kinds`). Once they're asked for, the pistes and lifts have no pills.
 
 use super::{LabelKind, ResortFrame};
 use trailrider_core::ground_text::{self, Atlas, GroundName, Paint};
@@ -82,14 +82,4 @@ pub(super) fn ground_text(r: &ResortFrame, atlas: &GlyphAtlas) -> Option<(Ground
         glyphs: laid.glyphs.iter().flat_map(|v| v.to_le_bytes()).collect(),
     };
     Some((text, on_ground))
-}
-
-/// Which labels have no pill: those on the snow at sizes that, all told, show at least half.
-pub(super) fn on_ground(ground: &[u8], fades: &[f64; 3]) -> Vec<usize> {
-    ground
-        .iter()
-        .enumerate()
-        .filter(|(_, bits)| (0..3).filter(|t| *bits & (1 << t) != 0).map(|t| fades[t]).sum::<f64>() >= 0.5)
-        .map(|(k, _)| k)
-        .collect()
 }
