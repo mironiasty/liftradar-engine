@@ -140,12 +140,20 @@ impl SkiTiles {
     }
 
     /// `resortView`, each lift with its status from liftradar's details files (`json/<country>/<id>.details.json`:
-    /// the resort's and its linked area's members'), as ResortView::set_details reads them: the lifts' `open`.
-    #[wasm_bindgen(js_name = resortViewWithDetails)]
-    pub fn resort_view_with_details(&self, place: &str, margin_m: f64, details: Vec<String>) -> Result<Option<String>, JsError> {
+    /// the resort's and its linked area's members'), and every lift of the resorts in `closed` (`<country>/<id>`,
+    /// liftradar's closed ones) closed whatever its file says, as ResortView::set_status reads them (the phones'
+    /// ResortLoader.provideStatus): the lifts' `open`, and a closed lift's cable stands still.
+    #[wasm_bindgen(js_name = resortViewWithStatus)]
+    pub fn resort_view_with_status(
+        &self,
+        place: &str,
+        margin_m: f64,
+        details: Vec<String>,
+        closed: Vec<String>,
+    ) -> Result<Option<String>, JsError> {
         let place: ski::ResortPlace = serde_json::from_str(place).map_err(|e| JsError::new(&e.to_string()))?;
         Ok(ski::resort_view(&self.data, &place, margin_m).map(|mut view| {
-            view.set_details(&details);
+            view.set_status(&details, &closed);
             to_json(&view)
         }))
     }
