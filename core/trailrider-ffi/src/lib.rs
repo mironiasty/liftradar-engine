@@ -28,8 +28,8 @@ pub use realistic::{DetailTile, detail_tile};
 pub use resort::{ResortFound, ResortLoader};
 pub use scene::{
     Daylight, FigureInfo, Frame, Ground, LabelKind, LabelLayers, LegKind, MeshLayer, MovingLayer, PaceSetting, Picked, PickedKind,
-    PisteMap, PisteShape, Route, RouteAnswer, RouteEndOnScreen, RouteFrom, RouteHardest, RouteKind, RouteLeg, RouteLift, RouteOptions,
-    RouteProblem, Run, Scene, ScreenLabel, Sizing, StreetPicture, Terrain, World, You, YouOnScreen,
+    PisteMap, PisteShape, RouteAnswer, RouteEndOnScreen, RouteFrom, RouteHardest, RouteKind, RouteLeg, RouteLift, RouteOptions,
+    RouteProblem, RouteWay, Run, Scene, ScreenLabel, Sizing, StreetPicture, Terrain, World, You, YouOnScreen,
 };
 
 uniffi::setup_scaffolding!();

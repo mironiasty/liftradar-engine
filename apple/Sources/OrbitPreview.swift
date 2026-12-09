@@ -178,14 +178,16 @@ struct OrbitPreview: UIViewRepresentable {
                 if let view, view.preferredFramesPerSecond != fps {
                     if Thread.isMainThread { view.preferredFramesPerSecond = fps } else { DispatchQueue.main.async { view.preferredFramesPerSecond = fps } }
                 }
-                let (labels, you) = (f.labels, f.you)
+                let (labels, you, end) = (f.labels, f.you, f.routeEnd)
                 if Thread.isMainThread {
                     names?.labels = labels
                     names?.you = you
+                    names?.routeEnd = end
                 } else {
                     DispatchQueue.main.async {
                         names?.labels = labels
                         names?.you = you
+                        names?.routeEnd = end
                     }
                 }
                 guard !drawn else { return }
@@ -300,6 +302,11 @@ final class MapLabelsView: UIView {
         didSet { if you != oldValue { setNeedsDisplay() } }
     }
 
+    /// Where a shown way ends (Frame's routeEnd), its chequered flag drawn over the names, under the dot.
+    var routeEnd: RouteEndOnScreen? {
+        didSet { if routeEnd != oldValue { setNeedsDisplay() } }
+    }
+
     override init(frame: CGRect) {
         super.init(frame: frame)
         isOpaque = false
@@ -368,7 +375,47 @@ final class MapLabelsView: UIView {
             }
             text.draw(at: CGPoint(x: box.minX + lead + before, y: box.minY + 2), withAttributes: attributes)
         }
+        if let routeEnd, routeEnd.inView { Self.drawFlag(routeEnd) }
         if let you, you.onLand, you.inView { Self.drawYou(you, in: bounds) }
+    }
+
+    private static let flagInk = UIColor(red: 0x11 / 255, green: 0x11 / 255, blue: 0x11 / 255, alpha: 1)
+
+    /// Where the shown way ends (its lift's bottom station), a chequered flag on a pole standing there, as a race's
+    /// finish; faded behind a hill. As Android's RouteFlag.
+    private static func drawFlag(_ end: RouteEndOnScreen) {
+        let alpha: CGFloat = end.hidden ? 0.45 : 1
+        let foot = CGPoint(x: CGFloat(end.x), y: CGFloat(end.y))
+        let (pole, w, h): (CGFloat, CGFloat, CGFloat) = (34, 26, 18)
+        let top = CGPoint(x: foot.x, y: foot.y - pole)
+        let (cols, rows) = (4, 3)
+        let (cw, ch) = (w / CGFloat(cols), h / CGFloat(rows))
+        UIColor(white: 0, alpha: 0.35 * 0.25 * alpha).setFill()
+        UIBezierPath(ovalIn: CGRect(x: foot.x - 7, y: foot.y - 2.5, width: 14, height: 5)).fill()
+        // The flag: a white edge round it, then the squares.
+        let edge: CGFloat = 1.5
+        UIColor(white: 1, alpha: alpha).setFill()
+        UIRectFill(CGRect(x: top.x - edge, y: top.y - edge, width: w + 2 * edge, height: h + 2 * edge))
+        for r in 0..<rows {
+            for c in 0..<cols {
+                ((r + c) % 2 == 0 ? flagInk : UIColor.white).withAlphaComponent(alpha).setFill()
+                UIRectFill(CGRect(x: top.x + CGFloat(c) * cw, y: top.y + CGFloat(r) * ch, width: cw, height: ch))
+            }
+        }
+        flagInk.withAlphaComponent(alpha).setStroke()
+        let frame = UIBezierPath(rect: CGRect(x: top.x, y: top.y, width: w, height: h))
+        frame.lineWidth = 1
+        frame.stroke()
+        // The pole, white-edged so it shows on dark rock and on snow.
+        for (color, width) in [(UIColor.white, CGFloat(5)), (flagInk, CGFloat(2.5))] {
+            let line = UIBezierPath()
+            line.move(to: foot)
+            line.addLine(to: CGPoint(x: top.x, y: top.y - 2))
+            line.lineWidth = width
+            line.lineCapStyle = .round
+            color.withAlphaComponent(alpha).setStroke()
+            line.stroke()
+        }
     }
 
     /// The phone's dot's blue, as the 2D map's.

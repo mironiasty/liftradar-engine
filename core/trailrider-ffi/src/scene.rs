@@ -13,7 +13,7 @@ mod ground_names;
 mod route;
 use ground_names::{GlyphAtlas, GroundText};
 pub use route::{
-    LegKind, Route, RouteAnswer, RouteEndOnScreen, RouteFrom, RouteHardest, RouteKind, RouteLeg, RouteLift, RouteOptions, RouteProblem,
+    LegKind, RouteAnswer, RouteEndOnScreen, RouteFrom, RouteHardest, RouteKind, RouteLeg, RouteLift, RouteOptions, RouteProblem, RouteWay,
 };
 use trailrider_core::camera::{FOLLOW_PITCH, FOVY, Rig, View, WIDE_PITCH, best_resort_view, fit_distance, view_projection};
 use trailrider_core::heights::{HeightGrid, raise_flat_land};

@@ -89,7 +89,7 @@ pub struct RouteLeg {
 
 /// A way to a lift's bottom station.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
-pub struct Route {
+pub struct RouteWay {
     pub kind: RouteKind,
     pub legs: Vec<RouteLeg>,
     pub time_s: f64,
@@ -116,7 +116,7 @@ pub enum RouteProblem {
 /// The ways found, the quickest first, or why there are none.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct RouteAnswer {
-    pub routes: Vec<Route>,
+    pub routes: Vec<RouteWay>,
     pub problem: Option<RouteProblem>,
 }
 
@@ -206,7 +206,7 @@ pub(super) fn route_end_on_screen(r: &ResortFrame, live: &Live, view: &View, w: 
 }
 
 /// A way found, as the phone shows it.
-fn route_of(r: &ResortFrame, ways: &[NetWay], route: &ski::Route) -> Route {
+fn route_of(r: &ResortFrame, ways: &[NetWay], route: &ski::Route) -> RouteWay {
     let mut piste_m = 0.0;
     let mut lifts = 0;
     let mut hardest: Option<PisteColour> = None;
@@ -273,7 +273,7 @@ fn route_of(r: &ResortFrame, ways: &[NetWay], route: &ski::Route) -> Route {
             }
         })
         .collect();
-    Route { kind: kind_of(route.kind), legs, time_s: route.time_s, piste_m, lifts, hardest: hardest.map(|c| c.as_str().to_owned()) }
+    RouteWay { kind: kind_of(route.kind), legs, time_s: route.time_s, piste_m, lifts, hardest: hardest.map(|c| c.as_str().to_owned()) }
 }
 
 /// The shown way's pistes as a mask over the land, as `picked_piste`'s: each piste leg's line, a little
