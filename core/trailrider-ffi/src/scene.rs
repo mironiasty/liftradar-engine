@@ -8,6 +8,9 @@ use crate::whereabouts::{Hold, Whereabout, Whereabouts};
 use std::collections::BTreeMap;
 use std::f64::consts::PI;
 use std::sync::Mutex;
+
+mod ground_names;
+use ground_names::GroundName;
 use trailrider_core::camera::{FOLLOW_PITCH, FOVY, Rig, View, WIDE_PITCH, best_resort_view, fit_distance, view_projection};
 use trailrider_core::heights::{HeightGrid, raise_flat_land};
 use trailrider_core::lift_scene::{LiftStyle, Lifts, STATION_OPEN, STATION_UNKNOWN, Station};
@@ -172,6 +175,10 @@ pub struct Frame {
     /// A resort on its own: the names to write over the land this frame (places', and lifts' and pistes'
     /// where `set_labels` turned them on, by the zoom), none on a day.
     pub labels: Vec<ScreenLabel>,
+    /// A resort on its own, close enough: the pistes' names written on the snow along them, glyph by glyph
+    /// (ground_names.rs); a piste whose name is here has no pill in `labels`. None on a day, and till the
+    /// phone has measured the names' characters (`set_glyph_advances`): it writes them.
+    pub ground_names: Vec<GroundName>,
     /// A resort on its own: how many times what's marked (a picked lift or piste) has changed; when it isn't
     /// what it was the frame before, `picked_cables` and `picked_piste` say what's marked now. 0 on a day.
     pub marked: u32,
@@ -298,6 +305,9 @@ struct Live {
     /// (`orbit_look_at`, `orbit_locate`).
     you: Option<You>,
     fly: Option<Fly>,
+    /// How wide each character of the pistes' names is, in ems of the phone's font (`set_glyph_advances`),
+    /// for writing them on the snow.
+    advances: std::collections::HashMap<char, f64>,
 }
 
 /// Where the camera is gliding to: a point on the land (x, z), and, for `orbit_locate`, how far off and
@@ -406,6 +416,8 @@ struct MapLabel {
     colour: Option<PisteColour>,
     /// A station's: its lift runs or doesn't.
     open: Option<bool>,
+    /// A piste's: which of ResortFrame's piste_lines it's on, for its name written on the snow along it.
+    line: Option<usize>,
 }
 
 /// What a tap picked in a resort's view: a lift or a piste.
@@ -646,6 +658,7 @@ impl Scene {
                 hour: look::number(&["resort", "hour"]),
                 layers: PLACES_ONLY,
                 picked: None,
+                advances: std::collections::HashMap::new(),
                 marked: 0,
                 you: None,
                 fly: None,
@@ -747,7 +760,7 @@ const VILLAGE_FILL: u32 = 0xFFF6_F0E6;
 /// the places first, then the lifts (the longer first), then the pistes, each nearer first. A place's
 /// name is left out where it would cover one already written; a lift's or a piste's is moved up or down
 /// a line instead (left out only where no line is free). A name isn't repeated close by.
-fn screen_labels(r: &ResortFrame, view: &View, layers: LabelLayers, w: f64, h: f64, wide: f64) -> Vec<ScreenLabel> {
+fn screen_labels(r: &ResortFrame, view: &View, layers: LabelLayers, w: f64, h: f64, wide: f64, on_ground: &[usize]) -> Vec<ScreenLabel> {
     if r.labels.is_empty() {
         return Vec::new();
     }
@@ -763,8 +776,8 @@ fn screen_labels(r: &ResortFrame, view: &View, layers: LabelLayers, w: f64, h: f
     let [cx, cy] = r.centre;
     let ground = |x: f64, z: f64| r.grid.at(cx + x / r.ground_scale, cy + z / r.ground_scale);
     let mut seen: Vec<(f64, &MapLabel, f64, f64)> = Vec::new();
-    for label in &r.labels {
-        if !on(label.kind) {
+    for (k, label) in r.labels.iter().enumerate() {
+        if !on(label.kind) || on_ground.contains(&k) {
             continue;
         }
         let rise = match label.kind {
@@ -1346,6 +1359,7 @@ impl Scene {
                 live.hold.at(&self.places, sample, playing, clip_now * 1000.0)
             },
             labels: Vec::new(),
+            ground_names: Vec::new(),
             marked: 0,
             still: false,
             you: None,
@@ -1531,6 +1545,27 @@ impl Scene {
     /// till this is called).
     pub fn set_labels(&self, layers: LabelLayers) {
         self.live().layers = layers;
+    }
+
+    /// A resort on its own: every character of its pistes' names, once each, for the phone to measure
+    /// (`set_glyph_advances`). Empty on a day.
+    pub fn piste_name_characters(&self) -> String {
+        let mut out = String::new();
+        for label in self.resort.iter().flat_map(|r| &r.labels).filter(|l| l.kind == LabelKind::Piste) {
+            for c in label.name.chars() {
+                if !out.contains(c) {
+                    out.push(c);
+                }
+            }
+        }
+        out
+    }
+
+    /// How wide each of `characters` is (`advances`, in the same order: ems of the font the phone writes
+    /// the names on the snow in), for laying the pistes' names out along them. A character it isn't told
+    /// of is taken as 0.6 em.
+    pub fn set_glyph_advances(&self, characters: String, advances: Vec<f32>) {
+        self.live().advances = characters.chars().zip(advances).map(|(c, a)| (c, f64::from(a))).collect();
     }
 
     /// A resort on its own: the sun as at this local hour today (11.5: half past eleven), from the next
@@ -1800,6 +1835,7 @@ impl Scene {
                     lift_type: None,
                     colour: None,
                     open: None,
+                    line: None,
                 }
             })
             .collect();
@@ -1872,6 +1908,7 @@ impl Scene {
                 lift_type,
                 colour: None,
                 open: None,
+                line: None,
             });
         }
         for (k, (piste, info)) in view.pistes.iter().zip(&view.piste_info).enumerate() {
@@ -1890,6 +1927,7 @@ impl Scene {
                 lift_type: None,
                 colour: Some(piste.colour),
                 open: None,
+                line: piste_lines[k].as_ref().map(|_| k),
             });
         }
         // Each station of a lift whose status the details files give, its mark.
@@ -1904,6 +1942,7 @@ impl Scene {
                 lift_type: None,
                 colour: None,
                 open,
+                line: None,
             });
         }
         let pick_lifts = view.lifts.iter().map(|l| l.facts.clone()).zip(view.lift_info.iter().cloned()).collect();
@@ -1982,6 +2021,7 @@ impl Scene {
                 hour: look::number(&["resort", "hour"]),
                 layers: PLACES_ONLY,
                 picked: None,
+                advances: std::collections::HashMap::new(),
                 marked: 0,
                 you: None,
                 fly: None,
@@ -2053,6 +2093,8 @@ impl Scene {
             (light.dir, light.color)
         });
         let view = live.cam;
+        let (ground_names, on_ground) =
+            if live.layers.pistes { ground_names::ground_names(r, &view, w, h, &live.advances) } else { (Vec::new(), Vec::new()) };
         let still = live.glide.is_none() && live.fly.is_none() && (live.touched || r.turn == 0.0) && live.drawn == Some((view, w, h));
         live.drawn = Some((view, w, h));
         Frame {
@@ -2078,7 +2120,8 @@ impl Scene {
             done_fraction: 0.0,
             playing: true,
             whereabout: -1,
-            labels: screen_labels(r, &view, live.layers, w, h, live.wide_distance),
+            labels: screen_labels(r, &view, live.layers, w, h, live.wide_distance, &on_ground),
+            ground_names,
             marked: live.marked,
             still,
             you: live.you.map(|you| you_on_screen(r, &view, you, w, h)),
