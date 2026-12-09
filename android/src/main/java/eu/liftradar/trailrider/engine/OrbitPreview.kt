@@ -45,6 +45,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import eu.liftradar.trailrider.core.LabelKind
 import eu.liftradar.trailrider.core.Picked
+import eu.liftradar.trailrider.core.RouteEndOnScreen
 import eu.liftradar.trailrider.core.Scene
 import eu.liftradar.trailrider.core.ScreenLabel
 import eu.liftradar.trailrider.core.YouOnScreen
@@ -60,7 +61,8 @@ import kotlin.math.hypot
  * fingers, in density-independent pixels. A tap asks the core what is under it (Scene's pick: a lift or a piste,
  * or nothing) and tells `onPick` on the main thread (the core marks it, and unmarks it on a tap on nothing). The
  * names each frame has (Frame's labels: places', and lifts' and pistes' as Scene.setLabels says) are written over
- * the land, and over them the phone's dot where Scene.setYou says it is (Frame's you), as a map draws it.
+ * the land, a chequered flag where a shown way ends (Frame's routeEnd), and over them the phone's dot where
+ * Scene.setYou says it is (Frame's you), as a map draws it.
  */
 @SuppressLint("ClickableViewAccessibility")
 @Composable
@@ -78,6 +80,7 @@ fun OrbitPreview(
     val view = remember(scene) { arrayOfNulls<GLSurfaceView>(1) }
     var labels by remember(scene) { mutableStateOf(emptyList<ScreenLabel>()) }
     var you by remember(scene) { mutableStateOf<YouOnScreen?>(null) }
+    var routeEnd by remember(scene) { mutableStateOf<RouteEndOnScreen?>(null) }
     Box(modifier) {
         key(scene) {
             AndroidView(
@@ -90,6 +93,7 @@ fun OrbitPreview(
                         val surface = this
                         var shown = emptyList<ScreenLabel>()
                         var shownYou: YouOnScreen? = null
+                        var shownEnd: RouteEndOnScreen? = null
                         val redraw = Runnable { requestRender() }
                         setRenderer(DayRenderer(scene, density) { f ->
                             // Drawn again at once while the camera moves; while it stands still only the chairs
@@ -110,6 +114,11 @@ fun OrbitPreview(
                                 val now = shownYou
                                 surface.post { you = now }
                             }
+                            if (f.routeEnd != shownEnd) {
+                                shownEnd = f.routeEnd
+                                val now = shownEnd
+                                surface.post { routeEnd = now }
+                            }
                             if (!drawn) {
                                 drawn = true
                                 surface.post { onDrawn?.invoke() }
@@ -128,6 +137,7 @@ fun OrbitPreview(
         }
         StationMarks(labels)
         PlaceLabels(labels)
+        routeEnd?.let { RouteFlag(it) }
         you?.let { YouDot(it) }
     }
     DisposableEffect(lifecycle, scene) {
@@ -253,6 +263,40 @@ private fun YouDot(you: YouOnScreen) {
         drawCircle(YOU_BLUE.copy(alpha = alpha), dot, c)
     }
 }
+
+/**
+ * Where the shown way ends (Frame's routeEnd: its lift's bottom station), a chequered flag on a pole standing
+ * there, as a race's finish; faded behind a hill, nothing off the picture.
+ */
+@Composable
+private fun RouteFlag(end: RouteEndOnScreen) {
+    if (!end.inView) return
+    Canvas(Modifier.fillMaxSize()) {
+        val alpha = if (end.hidden) 0.45f else 1f
+        val foot = Offset(end.x.dp.toPx(), end.y.dp.toPx())
+        val pole = 34.dp.toPx()
+        val (w, h) = 26.dp.toPx() to 18.dp.toPx()
+        val top = Offset(foot.x, foot.y - pole)
+        val (cols, rows) = 4 to 3
+        val (cw, ch) = w / cols to h / rows
+        drawOval(MARK_SHADE.copy(alpha = 0.35f * alpha), Offset(foot.x - 7.dp.toPx(), foot.y - 2.5.dp.toPx()), Size(14.dp.toPx(), 5.dp.toPx()))
+        // The flag: a white edge round it, then the squares.
+        val edge = 1.5.dp.toPx()
+        drawRect(Color.White.copy(alpha = alpha), Offset(top.x - edge, top.y - edge), Size(w + 2 * edge, h + 2 * edge))
+        for (r in 0 until rows) {
+            for (c in 0 until cols) {
+                val ink = if ((r + c) % 2 == 0) FLAG_INK else Color.White
+                drawRect(ink.copy(alpha = alpha), Offset(top.x + c * cw, top.y + r * ch), Size(cw, ch))
+            }
+        }
+        drawRect(FLAG_INK.copy(alpha = alpha), top, Size(w, h), style = Stroke(1.dp.toPx()))
+        // The pole, white-edged so it shows on dark rock and on snow.
+        drawLine(Color.White.copy(alpha = alpha), Offset(foot.x, foot.y), Offset(top.x, top.y - 2.dp.toPx()), 5.dp.toPx(), StrokeCap.Round)
+        drawLine(FLAG_INK.copy(alpha = alpha), Offset(foot.x, foot.y), Offset(top.x, top.y - 2.dp.toPx()), 2.5.dp.toPx(), StrokeCap.Round)
+    }
+}
+
+private val FLAG_INK = Color(0xFF111111)
 
 /** The phone's dot's blue, as the 2D map's. */
 private val YOU_BLUE = Color(0xFF1A73E8)
