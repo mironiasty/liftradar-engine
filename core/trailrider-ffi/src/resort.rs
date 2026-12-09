@@ -98,9 +98,16 @@ impl ResortLoader {
     /// with a green canopy, a closed one's red (ResortView::set_details). Before `scene`; without it, or
     /// for a lift the files don't list, the stations are as they've always been.
     pub fn provide_details(&self, files: Vec<String>) -> Result<(), CoreError> {
+        self.provide_status(files, Vec::new())
+    }
+
+    /// As `provide_details`, and the resorts liftradar says are closed (`<country>/<id>`, the index's
+    /// `status`), the resort's and its linked area's members': every lift of those is closed, whatever its
+    /// file says (ResortView::set_status). A closed lift's chairs stand still and its stations are red.
+    pub fn provide_status(&self, files: Vec<String>, closed_resorts: Vec<String>) -> Result<(), CoreError> {
         let mut prepared = self.prepared();
-        let p = prepared.as_mut().ok_or_else(|| CoreError::Usage { detail: "provide_details before prepare".into() })?;
-        p.view.set_details(&files);
+        let p = prepared.as_mut().ok_or_else(|| CoreError::Usage { detail: "provide_status before prepare".into() })?;
+        p.view.set_status(&files, &closed_resorts);
         Ok(())
     }
 

@@ -306,21 +306,19 @@ fn standing(
             continue;
         }
         if let Some(&t) = taken.iter().find(|&&t| t == k || twins(k, t)) {
-            if let (Some(item), Some(&(_, o))) = (&lift.item, drawn_as.iter().find(|(d, _)| *d == t)) {
-                let items = &mut out[o].0.items;
-                if !items.contains(item) {
-                    items.push(item.clone());
-                }
+            if let Some(&(_, o)) = drawn_as.iter().find(|(d, _)| *d == t) {
+                let drawn = &mut out[o].0;
+                push_new(&mut drawn.items, lift.item.as_ref());
+                push_new(&mut drawn.resorts, lift.lr.as_ref());
             }
             continue;
         }
         taken.push(k);
         let (c, pieces) = whole_track(data, frame, k, &*of_resort, &taken);
-        let mut items: Vec<String> = Vec::new();
-        for item in std::iter::once(k).chain(pieces.iter().copied()).filter_map(|p| lifts[p].item.clone()) {
-            if !items.contains(&item) {
-                items.push(item);
-            }
+        let (mut items, mut resorts): (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
+        for p in std::iter::once(k).chain(pieces.iter().copied()) {
+            push_new(&mut items, lifts[p].item.as_ref());
+            push_new(&mut resorts, lifts[p].lr.as_ref());
         }
         drawn_as.extend(std::iter::once(k).chain(pieces.iter().copied()).map(|p| (p, out.len())));
         taken.extend(pieces);
@@ -344,11 +342,19 @@ fn standing(
             path: track_of(frame, &c, lift),
             facts: facts_of(lift, frame),
             items,
+            resorts,
             open: None,
         };
         out.push((resort_lift, info));
     }
     out
+}
+
+/// `value` at the end of `list`, unless it's none or already there.
+fn push_new(list: &mut Vec<String>, value: Option<&String>) {
+    if let Some(value) = value.filter(|v| !list.contains(v)) {
+        list.push(value.clone());
+    }
 }
 
 /// What the map says of a lift: its type, seats, bubble, tunnel, and its speed from the ride time,

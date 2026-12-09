@@ -51,6 +51,7 @@ const PROGRAMS: &[Program] = &[
     Program { name: "lines", file: "lines.wgsl", variants: ONE, target: Target::Screen },
     Program { name: "models", file: "models.wgsl", variants: ONE, target: Target::Screen },
     Program { name: "finish", file: "finish.wgsl", variants: ONE, target: Target::Screen },
+    Program { name: "groundText", file: "ground_text.wgsl", variants: ONE, target: Target::Screen },
 ];
 
 /// The samplers a shader may declare, by name: (name, filter linear, repeat, mipmapped).
