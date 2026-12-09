@@ -38,7 +38,7 @@ import kotlin.math.ceil
 import kotlin.math.sqrt
 
 /**
- * The pistes' names on the snow (shared/shaders/ground_text.wgsl; the core's scene/ground_names.rs): the names'
+ * The pistes' and lifts' names on the snow (shared/shaders/ground_text.wgsl; the core's scene/ground_names.rs): the names'
  * characters drawn once in the phone's bold font into an atlas, handed to the core, which lays the names out along
  * their pistes; drawn each frame at the size the frame says (Frame's groundEm), with the land, after it. Made on
  * the GL thread, with its context.
@@ -54,8 +54,22 @@ internal class SnowNames private constructor(
 ) {
     private val params = GeneratedShaders.GroundText.GroundTextParams()
 
-    /** The names at sizes `ems` (metres an em) as much as `fades` says, on the land in `heights` (n points a side, `spacing` apart). */
-    fun draw(ems: List<Float>, fades: List<Float>, viewProj: FloatArray, eye: FloatArray, fogNear: Float, fogFar: Float, heights: Int, n: Int, spacing: Float) {
+    /**
+     * The names at sizes `ems` (metres an em) as much as `fades` says, the pistes' and the lifts' as much as `kinds` says,
+     * on the land in `heights` (n points a side, `spacing` apart).
+     */
+    fun draw(
+        ems: List<Float>,
+        fades: List<Float>,
+        kinds: List<Float>,
+        viewProj: FloatArray,
+        eye: FloatArray,
+        fogNear: Float,
+        fogFar: Float,
+        heights: Int,
+        n: Int,
+        spacing: Float,
+    ) {
         if (fades.none { it > 0f }) return
         params.viewProj(viewProj)
         params.eye(eye)
@@ -65,6 +79,7 @@ internal class SnowNames private constructor(
         params.fogFar = fogFar
         params.ems(FloatArray(4) { ems.getOrElse(it) { 0f } })
         params.fades(FloatArray(4) { fades.getOrElse(it) { 0f } })
+        params.kinds(FloatArray(2) { kinds.getOrElse(it) { 1f } })
         params.spreadPx = spreadPx
         params.emPx = emPx
         params.edgeEm = EDGE_EM
@@ -94,8 +109,8 @@ internal class SnowNames private constructor(
         private const val LIFT_M = 0.6f
         /** A glyph's vertices: its 4 × 2 grid of quads (ground_text.wgsl's GRID_U, GRID_V). */
         private const val VERTICES = 4 * 2 * 6
-        /** A glyph's floats (the core's GLYPH_FLOATS): 5 vec4. */
-        private const val GLYPH_BYTES = 20 * 4
+        /** A glyph's floats (the core's GLYPH_FLOATS): 6 vec4. */
+        private const val GLYPH_BYTES = 24 * 4
 
         /** The scene's names on the snow, or null for a scene with none (a day, or a resort without named pistes). */
         fun of(scene: Scene): SnowNames? {
@@ -112,7 +127,7 @@ internal class SnowNames private constructor(
             glBindVertexArray(vao)
             glBindBuffer(GL_ARRAY_BUFFER, vbo)
             glBufferData(GL_ARRAY_BUFFER, text.glyphs.size, direct(text.glyphs), GL_STATIC_DRAW)
-            for (k in 0 until 5) {
+            for (k in 0 until 6) {
                 glEnableVertexAttribArray(k)
                 glVertexAttribPointer(k, 4, GL_FLOAT, false, GLYPH_BYTES, k * 16)
                 glVertexAttribDivisor(k, 1)

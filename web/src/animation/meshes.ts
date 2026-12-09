@@ -334,8 +334,15 @@ export function withMarks(stage: Stage, marks: Mark[], unit: number): Stage {
       const own = models.map((name) => {
         const of = marks.filter((m) => m.model === name);
         const layer = createMeshLayer(root, model(name), of.length, unit, depthFormat);
-        of.forEach(({ at, yaw }) => {
-          layer.add({ at, yaw });
+        of.forEach(({ at, yaw, pitch, stretch, size, status }) => {
+          layer.add({
+            at,
+            yaw,
+            ...(pitch === undefined ? {} : { pitch }),
+            ...(stretch === undefined ? {} : { stretch }),
+            ...(size === undefined ? {} : { size }),
+            ...(status === undefined ? {} : { status }),
+          });
         });
         layer.upload();
         return layer;

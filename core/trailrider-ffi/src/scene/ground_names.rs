@@ -1,11 +1,11 @@
-//! The pistes' names on the snow for the phones (trailrider_core::ground_text lays them out; their renderers
+//! The pistes' and lifts' names on the snow for the phones (trailrider_core::ground_text lays them out; their renderers
 //! draw them with shared/shaders/ground_text.wgsl): the phone draws the names' characters
 //! (`Scene::piste_name_characters`) in its own font into an atlas (GlyphAtlas), `Scene::ground_text` lays them
-//! out once, and each frame says how much each size shows (Frame's `ground_ems`, `ground_fades`). A piste
-//! with its name on the snow at the sizes shown has no pill.
+//! out once, and each frame says how much each size shows (Frame's `ground_ems`, `ground_fades`) and each kind
+//! (`ground_kinds`). Once they're asked for, the pistes and lifts have no pills.
 
 use super::{LabelKind, ResortFrame};
-use trailrider_core::ground_text::{self, Atlas, PisteName};
+use trailrider_core::ground_text::{self, Atlas, GroundName, Paint};
 
 /// The phone's font's glyphs for the names on the snow (trailrider_core::ground_text's Atlas), white on
 /// transparent: `characters` in a grid of `columns`, each in a cell `cell_w` × `cell_h` pixels, its origin (the
@@ -41,15 +41,21 @@ pub struct GroundText {
 /// The names laid out from `atlas`, and for each of `r.labels` at which sizes it's on the snow (a bit each,
 /// ground_text::EMS_M's order). None when there's nothing to write.
 pub(super) fn ground_text(r: &ResortFrame, atlas: &GlyphAtlas) -> Option<(GroundText, Vec<u8>)> {
-    let lines: Vec<(usize, Vec<[f64; 2]>)> = r
+    let lines: Vec<(usize, Paint, Vec<[f64; 2]>)> = r
         .labels
         .iter()
         .enumerate()
-        .filter(|(_, l)| l.kind == LabelKind::Piste)
-        .filter_map(|(k, l)| Some((k, r.piste_lines[l.line?].as_ref()?.iter().map(|p| [p[0], p[2]]).collect())))
+        .filter_map(|(k, l)| {
+            let (paint, line) = match l.kind {
+                LabelKind::Piste => (Paint::Piste(l.colour), r.piste_lines[l.line?].as_ref()?),
+                LabelKind::Lift => (Paint::Lift, r.lift_lines.get(l.line?)?),
+                _ => return None,
+            };
+            Some((k, paint, line.iter().map(|p| [p[0], p[2]]).collect()))
+        })
         .collect();
-    let names: Vec<PisteName> =
-        lines.iter().map(|(k, line)| PisteName { name: &r.labels[*k].name, colour: r.labels[*k].colour, line }).collect();
+    let names: Vec<GroundName> =
+        lines.iter().map(|(k, paint, line)| GroundName { name: &r.labels[*k].name, paint: *paint, line }).collect();
     let font = Atlas {
         characters: &atlas.characters,
         advances: &atlas.advances,
@@ -63,7 +69,7 @@ pub(super) fn ground_text(r: &ResortFrame, atlas: &GlyphAtlas) -> Option<(Ground
     };
     let laid = ground_text::lay_out(&names, &font)?;
     let mut on_ground = vec![0u8; r.labels.len()];
-    for ((k, _), bits) in lines.iter().zip(&laid.written) {
+    for ((k, _, _), bits) in lines.iter().zip(&laid.written) {
         on_ground[*k] = *bits;
     }
     let text = GroundText {
@@ -76,14 +82,4 @@ pub(super) fn ground_text(r: &ResortFrame, atlas: &GlyphAtlas) -> Option<(Ground
         glyphs: laid.glyphs.iter().flat_map(|v| v.to_le_bytes()).collect(),
     };
     Some((text, on_ground))
-}
-
-/// Which labels have no pill: those on the snow at sizes that, all told, show at least half.
-pub(super) fn on_ground(ground: &[u8], fades: &[f64; 3]) -> Vec<usize> {
-    ground
-        .iter()
-        .enumerate()
-        .filter(|(_, bits)| (0..3).filter(|t| *bits & (1 << t) != 0).map(|t| fades[t]).sum::<f64>() >= 0.5)
-        .map(|(k, _)| k)
-        .collect()
 }

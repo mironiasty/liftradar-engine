@@ -32,8 +32,8 @@ import { scatterPines } from './props.ts';
 import { REAL, terrainLook } from './realistic.ts';
 import { type PickShapes, pickAt } from './resortPick.ts';
 import { createDayScene } from './scene.ts';
-import { layOutSnowNames, onTheSnow, type SnowName, snowNamesShown } from './snowNames.ts';
-import type { Vec3 } from './stage.ts';
+import { layOutSnowNames, type SnowName, snowNamesShown } from './snowNames.ts';
+import type { Mark, Vec3 } from './stage.ts';
 import { sunLight, sunPosition } from './sun.ts';
 import { loadHeightGrid } from './terrain.ts';
 import { PICKED_PX } from './terrainLayer.ts';
@@ -255,7 +255,7 @@ export function createResortViewer(canvas: HTMLCanvasElement, options: ResortVie
     );
     const stage = withLift(
       createSolidPropStage([...pines, ...houses], () => treeM, false, REALISTIC_PROPS),
-      withMarks(createLiftsStage(lifts.parts, liftM, 'realistic'), lifts.marks, liftM),
+      withMarks(createLiftsStage(lifts.parts, liftM, 'realistic'), [...lifts.marks, ...statusBalls(lifts.stations, liftM)], liftM),
     );
     // No route: one point, far off, and a run that never starts, so nothing of it is drawn.
     const nowhere = Float32Array.of(1e7, 0, 1e7, 0);
@@ -471,7 +471,16 @@ export function createResortViewer(canvas: HTMLCanvasElement, options: ResortVie
       const name = info?.name || info?.ref;
       const at = midway(shapes.lifts[k]!);
       if (!name || !at) return;
-      labels.push({ kind: 'lift', name, at, rank: info.lengthM / 1000, reach: 2, ...(lift.type ? { liftType: lift.type } : {}) });
+      const label: MapLabel = {
+        kind: 'lift',
+        name,
+        at,
+        rank: info.lengthM / 1000,
+        reach: 2,
+        ...(lift.type ? { liftType: lift.type } : {}),
+      };
+      labels.push(label);
+      snowNames.push({ name, lift: true, line: shapes.lifts[k]!.map((p): [number, number] => [p[0], p[2]]), label });
     });
     pistes.forEach((piste, k) => {
       const info = resort.pisteInfo[k];
@@ -489,15 +498,10 @@ export function createResortViewer(canvas: HTMLCanvasElement, options: ResortVie
       const line = shapes.pisteLines[k];
       if (line) snowNames.push({ name, colour: piste.colour, line: line.map((p): [number, number] => [p[0], p[2]]), label });
     });
-    // The names written on the snow along their pistes, and which sizes each is written at (snowNames.ts).
+    // The pistes' and lifts' names written on the snow along them (snowNames.ts).
     const snowText = layOutSnowNames(snowNames);
     scene.setSnowNames(snowText);
-    const writtenAt = new Map(snowNames.map((n, k) => [n.label, snowText?.written[k] ?? 0]));
-    let snow = { ems: [] as number[], fades: [] as number[] };
-    // Each station of a lift whose status the details files give, its mark.
-    for (const station of lifts.stations) {
-      if (station.status) labels.push({ kind: 'station', name: '', at: station.at, rank: 0, reach: 2, open: station.status === 1 });
-    }
+    let snow = { ems: [] as number[], fades: [] as number[], kinds: [] as number[] };
     let written = '';
     options.onStatus('ready');
 
@@ -547,9 +551,12 @@ export function createResortViewer(canvas: HTMLCanvasElement, options: ResortVie
         const metresPerPx = (cam.distance * 2 * Math.tan(FOVY / 2)) / h;
         options.onZoom?.(metresPerPx);
         const zoom = options.labelZoom ?? LABEL_ZOOM;
-        snow = layers.pistes ? snowNamesShown(metresPerPx) : { ems: [], fades: [] };
-        // A piste whose name is on the snow has no pill.
-        const pills = labels.filter((l) => !onTheSnow(writtenAt.get(l) ?? 0, snow.fades));
+        snow = {
+          ...(layers.pistes || layers.lifts ? snowNamesShown(metresPerPx) : { ems: [], fades: [] }),
+          kinds: [layers.pistes ? 1 : 0, layers.lifts ? 1 : 0],
+        };
+        // With their names on the snow, the pistes and lifts have no pills.
+        const pills = snowText ? labels.filter((l) => l.kind !== 'piste' && l.kind !== 'lift') : labels;
         const shown = screenLabels(pills, layers, raw, [eye.x, eye.y, eye.z], w, h, wideDistance, heightAt, metresPerPx, zoom);
         const key = JSON.stringify(shown);
         if (key !== written) {
@@ -623,4 +630,27 @@ export function createResortViewer(canvas: HTMLCanvasElement, options: ResortVie
       });
     },
   };
+}
+
+/** A station's status ball (the core's scene.rs STATUS_BALL_*): its foot over the station's, its radius, metres, and
+ * how many CSS pixels across it is at least, from afar (models.wgsl). */
+const STATUS_BALL_RISE_M = 16;
+const STATUS_BALL_M = 3;
+const STATUS_BALL_PX = 14;
+/** Metres a pixel at the ball closer than which it shrinks away, gone at 4/5 of that, where the roofs show the status. */
+const STATUS_BALL_FROM = 5;
+
+/** Over each station whose lift's status is known, a ball in it (models.wgsl's stationPaint), `unit` metres a model unit. */
+function statusBalls(stations: { at: Vec3; status?: number }[], unit: number): Mark[] {
+  return stations
+    .filter((s) => s.status)
+    .map(({ at, status }) => ({
+      at: [at[0], at[1] + STATUS_BALL_RISE_M, at[2]] as Vec3,
+      yaw: 0,
+      pitch: STATUS_BALL_FROM,
+      model: 'statusBall',
+      stretch: STATUS_BALL_PX,
+      size: STATUS_BALL_M / unit,
+      status: 10 + (status ?? 0),
+    }));
 }

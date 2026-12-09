@@ -422,7 +422,7 @@ class DayRenderer(
             glDepthMask(true)
         }
         // The pistes' names on the snow, over the land and under what stands on it.
-        if (!perf.skip("names")) snowNames?.draw(f.groundEms, f.groundFades, viewProj, eye, f.fogNear, f.fogFar, heights, n, spacing)
+        if (!perf.skip("names")) snowNames?.draw(f.groundEms, f.groundFades, f.groundKinds, viewProj, eye, f.fogNear, f.fogFar, heights, n, spacing)
 
         glDepthFunc(GL_LEQUAL)
         val t = Look.Realistic.Tuning
@@ -435,6 +435,8 @@ class DayRenderer(
         modelParams.sunStrength = t.sunStrength.toFloat()
         modelParams.skyStrength = t.skyStrength.toFloat()
         modelParams.pxPerUnitDepth = PX_PER_UNIT_DEPTH
+        // For the models that keep a size on screen (a station's status ball), as the figures.
+        modelParams.viewPxY = hDp
         model.use()
         // Trees and houses, then the lifts that stand still: those in view.
         frustum(viewProj)

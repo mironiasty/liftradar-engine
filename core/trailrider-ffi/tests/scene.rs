@@ -372,7 +372,7 @@ fn the_names_over_a_resort_by_their_layers_and_the_zoom() {
 }
 
 #[test]
-fn each_station_of_a_lift_the_details_files_know_has_its_mark() {
+fn each_station_of_a_lift_the_details_files_know_has_its_ball() {
     use trailrider_ffi::{LabelKind, ResortLoader};
     let resorts = served_ski("https://tiles.liftradar.eu/ski/v1/resorts.geojson");
     let loader = ResortLoader::new(resorts, "at/hintertux".to_owned()).unwrap();
@@ -407,15 +407,22 @@ fn each_station_of_a_lift_the_details_files_know_has_its_mark() {
         }
     }
     let scene = loader.scene(World::Realistic, "2026-01-15".to_owned(), 3600).unwrap();
+    // A ball over each such station, in its status (10 more: models.wgsl's status ball), at least so many pixels
+    // across (its stretch), over the station's own instance.
+    let floats = |layer: &trailrider_ffi::MeshLayer| -> Vec<f32> {
+        layer.instances.chunks(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect()
+    };
+    let layers = scene.layers();
+    let balls: Vec<f32> = layers.iter().filter(|l| l.mesh == "statusBall").flat_map(floats).collect();
+    let balls: Vec<&[f32]> = balls.chunks(8).collect();
+    assert!(n > 2 && balls.len() >= 2, "{n} lifts, {} balls", balls.len());
+    assert!(balls.iter().all(|b| b[5] > 0.0 && b[6] > 0.0 && (b[7] == 11.0 || b[7] == 12.0)), "{balls:?}");
+    assert!(balls.iter().any(|b| b[7] == 11.0), "open ones");
+    let stations: Vec<f32> = layers.iter().filter(|l| l.mesh.contains("Station")).flat_map(floats).collect();
+    assert!(balls.iter().all(|b| stations.chunks(8).any(|s| s[0] == b[0] && s[2] == b[2] && s[1] < b[1])));
+    // And no flat marks among the names any more.
     let f = scene.frame(0.016, 400.0, 800.0);
-    let marks: Vec<_> = f.labels.iter().filter(|l| l.kind == LabelKind::Station).collect();
-    assert!(n > 2 && marks.len() >= 2, "{n} lifts, {} marks", marks.len());
-    assert!(marks.iter().all(|m| m.name.is_empty() && m.open.is_some() && (0.0..=400.0).contains(&m.x) && (0.0..=800.0).contains(&m.y)));
-    assert!(marks.iter().any(|m| m.open == Some(true)), "open ones");
-    // Under the names: first in the list.
-    let first_name = f.labels.iter().position(|l| l.kind != LabelKind::Station).unwrap_or(f.labels.len());
-    assert!(f.labels[..first_name].iter().all(|l| l.kind == LabelKind::Station));
-    assert!(f.labels.iter().filter(|l| l.kind != LabelKind::Station).all(|l| l.open.is_none()));
+    assert!(f.labels.iter().all(|l| l.kind != LabelKind::Station && l.open.is_none()));
 }
 
 #[test]

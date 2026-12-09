@@ -5,7 +5,10 @@
 //
 // A vertex is 4 vec4 (attributes 0 to 3): position + stretch, normal + bone, r g b + tint, outline
 // direction. A model's instance (4, 5): position + yaw, pitch + stretch + size + status (a lift station's:
-// 0 none, 1 open, 2 closed, painting its tinted parts, the canopy, in the 2D map's colours). A figure's: position
+// 0 none, 1 open, 2 closed, painting its tinted parts, the canopy, in the 2D map's colours; 10 more for a station's
+// status ball, its size its radius and its stretch how many CSS pixels across it is at least, grown round its
+// origin from afar: it has no stretching vertices; its pitch the metres a pixel closer than which it shrinks away,
+// gone at STATUS_BALL_GONE of that, where the roofs show the status). A figure's: position
 // + yaw, its jacket; its bones in `bones`, a row an instance, 4 texels (columns) a bone.
 
 // #include look.wgsl
@@ -44,6 +47,7 @@ struct ModelOut {
   @builtin(position) pos: vec4f,
   @location(0) normal: vec3f,
   @location(1) color: vec3f,
+  @location(2) glow: f32, // how much of its colour it keeps in the shade (a status ball: a mark, not a thing)
 }
 
 /// Turns a model direction by an instance's pitch, then yaw.
@@ -61,14 +65,35 @@ fn turnYaw(v: vec3f, yaw: f32) -> vec3f {
 @vertex
 fn meshVertex(vertex: Vertex, @location(4) one: vec4f, @location(5) two: vec4f) -> ModelOut {
   let p = vertex.position;
-  let local = (vec3f(p.x, p.y - p.w * two.y, p.z) + vertex.outward.xyz * model.grow) * two.z;
-  let world = one.xyz + turn(local, one.w, two.x) * model.unit;
+  var size = two.z;
+  var status = two.w;
+  var pitch = two.x;
+  var glow = 0.0;
+  if (status > 9.5) {
+    glow = STATUS_BALL_GLOW;
+    status -= 10.0;
+    pitch = 0.0;
+    // Pixels a model unit at the instance, as a figure's, and metres a pixel there.
+    let c = model.viewProj * vec4f(one.xyz, 1.0);
+    let pxPerUnit = (model.unit * model.viewPxY * model.pxPerUnitDepth) / max(c.w, 0.0001);
+    let metresPerPx = model.unit / max(pxPerUnit, 0.0001);
+    let away = smoothstep(two.x * STATUS_BALL_GONE, two.x, metresPerPx);
+    size = two.z * max(1.0, two.y / (2.0 * two.z * pxPerUnit)) * away;
+  }
+  let local = (vec3f(p.x, p.y - p.w * two.y, p.z) + vertex.outward.xyz * model.grow) * size;
+  let world = one.xyz + turn(local, one.w, pitch) * model.unit;
   var out: ModelOut;
   out.pos = model.viewProj * vec4f(world, 1.0);
   out.normal = turn(vertex.normal.xyz, one.w, two.x);
-  out.color = stationPaint(vertex.paint, two.w);
+  out.color = stationPaint(vertex.paint, status);
+  out.glow = glow;
   return out;
 }
+
+/// How much of its colour a station's status ball keeps where it's in the shade, and how far in (as much of its
+/// pitch's metres a pixel) it's gone.
+const STATUS_BALL_GLOW = 0.85;
+const STATUS_BALL_GONE = 0.8;
 
 /// A vertex's colour, or on a tinted one (a station's canopy) its lift's status: open or closed.
 fn stationPaint(paint: vec4f, status: f32) -> vec3f {
@@ -104,6 +129,7 @@ fn figureVertex(vertex: Vertex, @location(4) one: vec4f, @location(5) jacket: ve
   out.pos = model.viewProj * vec4f(world, 1.0);
   out.normal = turnYaw((m * vec4f(vertex.normal.xyz, 0.0)).xyz, one.w);
   out.color = select(vertex.paint.xyz, jacket.xyz, vertex.paint.w > 0.5);
+  out.glow = 0.0;
   return out;
 }
 
@@ -113,12 +139,14 @@ fn modelFragment(in: ModelOut) -> @location(0) vec4f {
     return vec4f(model.flatColor, 1.0);
   }
   if (model.realistic == 1u) {
-    return vec4f(realModelColor(in.color, in.normal, model.sunDir, model.sunColor, model.exposure, model.tonemap, model.sunStrength, model.skyStrength), 1.0);
+    let lit = realModelColor(in.color, in.normal, model.sunDir, model.sunColor, model.exposure, model.tonemap, model.sunStrength, model.skyStrength);
+    return vec4f(mix(lit, max(lit, in.color), in.glow), 1.0);
   }
   // Two bands of light and a slight highlight (look.json shading.models).
   let sun = dot(normalize(in.normal), model.sunDir);
   let lit = SHADING_MODELS_SHADE + model.sunColor * SHADING_MODELS_SUN_TINT;
   let band = smoothstep(SHADING_MODELS_BAND_FROM, SHADING_MODELS_BAND_TO, sun);
   let bright = 1.0 + SHADING_MODELS_HIGHLIGHT * smoothstep(SHADING_MODELS_HIGHLIGHT_FROM, SHADING_MODELS_HIGHLIGHT_TO, sun);
-  return vec4f(in.color * mix(SHADING_MODELS_SHADE, lit, band) * bright, 1.0);
+  let shaded = in.color * mix(SHADING_MODELS_SHADE, lit, band) * bright;
+  return vec4f(mix(shaded, max(shaded, in.color), in.glow), 1.0);
 }

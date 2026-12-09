@@ -125,6 +125,7 @@ const NAMES: ModelName[] = [
   'realCarpetGallery',
   'realLiftExit',
   'realTunnelPortal',
+  'statusBall',
 ];
 
 const FIGURES = [

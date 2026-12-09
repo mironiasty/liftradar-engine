@@ -432,7 +432,7 @@ final class DayRenderer: NSObject, MTKViewDelegate {
             pass.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         }
         // The pistes' names on the snow, over the land.
-        snowNames?.draw(pass, depth: depthKeep, ems: f.groundEms, fades: f.groundFades, viewProj: viewProj, eye: landU.eye,
+        snowNames?.draw(pass, depth: depthKeep, ems: f.groundEms, fades: f.groundFades, kinds: f.groundKinds, viewProj: viewProj, eye: landU.eye,
                         fogNear: f.fogNear, fogFar: f.fogFar, heights: heightsTexture, n: n, spacing: spacing, slot: Self.instanceSlot)
 
         var modelU = GeneratedShaders.Models.ModelParams()
@@ -445,6 +445,8 @@ final class DayRenderer: NSObject, MTKViewDelegate {
         modelU.sunStrength = Float(Look.Realistic.Tuning.sunStrength)
         modelU.skyStrength = Float(Look.Realistic.Tuning.skyStrength)
         modelU.pxPerUnitDepth = Float(0.5 / tan(Double.pi / 8))
+        // For the models that keep a size on screen (a station's status ball), as the figures.
+        modelU.viewPxY = Float(points.height)
         pass.setRenderPipelineState(modelPipeline)
         // Trees and houses, then the lifts that stand still: those in view.
         let camera = View(f.viewProj, height: Float(h))

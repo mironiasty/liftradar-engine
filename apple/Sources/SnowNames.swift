@@ -3,7 +3,7 @@ import Metal
 import simd
 import UIKit
 
-/// The pistes' names on the snow (shared/shaders/ground_text.wgsl; the core's scene/ground_names.rs), as Android's
+/// The pistes' and lifts' names on the snow (shared/shaders/ground_text.wgsl; the core's scene/ground_names.rs), as Android's
 /// SnowNames.kt and the web's snowNames.ts draw them: the names' characters drawn once in the system's bold font into
 /// an atlas, handed to the core, which lays the names out along their pistes; drawn each frame at the sizes the frame
 /// says (Frame's groundEms, groundFades), with the land, after it.
@@ -24,8 +24,8 @@ final class SnowNames {
     private static let liftM: Float = 0.6
     /// A glyph's vertices: its 4 × 2 grid of quads (ground_text.wgsl's GRID_U, GRID_V).
     private static let vertices = 4 * 2 * 6
-    /// A glyph's floats (the core's GLYPH_FLOATS): 5 vec4.
-    private static let glyphBytes = 20 * 4
+    /// A glyph's floats (the core's GLYPH_FLOATS): 6 vec4.
+    private static let glyphBytes = 24 * 4
 
     private init(pipeline: MTLRenderPipelineState, glyphs: MTLBuffer, count: Int, atlas: MTLTexture, spreadPx: Float, emPx: Float) {
         self.pipeline = pipeline
@@ -44,7 +44,7 @@ final class SnowNames {
         do {
             let library = try device.makeLibrary(source: GeneratedShaders.GroundText.source, options: nil)
             let attributes = MTLVertexDescriptor()
-            for k in 0..<5 {
+            for k in 0..<6 {
                 attributes.attributes[k].format = .float4
                 attributes.attributes[k].offset = k * 16
                 attributes.attributes[k].bufferIndex = slot
@@ -75,9 +75,10 @@ final class SnowNames {
         }
     }
 
-    /// The names at sizes `ems` (metres an em) as much as `fades` says, on the land in `heights` (n points a side,
+    /// The names at sizes `ems` (metres an em) as much as `fades` says, the pistes' and the lifts' as much as `kinds`
+    /// says, on the land in `heights` (n points a side,
     /// `spacing` apart), into `pass` with `depth` (tested, not written).
-    func draw(_ pass: MTLRenderCommandEncoder, depth: MTLDepthStencilState, ems: [Float], fades: [Float], viewProj: simd_float4x4,
+    func draw(_ pass: MTLRenderCommandEncoder, depth: MTLDepthStencilState, ems: [Float], fades: [Float], kinds: [Float], viewProj: simd_float4x4,
               eye: SIMD3<Float>, fogNear: Float, fogFar: Float, heights: MTLTexture, n: Int, spacing: Float, slot: Int) {
         guard fades.contains(where: { $0 > 0 }) else { return }
         typealias Slot = GeneratedShaders.GroundText.Slot
@@ -91,6 +92,7 @@ final class SnowNames {
         let four = { (v: [Float]) in SIMD4((0..<4).map { $0 < v.count ? v[$0] : 0 }) }
         u.ems = four(ems)
         u.fades = four(fades)
+        u.kinds = SIMD2(kinds.count > 0 ? kinds[0] : 1, kinds.count > 1 ? kinds[1] : 1)
         u.spreadPx = spreadPx
         u.emPx = emPx
         u.edgeEm = Self.edgeEm

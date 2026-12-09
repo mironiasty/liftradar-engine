@@ -1690,7 +1690,8 @@ struct Vertex {
 struct ModelOut {
     metal::float4 pos;
     metal::float3 normal;
-    metal::float3 color;
+    metal::packed_float3 color;
+    float glow;
 };
 
 metal::float3 aces(
@@ -1748,10 +1749,10 @@ metal::float3 realModelColor(
 metal::float3 turn(
     metal::float3 v,
     float yaw,
-    float pitch
+    float pitch_1
 ) {
-    float y = (v.y * metal::cos(pitch)) + (v.z * metal::sin(pitch));
-    float z = (v.z * metal::cos(pitch)) - (v.y * metal::sin(pitch));
+    float y = (v.y * metal::cos(pitch_1)) + (v.z * metal::sin(pitch_1));
+    float z = (v.z * metal::cos(pitch_1)) - (v.y * metal::sin(pitch_1));
     return metal::float3((v.x * metal::cos(yaw)) + (z * metal::sin(yaw)), y, (z * metal::cos(yaw)) - (v.x * metal::sin(yaw)));
 }
 
@@ -1764,11 +1765,11 @@ metal::float3 turnYaw(
 
 metal::float3 stationPaint(
     metal::float4 paint,
-    float status
+    float status_1
 ) {
     bool local = {};
     if (!((paint.w < 0.5))) {
-        local = status < 0.5;
+        local = status_1 < 0.5;
     } else {
         local = true;
     }
@@ -1776,7 +1777,7 @@ metal::float3 stationPaint(
     if (_e11) {
         return paint.xyz;
     }
-    return (status > 1.5) ? metal::float3(0.7254902, 0.10980392, 0.10980392) : metal::float3(0.08235294, 0.5019608, 0.23921569);
+    return (status_1 > 1.5) ? metal::float3(0.7254902, 0.10980392, 0.10980392) : metal::float3(0.08235294, 0.5019608, 0.23921569);
 }
 
 metal::float4x4 bone(
@@ -1804,6 +1805,7 @@ struct meshVertexOutput {
     metal::float4 pos [[position]];
     metal::float3 normal [[user(loc0), center_perspective]];
     metal::float3 color [[user(loc1), center_perspective]];
+    float glow [[user(loc2), center_perspective]];
 };
 vertex meshVertexOutput meshVertex(
   meshVertexInput varyings [[stage_in]]
@@ -1812,22 +1814,51 @@ vertex meshVertexOutput meshVertex(
     const Vertex vertex_ = { varyings.position, varyings.normal_1, varyings.paint_1, varyings.outward };
     const auto one = varyings.one;
     const auto two = varyings.two;
+    float size = {};
+    float status = {};
+    float pitch = {};
+    float glow = 0.0;
     ModelOut out = {};
     metal::float4 p = vertex_.position;
-    float _e16 = model.grow;
-    metal::float3 local_1 = (metal::float3(vertex_.position.x, vertex_.position.y - (vertex_.position.w * two.y), vertex_.position.z) + (vertex_.outward.xyz * _e16)) * two.z;
-    metal::float3 _e24 = turn(local_1, one.w, two.x);
-    float _e27 = model.unit;
-    metal::float3 world = one.xyz + (_e24 * _e27);
-    metal::float4x4 _e34 = model.viewProj;
-    out.pos = _e34 * metal::float4(world, 1.0);
-    metal::float3 _e43 = turn(vertex_.normal.xyz, one.w, two.x);
-    out.normal = _e43;
-    metal::float3 _e47 = stationPaint(vertex_.paint, two.w);
-    out.color = _e47;
-    ModelOut _e48 = out;
-    const auto _tmp = _e48;
-    return meshVertexOutput { _tmp.pos, _tmp.normal, _tmp.color };
+    size = two.z;
+    status = two.w;
+    pitch = two.x;
+    float _e12 = status;
+    if (_e12 > 9.5) {
+        glow = 0.85;
+        float _e16 = status;
+        status = _e16 - 10.0;
+        pitch = 0.0;
+        metal::float4x4 _e22 = model.viewProj;
+        metal::float4 c = _e22 * metal::float4(one.xyz, 1.0);
+        float _e29 = model.unit;
+        float _e32 = model.viewPxY;
+        float _e36 = model.pxPerUnitDepth;
+        float pxPerUnit = ((_e29 * _e32) * _e36) / metal::max(c.w, 0.0001);
+        float _e44 = model.unit;
+        float metresPerPx = _e44 / metal::max(pxPerUnit, 0.0001);
+        float away = metal::smoothstep(two.x * 0.8, two.x, metresPerPx);
+        size = (two.z * metal::max(1.0, two.y / ((2.0 * two.z) * pxPerUnit))) * away;
+    }
+    float _e76 = model.grow;
+    float _e79 = size;
+    metal::float3 local_1 = (metal::float3(vertex_.position.x, vertex_.position.y - (vertex_.position.w * two.y), vertex_.position.z) + (vertex_.outward.xyz * _e76)) * _e79;
+    float _e83 = pitch;
+    metal::float3 _e84 = turn(local_1, one.w, _e83);
+    float _e87 = model.unit;
+    metal::float3 world = one.xyz + (_e84 * _e87);
+    metal::float4x4 _e94 = model.viewProj;
+    out.pos = _e94 * metal::float4(world, 1.0);
+    metal::float3 _e103 = turn(vertex_.normal.xyz, one.w, two.x);
+    out.normal = _e103;
+    float _e106 = status;
+    metal::float3 _e107 = stationPaint(vertex_.paint, _e106);
+    out.color = _e107;
+    float _e109 = glow;
+    out.glow = _e109;
+    ModelOut _e110 = out;
+    const auto _tmp = _e110;
+    return meshVertexOutput { _tmp.pos, _tmp.normal, _tmp.color, _tmp.glow };
 }
 
 uint naga_f2u32(float value) {
@@ -1847,6 +1878,7 @@ struct figureVertexOutput {
     metal::float4 pos [[position]];
     metal::float3 normal [[user(loc0), center_perspective]];
     metal::float3 color [[user(loc1), center_perspective]];
+    float glow [[user(loc2), center_perspective]];
 };
 vertex figureVertexOutput figureVertex(
   figureVertexInput varyings_1 [[stage_in]]
@@ -1860,14 +1892,14 @@ vertex figureVertexOutput figureVertex(
     ModelOut out_1 = {};
     metal::float4x4 _e9 = bone(inst, naga_f2u32(vertex_1.normal.w + 0.5), bones);
     metal::float4x4 _e12 = model.viewProj;
-    metal::float4 c = _e12 * metal::float4(one_1.xyz, 1.0);
+    metal::float4 c_1 = _e12 * metal::float4(one_1.xyz, 1.0);
     float _e19 = model.unit;
     float _e22 = model.viewPxY;
     float _e26 = model.pxPerUnitDepth;
-    float pxPerUnit = ((_e19 * _e22) * _e26) / metal::max(c.w, 0.0001);
+    float pxPerUnit_1 = ((_e19 * _e22) * _e26) / metal::max(c_1.w, 0.0001);
     float _e34 = model.height;
-    float grow = metal::max(1.0, 16.0 / (_e34 * pxPerUnit));
-    float unitsPerPx = 1.0 / (pxPerUnit * grow);
+    float grow = metal::max(1.0, 16.0 / (_e34 * pxPerUnit_1));
+    float unitsPerPx = 1.0 / (pxPerUnit_1 * grow);
     metal::float3 posed = (_e9 * metal::float4(vertex_1.position.xyz, 1.0)).xyz * 0.65;
     metal::float3 outward = (_e9 * metal::float4(vertex_1.outward.xyz, 0.0)).xyz;
     float _e59 = model.grow;
@@ -1881,15 +1913,17 @@ vertex figureVertexOutput figureVertex(
     metal::float3 _e92 = turnYaw((_e9 * metal::float4(vertex_1.normal.xyz, 0.0)).xyz, one_1.w);
     out_1.normal = _e92;
     out_1.color = (vertex_1.paint.w > 0.5) ? jacket.xyz : vertex_1.paint.xyz;
-    ModelOut _e102 = out_1;
-    const auto _tmp_1 = _e102;
-    return figureVertexOutput { _tmp_1.pos, _tmp_1.normal, _tmp_1.color };
+    out_1.glow = 0.0;
+    ModelOut _e104 = out_1;
+    const auto _tmp_1 = _e104;
+    return figureVertexOutput { _tmp_1.pos, _tmp_1.normal, _tmp_1.color, _tmp_1.glow };
 }
 
 
 struct modelFragmentInput {
     metal::float3 normal_1 [[user(loc0), center_perspective]];
     metal::float3 color_1 [[user(loc1), center_perspective]];
+    float glow_1 [[user(loc2), center_perspective]];
 };
 struct modelFragmentOutput {
     metal::float4 member_2 [[color(0)]];
@@ -1899,7 +1933,7 @@ fragment modelFragmentOutput modelFragment(
 , metal::float4 pos [[position]]
 , constant ModelParams& model [[buffer(0)]]
 ) {
-    const ModelOut in = { pos, varyings_2.normal_1, varyings_2.color_1 };
+    const ModelOut in = { pos, varyings_2.normal_1, varyings_2.color_1, varyings_2.glow_1 };
     uint _e3 = model.flat;
     if (_e3 == 1u) {
         metal::float3 _e8 = model.flatColor;
@@ -1914,15 +1948,16 @@ fragment modelFragmentOutput modelFragment(
         float _e32 = model.sunStrength;
         float _e35 = model.skyStrength;
         metal::float3 _e36 = realModelColor(in.color, in.normal, _e20, _e23, _e26, _e29, _e32, _e35);
-        return modelFragmentOutput { metal::float4(_e36, 1.0) };
+        return modelFragmentOutput { metal::float4(metal::mix(_e36, metal::max(_e36, in.color), in.glow), 1.0) };
     }
-    metal::float3 _e43 = model.sunDir;
-    float sun_1 = metal::dot(metal::normalize(in.normal), _e43);
-    metal::float3 _e47 = model.sunColor;
-    metal::float3 lit = metal::float3(0.74, 0.77, 0.87) + (_e47 * 0.3);
+    metal::float3 _e47 = model.sunDir;
+    float sun_1 = metal::dot(metal::normalize(in.normal), _e47);
+    metal::float3 _e51 = model.sunColor;
+    metal::float3 lit = metal::float3(0.74, 0.77, 0.87) + (_e51 * 0.3);
     float band = metal::smoothstep(0.02, 0.1, sun_1);
     float bright = 1.0 + (0.07 * metal::smoothstep(0.62, 0.7, sun_1));
-    return modelFragmentOutput { metal::float4((in.color * metal::mix(metal::float3(0.74, 0.77, 0.87), lit, band)) * bright, 1.0) };
+    metal::float3 shaded = (in.color * metal::mix(metal::float3(0.74, 0.77, 0.87), lit, band)) * bright;
+    return modelFragmentOutput { metal::float4(metal::mix(shaded, metal::max(shaded, in.color), in.glow), 1.0) };
 }
 """#
         /// `ModelParams` as the shaders read it.
@@ -2092,7 +2127,8 @@ struct GroundTextParams {
     float edgeEm;
     float lift;
     uint n;
-    char _pad12[12];
+    char _pad12[4];
+    metal::float2 kinds;
 };
 struct GlyphOut {
     metal::float4 pos;
@@ -2100,6 +2136,7 @@ struct GlyphOut {
     char _pad2[8];
     metal::packed_float3 edge;
     float fade;
+    metal::float3 fill;
 };
 struct type_10 {
     metal::float2 inner[6];
@@ -2190,12 +2227,14 @@ struct glyphVertexInput {
     metal::float4 cell [[attribute(2)]];
     metal::float4 paint [[attribute(3)]];
     metal::float4 ends [[attribute(4)]];
+    metal::float4 ink [[attribute(5)]];
 };
 struct glyphVertexOutput {
     metal::float4 pos [[position]];
     metal::float2 uv [[user(loc0), center_perspective]];
     metal::float3 edge [[user(loc1), center_perspective]];
     float fade [[user(loc2), center_perspective]];
+    metal::float3 fill [[user(loc3), center_perspective]];
 };
 vertex glyphVertexOutput glyphVertex(
   glyphVertexInput varyings [[stage_in]]
@@ -2208,28 +2247,33 @@ vertex glyphVertexOutput glyphVertex(
     const auto cell = varyings.cell;
     const auto paint = varyings.paint;
     const auto ends = varyings.ends;
+    const auto ink = varyings.ink;
     GlyphOut out = {};
     out.pos = metal::float4(2.0, 2.0, 2.0, 1.0);
     out.uv = metal::float2(0.0);
     out.edge = paint.xyz;
+    out.fill = ink.xyz;
     out.fade = 0.0;
     float em = metal::abs(paint.w);
     bool back = paint.w < 0.0;
-    metal::float4 _e27 = text.fades;
-    metal::float4 _e34 = text.ems;
-    float size = metal::dot(_e27, metal::select(metal::float4(0.0), metal::float4(1.0), metal::abs(_e34 - metal::float4(em)) < metal::float4(0.5)));
+    float _e31 = text.kinds.x;
+    float _e35 = text.kinds.y;
+    float kind = (ink.w > 0.5) ? _e35 : _e31;
+    metal::float4 _e42 = text.fades;
+    metal::float4 _e49 = text.ems;
+    float size = kind * metal::dot(_e42, metal::select(metal::float4(0.0), metal::float4(1.0), metal::abs(_e49 - metal::float4(em)) < metal::float4(0.5)));
     if (size <= 0.001) {
-        GlyphOut _e45 = out;
-        const auto _tmp = _e45;
-        return glyphVertexOutput { _tmp.pos, _tmp.uv, _tmp.edge, _tmp.fade };
+        GlyphOut _e61 = out;
+        const auto _tmp = _e61;
+        return glyphVertexOutput { _tmp.pos, _tmp.uv, _tmp.edge, _tmp.fade, _tmp.fill };
     }
-    float _e48 = acrossPicture(ends.z, ends.w, text, heights);
-    float _e51 = acrossPicture(ends.x, ends.y, text, heights);
-    bool forward = _e48 >= _e51;
+    float _e64 = acrossPicture(ends.z, ends.w, text, heights);
+    float _e67 = acrossPicture(ends.x, ends.y, text, heights);
+    bool forward = _e64 >= _e67;
     if (forward == back) {
-        GlyphOut _e54 = out;
-        const auto _tmp_1 = _e54;
-        return glyphVertexOutput { _tmp_1.pos, _tmp_1.uv, _tmp_1.edge, _tmp_1.fade };
+        GlyphOut _e70 = out;
+        const auto _tmp_1 = _e70;
+        return glyphVertexOutput { _tmp_1.pos, _tmp_1.uv, _tmp_1.edge, _tmp_1.fade, _tmp_1.fill };
     }
     uint quad_ = naga_div(v, 6u);
     uint k = naga_mod(v, 6u);
@@ -2240,20 +2284,20 @@ vertex glyphVertexOutput glyphVertex(
     metal::float2 along = middle.zw;
     metal::float2 left = metal::float2(along.y, -(along.x));
     metal::float2 xz = middle.xy + (((along * u) + (left * up)) * em);
-    float _e116 = heightAt(xz.x, xz.y, text, heights);
-    float _e119 = text.lift;
-    metal::float3 world = metal::float3(xz.x, _e116 + _e119, xz.y);
-    metal::float4x4 _e125 = text.viewProj;
-    metal::float4 c_2 = _e125 * metal::float4(world, 1.0);
+    float _e132 = heightAt(xz.x, xz.y, text, heights);
+    float _e135 = text.lift;
+    metal::float3 world = metal::float3(xz.x, _e132 + _e135, xz.y);
+    metal::float4x4 _e141 = text.viewProj;
+    metal::float4 c_2 = _e141 * metal::float4(world, 1.0);
     out.pos = metal::float4(c_2.xy, c_2.z - (0.001 * c_2.w), c_2.w);
     out.uv = metal::float2(metal::mix(cell.x, cell.z, f_1.x), metal::mix(cell.w, cell.y, f_1.y));
-    float _e151 = text.fogNear;
-    float _e154 = text.fogFar;
-    metal::float3 _e157 = text.eye;
-    out.fade = size * (1.0 - metal::smoothstep(_e151, _e154, metal::length(world - _e157)));
-    GlyphOut _e164 = out;
-    const auto _tmp_2 = _e164;
-    return glyphVertexOutput { _tmp_2.pos, _tmp_2.uv, _tmp_2.edge, _tmp_2.fade };
+    float _e167 = text.fogNear;
+    float _e170 = text.fogFar;
+    metal::float3 _e173 = text.eye;
+    out.fade = size * (1.0 - metal::smoothstep(_e167, _e170, metal::length(world - _e173)));
+    GlyphOut _e180 = out;
+    const auto _tmp_2 = _e180;
+    return glyphVertexOutput { _tmp_2.pos, _tmp_2.uv, _tmp_2.edge, _tmp_2.fade, _tmp_2.fill };
 }
 
 
@@ -2261,6 +2305,7 @@ struct glyphFragmentInput {
     metal::float2 uv [[user(loc0), center_perspective]];
     metal::float3 edge [[user(loc1), center_perspective]];
     float fade [[user(loc2), center_perspective]];
+    metal::float3 fill [[user(loc3), center_perspective]];
 };
 struct glyphFragmentOutput {
     metal::float4 member_1 [[color(0)]];
@@ -2280,7 +2325,7 @@ fragment glyphFragmentOutput glyphFragment(
         metal::mip_filter::linear,
         metal::coord::normalized
     );
-    const GlyphOut in = { pos, varyings_1.uv, {}, varyings_1.edge, varyings_1.fade };
+    const GlyphOut in = { pos, varyings_1.uv, {}, varyings_1.edge, varyings_1.fade, varyings_1.fill };
     metal::float4 _e4 = atlas.sample(linearRepeatMip, in.uv);
     float _e12 = text.spreadPx;
     float d = ((_e4.x - 0.5) * 2.0) * _e12;
@@ -2289,13 +2334,13 @@ fragment glyphFragmentOutput glyphFragment(
     float _e21 = text.edgeEm;
     float _e24 = text.emPx;
     float edge = _e21 * _e24;
-    float fill = metal::smoothstep(-(aa), aa, d);
+    float inside = metal::smoothstep(-(aa), aa, d);
     float outline = metal::smoothstep(-(edge) - aa, -(edge) + aa, d);
     float alpha = outline * in.fade;
     if (alpha <= 0.002) {
         metal::discard_fragment();
     }
-    return glyphFragmentOutput { metal::float4(metal::mix(in.edge, metal::float3(1.0), fill), alpha) };
+    return glyphFragmentOutput { metal::float4(metal::mix(in.edge, in.fill, inside), alpha) };
 }
 """#
         /// `GroundTextParams` as the shaders read it.
@@ -2313,6 +2358,7 @@ fragment glyphFragmentOutput glyphFragment(
             var edgeEm: Float { get { floats[34] } set { floats[34] = newValue } }
             var lift: Float { get { floats[35] } set { floats[35] = newValue } }
             var n: UInt32 { get { floats[36].bitPattern } set { floats[36] = Float(bitPattern: newValue) } }
+            var kinds: SIMD2<Float> { get { vector(38) } set { put(newValue, 38) } }
         }
     }
 }

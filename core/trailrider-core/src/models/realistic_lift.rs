@@ -723,3 +723,16 @@ fn draw_tunnel_portal(s: Shapes) {
 pub fn tunnel_portal() -> Mesh {
     build(draw_tunnel_portal)
 }
+
+/// A lift station's status, as a ball over it in its lift's status (open green, closed red: the whole of it tinted,
+/// models.wgsl's stationPaint), its foot at the model's origin, radius 1, so an instance's size is its radius in
+/// model units.
+fn draw_status_ball(s: Shapes) {
+    s.tint(true);
+    // Rounder than a ball's usual eight steps pole to pole: it's seen whole, often big on the picture.
+    let profile: Vec<[f64; 2]> = (0..=12).map(|i| PI * f64::from(12 - i) / 12.0).map(|a| [a.sin(), a.cos()]).collect();
+    s.lathe_smooth([0.0, 1.0, 0.0], [0.0, 1.0, 0.0], &profile, "liftAccent", 20);
+}
+pub fn status_ball() -> Mesh {
+    build(draw_status_ball)
+}

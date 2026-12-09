@@ -1949,6 +1949,7 @@ struct ModelOut {
     vec4 pos;
     vec3 normal;
     vec3 color;
+    float glow;
 };
 layout(std140) uniform B_model { ModelParams u_model; };
 
@@ -1960,17 +1961,18 @@ layout(location = 4) in vec4 _p2vs_location4;
 layout(location = 5) in vec4 _p2vs_location5;
 smooth out vec3 _vs2fs_location0;
 smooth out vec3 _vs2fs_location1;
+smooth out float _vs2fs_location2;
 
-vec3 turn(vec3 v, float yaw, float pitch) {
-    float y = ((v.y * cos(pitch)) + (v.z * sin(pitch)));
-    float z = ((v.z * cos(pitch)) - (v.y * sin(pitch)));
+vec3 turn(vec3 v, float yaw, float pitch_1) {
+    float y = ((v.y * cos(pitch_1)) + (v.z * sin(pitch_1)));
+    float z = ((v.z * cos(pitch_1)) - (v.y * sin(pitch_1)));
     return vec3(((v.x * cos(yaw)) + (z * sin(yaw))), y, ((z * cos(yaw)) - (v.x * sin(yaw))));
 }
 
-vec3 stationPaint(vec4 paint, float status) {
+vec3 stationPaint(vec4 paint, float status_1) {
     bool local = false;
     if (!((paint.w < 0.5))) {
-        local = (status < 0.5);
+        local = (status_1 < 0.5);
     } else {
         local = true;
     }
@@ -1978,30 +1980,60 @@ vec3 stationPaint(vec4 paint, float status) {
     if (_e11) {
         return paint.xyz;
     }
-    return ((status > 1.5) ? vec3(0.7254902, 0.10980392, 0.10980392) : vec3(0.08235294, 0.5019608, 0.23921569));
+    return ((status_1 > 1.5) ? vec3(0.7254902, 0.10980392, 0.10980392) : vec3(0.08235294, 0.5019608, 0.23921569));
 }
 
 void main() {
     Vertex vertex = Vertex(_p2vs_location0, _p2vs_location1, _p2vs_location2, _p2vs_location3);
     vec4 one = _p2vs_location4;
     vec4 two = _p2vs_location5;
-    ModelOut out_ = ModelOut(vec4(0.0), vec3(0.0), vec3(0.0));
+    float size = 0.0;
+    float status = 0.0;
+    float pitch = 0.0;
+    float glow = 0.0;
+    ModelOut out_ = ModelOut(vec4(0.0), vec3(0.0), vec3(0.0), 0.0);
     vec4 p = vertex.position;
-    float _e16 = u_model.grow;
-    vec3 local_1 = ((vec3(p.x, (p.y - (p.w * two.y)), p.z) + (vertex.outward.xyz * _e16)) * two.z);
-    vec3 _e24 = turn(local_1, one.w, two.x);
-    float _e27 = u_model.unit;
-    vec3 world = (one.xyz + (_e24 * _e27));
-    mat4x4 _e34 = u_model.viewProj;
-    out_.pos = (_e34 * vec4(world, 1.0));
-    vec3 _e43 = turn(vertex.normal.xyz, one.w, two.x);
-    out_.normal = _e43;
-    vec3 _e47 = stationPaint(vertex.paint, two.w);
-    out_.color = _e47;
-    ModelOut _e48 = out_;
-    gl_Position = _e48.pos;
-    _vs2fs_location0 = _e48.normal;
-    _vs2fs_location1 = _e48.color;
+    size = two.z;
+    status = two.w;
+    pitch = two.x;
+    float _e12 = status;
+    if ((_e12 > 9.5)) {
+        glow = 0.85;
+        float _e16 = status;
+        status = (_e16 - 10.0);
+        pitch = 0.0;
+        mat4x4 _e22 = u_model.viewProj;
+        vec4 c = (_e22 * vec4(one.xyz, 1.0));
+        float _e29 = u_model.unit;
+        float _e32 = u_model.viewPxY;
+        float _e36 = u_model.pxPerUnitDepth;
+        float pxPerUnit = (((_e29 * _e32) * _e36) / max(c.w, 0.0001));
+        float _e44 = u_model.unit;
+        float metresPerPx = (_e44 / max(pxPerUnit, 0.0001));
+        float away = smoothstep((two.x * 0.8), two.x, metresPerPx);
+        size = ((two.z * max(1.0, (two.y / ((2.0 * two.z) * pxPerUnit)))) * away);
+    }
+    float _e76 = u_model.grow;
+    float _e79 = size;
+    vec3 local_1 = ((vec3(p.x, (p.y - (p.w * two.y)), p.z) + (vertex.outward.xyz * _e76)) * _e79);
+    float _e83 = pitch;
+    vec3 _e84 = turn(local_1, one.w, _e83);
+    float _e87 = u_model.unit;
+    vec3 world = (one.xyz + (_e84 * _e87));
+    mat4x4 _e94 = u_model.viewProj;
+    out_.pos = (_e94 * vec4(world, 1.0));
+    vec3 _e103 = turn(vertex.normal.xyz, one.w, two.x);
+    out_.normal = _e103;
+    float _e106 = status;
+    vec3 _e107 = stationPaint(vertex.paint, _e106);
+    out_.color = _e107;
+    float _e109 = glow;
+    out_.glow = _e109;
+    ModelOut _e110 = out_;
+    gl_Position = _e110.pos;
+    _vs2fs_location0 = _e110.normal;
+    _vs2fs_location1 = _e110.color;
+    _vs2fs_location2 = _e110.glow;
     return;
 }
 """
@@ -2040,6 +2072,7 @@ struct ModelOut {
     vec4 pos;
     vec3 normal;
     vec3 color;
+    float glow;
 };
 layout(std140) uniform B_model { ModelParams u_model; };
 
@@ -2053,6 +2086,7 @@ layout(location = 4) in vec4 _p2vs_location4;
 layout(location = 5) in vec4 _p2vs_location5;
 smooth out vec3 _vs2fs_location0;
 smooth out vec3 _vs2fs_location1;
+smooth out float _vs2fs_location2;
 
 vec3 turnYaw(vec3 v, float yaw) {
     return vec3(((v.x * cos(yaw)) + (v.z * sin(yaw))), v.y, ((v.z * cos(yaw)) - (v.x * sin(yaw))));
@@ -2072,7 +2106,7 @@ void main() {
     vec4 one = _p2vs_location4;
     vec4 jacket = _p2vs_location5;
     uint inst = (uint(gl_InstanceID) + naga_vs_first_instance);
-    ModelOut out_ = ModelOut(vec4(0.0), vec3(0.0), vec3(0.0));
+    ModelOut out_ = ModelOut(vec4(0.0), vec3(0.0), vec3(0.0), 0.0);
     mat4x4 _e9 = bone(inst, uint((vertex.normal.w + 0.5)));
     mat4x4 _e12 = u_model.viewProj;
     vec4 c = (_e12 * vec4(one.xyz, 1.0));
@@ -2096,10 +2130,12 @@ void main() {
     vec3 _e92 = turnYaw((_e9 * vec4(vertex.normal.xyz, 0.0)).xyz, one.w);
     out_.normal = _e92;
     out_.color = ((vertex.paint.w > 0.5) ? jacket.xyz : vertex.paint.xyz);
-    ModelOut _e102 = out_;
-    gl_Position = _e102.pos;
-    _vs2fs_location0 = _e102.normal;
-    _vs2fs_location1 = _e102.color;
+    out_.glow = 0.0;
+    ModelOut _e104 = out_;
+    gl_Position = _e104.pos;
+    _vs2fs_location0 = _e104.normal;
+    _vs2fs_location1 = _e104.color;
+    _vs2fs_location2 = _e104.glow;
     return;
 }
 """
@@ -2130,11 +2166,13 @@ struct ModelOut {
     vec4 pos;
     vec3 normal;
     vec3 color;
+    float glow;
 };
 layout(std140) uniform B_model { ModelParams u_model; };
 
 smooth in vec3 _vs2fs_location0;
 smooth in vec3 _vs2fs_location1;
+smooth in float _vs2fs_location2;
 layout(location = 0) out vec4 _fs2p_location0;
 
 vec3 aces(vec3 x) {
@@ -2174,7 +2212,7 @@ vec3 realModelColor(vec3 color, vec3 normal, vec3 sunDir, vec3 sunColor, float e
 }
 
 void main() {
-    ModelOut in_ = ModelOut(gl_FragCoord, _vs2fs_location0, _vs2fs_location1);
+    ModelOut in_ = ModelOut(gl_FragCoord, _vs2fs_location0, _vs2fs_location1, _vs2fs_location2);
     uint _e3 = u_model.flat_;
     if ((_e3 == 1u)) {
         vec3 _e8 = u_model.flatColor;
@@ -2190,16 +2228,17 @@ void main() {
         float _e32 = u_model.sunStrength;
         float _e35 = u_model.skyStrength;
         vec3 _e36 = realModelColor(in_.color, in_.normal, _e20, _e23, _e26, _e29, _e32, _e35);
-        _fs2p_location0 = vec4(_e36, 1.0);
+        _fs2p_location0 = vec4(mix(_e36, max(_e36, in_.color), in_.glow), 1.0);
         return;
     }
-    vec3 _e43 = u_model.sunDir;
-    float sun_1 = dot(normalize(in_.normal), _e43);
-    vec3 _e47 = u_model.sunColor;
-    vec3 lit = (vec3(0.74, 0.77, 0.87) + (_e47 * 0.3));
+    vec3 _e47 = u_model.sunDir;
+    float sun_1 = dot(normalize(in_.normal), _e47);
+    vec3 _e51 = u_model.sunColor;
+    vec3 lit = (vec3(0.74, 0.77, 0.87) + (_e51 * 0.3));
     float band = smoothstep(0.02, 0.1, sun_1);
     float bright = (1.0 + (0.07 * smoothstep(0.62, 0.7, sun_1)));
-    _fs2p_location0 = vec4(((in_.color * mix(vec3(0.74, 0.77, 0.87), lit, band)) * bright), 1.0);
+    vec3 shaded = ((in_.color * mix(vec3(0.74, 0.77, 0.87), lit, band)) * bright);
+    _fs2p_location0 = vec4(mix(shaded, max(shaded, in_.color), in_.glow), 1.0);
     return;
 }
 """
@@ -2376,12 +2415,14 @@ struct GroundTextParams {
     float edgeEm;
     float lift;
     uint n;
+    vec2 kinds;
 };
 struct GlyphOut {
     vec4 pos;
     vec2 uv;
     vec3 edge;
     float fade;
+    vec3 fill;
 };
 const uint GRID_U = 4u;
 const uint GRID_V = 2u;
@@ -2395,9 +2436,11 @@ layout(location = 1) in vec4 _p2vs_location1;
 layout(location = 2) in vec4 _p2vs_location2;
 layout(location = 3) in vec4 _p2vs_location3;
 layout(location = 4) in vec4 _p2vs_location4;
+layout(location = 5) in vec4 _p2vs_location5;
 smooth out vec2 _vs2fs_location0;
 smooth out vec3 _vs2fs_location1;
 smooth out float _vs2fs_location2;
+smooth out vec3 _vs2fs_location3;
 
 float gridSpacing() {
     float _e2 = u_text.spacing;
@@ -2450,33 +2493,40 @@ void main() {
     vec4 cell = _p2vs_location2;
     vec4 paint = _p2vs_location3;
     vec4 ends = _p2vs_location4;
-    GlyphOut out_ = GlyphOut(vec4(0.0), vec2(0.0), vec3(0.0), 0.0);
+    vec4 ink = _p2vs_location5;
+    GlyphOut out_ = GlyphOut(vec4(0.0), vec2(0.0), vec3(0.0), 0.0, vec3(0.0));
     out_.pos = vec4(2.0, 2.0, 2.0, 1.0);
     out_.uv = vec2(0.0);
     out_.edge = paint.xyz;
+    out_.fill = ink.xyz;
     out_.fade = 0.0;
     float em = abs(paint.w);
     bool back = (paint.w < 0.0);
-    vec4 _e27 = u_text.fades;
-    vec4 _e34 = u_text.ems;
-    float size = dot(_e27, mix(vec4(0.0), vec4(1.0), lessThan(abs((_e34 - vec4(em))), vec4(0.5))));
+    float _e31 = u_text.kinds.x;
+    float _e35 = u_text.kinds.y;
+    float kind = ((ink.w > 0.5) ? _e35 : _e31);
+    vec4 _e42 = u_text.fades;
+    vec4 _e49 = u_text.ems;
+    float size = (kind * dot(_e42, mix(vec4(0.0), vec4(1.0), lessThan(abs((_e49 - vec4(em))), vec4(0.5)))));
     if ((size <= 0.001)) {
-        GlyphOut _e45 = out_;
-        gl_Position = _e45.pos;
-        _vs2fs_location0 = _e45.uv;
-        _vs2fs_location1 = _e45.edge;
-        _vs2fs_location2 = _e45.fade;
+        GlyphOut _e61 = out_;
+        gl_Position = _e61.pos;
+        _vs2fs_location0 = _e61.uv;
+        _vs2fs_location1 = _e61.edge;
+        _vs2fs_location2 = _e61.fade;
+        _vs2fs_location3 = _e61.fill;
         return;
     }
-    float _e48 = acrossPicture(ends.z, ends.w);
-    float _e51 = acrossPicture(ends.x, ends.y);
-    bool forward = (_e48 >= _e51);
+    float _e64 = acrossPicture(ends.z, ends.w);
+    float _e67 = acrossPicture(ends.x, ends.y);
+    bool forward = (_e64 >= _e67);
     if ((forward == back)) {
-        GlyphOut _e54 = out_;
-        gl_Position = _e54.pos;
-        _vs2fs_location0 = _e54.uv;
-        _vs2fs_location1 = _e54.edge;
-        _vs2fs_location2 = _e54.fade;
+        GlyphOut _e70 = out_;
+        gl_Position = _e70.pos;
+        _vs2fs_location0 = _e70.uv;
+        _vs2fs_location1 = _e70.edge;
+        _vs2fs_location2 = _e70.fade;
+        _vs2fs_location3 = _e70.fill;
         return;
     }
     uint quad = (v / 6u);
@@ -2488,22 +2538,23 @@ void main() {
     vec2 along = middle.zw;
     vec2 left = vec2(along.y, -(along.x));
     vec2 xz = (middle.xy + (((along * u) + (left * up)) * em));
-    float _e116 = heightAt(xz.x, xz.y);
-    float _e119 = u_text.lift;
-    vec3 world = vec3(xz.x, (_e116 + _e119), xz.y);
-    mat4x4 _e125 = u_text.viewProj;
-    vec4 c_2 = (_e125 * vec4(world, 1.0));
+    float _e132 = heightAt(xz.x, xz.y);
+    float _e135 = u_text.lift;
+    vec3 world = vec3(xz.x, (_e132 + _e135), xz.y);
+    mat4x4 _e141 = u_text.viewProj;
+    vec4 c_2 = (_e141 * vec4(world, 1.0));
     out_.pos = vec4(c_2.xy, (c_2.z - (0.001 * c_2.w)), c_2.w);
     out_.uv = vec2(mix(cell.x, cell.z, f_1.x), mix(cell.w, cell.y, f_1.y));
-    float _e151 = u_text.fogNear;
-    float _e154 = u_text.fogFar;
-    vec3 _e157 = u_text.eye;
-    out_.fade = (size * (1.0 - smoothstep(_e151, _e154, length((world - _e157)))));
-    GlyphOut _e164 = out_;
-    gl_Position = _e164.pos;
-    _vs2fs_location0 = _e164.uv;
-    _vs2fs_location1 = _e164.edge;
-    _vs2fs_location2 = _e164.fade;
+    float _e167 = u_text.fogNear;
+    float _e170 = u_text.fogFar;
+    vec3 _e173 = u_text.eye;
+    out_.fade = (size * (1.0 - smoothstep(_e167, _e170, length((world - _e173)))));
+    GlyphOut _e180 = out_;
+    gl_Position = _e180.pos;
+    _vs2fs_location0 = _e180.uv;
+    _vs2fs_location1 = _e180.edge;
+    _vs2fs_location2 = _e180.fade;
+    _vs2fs_location3 = _e180.fill;
     return;
 }
 """
@@ -2525,12 +2576,14 @@ struct GroundTextParams {
     float edgeEm;
     float lift;
     uint n;
+    vec2 kinds;
 };
 struct GlyphOut {
     vec4 pos;
     vec2 uv;
     vec3 edge;
     float fade;
+    vec3 fill;
 };
 const uint GRID_U = 4u;
 const uint GRID_V = 2u;
@@ -2542,10 +2595,11 @@ uniform highp sampler2D t_atlas;
 smooth in vec2 _vs2fs_location0;
 smooth in vec3 _vs2fs_location1;
 smooth in float _vs2fs_location2;
+smooth in vec3 _vs2fs_location3;
 layout(location = 0) out vec4 _fs2p_location0;
 
 void main() {
-    GlyphOut in_ = GlyphOut(gl_FragCoord, _vs2fs_location0, _vs2fs_location1, _vs2fs_location2);
+    GlyphOut in_ = GlyphOut(gl_FragCoord, _vs2fs_location0, _vs2fs_location1, _vs2fs_location2, _vs2fs_location3);
     vec4 _e4 = texture(t_atlas, vec2(in_.uv));
     float _e12 = u_text.spreadPx;
     float d = (((_e4.x - 0.5) * 2.0) * _e12);
@@ -2554,13 +2608,13 @@ void main() {
     float _e21 = u_text.edgeEm;
     float _e24 = u_text.emPx;
     float edge = (_e21 * _e24);
-    float fill = smoothstep(-(aa), aa, d);
+    float inside = smoothstep(-(aa), aa, d);
     float outline = smoothstep((-(edge) - aa), (-(edge) + aa), d);
     float alpha = (outline * in_.fade);
     if ((alpha <= 0.002)) {
         discard;
     }
-    _fs2p_location0 = vec4(mix(in_.edge, vec3(1.0), fill), alpha);
+    _fs2p_location0 = vec4(mix(in_.edge, in_.fill, inside), alpha);
     return;
 }
 """
@@ -2598,6 +2652,7 @@ void main() {
             var n: Int
                 get() = floats[36].toRawBits()
                 set(v) { floats[36] = Float.fromBits(v) }
+            fun kinds(v: FloatArray) = v.copyInto(floats, 38, 0, 2)
         }
     }
 }
