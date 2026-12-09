@@ -2357,4 +2357,251 @@ void main() {
                 set(v) { floats[0] = v }
         }
     }
+    object GroundText {
+        val GLYPH_VERTEX = """#version 300 es
+
+precision highp float;
+precision highp int;
+
+struct GroundTextParams {
+    mat4x4 viewProj;
+    vec3 eye;
+    float spacing;
+    float fogNear;
+    float fogFar;
+    float em;
+    float spreadPx;
+    float emPx;
+    float edgeEm;
+    float lift;
+    uint n;
+};
+struct GlyphOut {
+    vec4 pos;
+    vec2 uv;
+    vec3 edge;
+    float fade;
+};
+const uint GRID_U = 4u;
+const uint GRID_V = 2u;
+
+layout(std140) uniform B_text { GroundTextParams u_text; };
+
+uniform highp sampler2D t_heights;
+
+layout(location = 0) in vec4 _p2vs_location0;
+layout(location = 1) in vec4 _p2vs_location1;
+layout(location = 2) in vec4 _p2vs_location2;
+layout(location = 3) in vec4 _p2vs_location3;
+layout(location = 4) in vec4 _p2vs_location4;
+smooth out vec2 _vs2fs_location0;
+smooth out vec3 _vs2fs_location1;
+smooth out float _vs2fs_location2;
+
+float gridSpacing() {
+    float _e2 = u_text.spacing;
+    return _e2;
+}
+
+int gridN() {
+    uint _e2 = u_text.n;
+    return int(_e2);
+}
+
+float halfSize() {
+    int _e0 = gridN();
+    float _e4 = gridSpacing();
+    return ((float((_e0 - 1)) * _e4) * 0.5);
+}
+
+float heightAtCell(int c, int r) {
+    int _e2 = gridN();
+    vec4 _e14 = texelFetch(t_heights, ivec2(min(max(c, 0), (_e2 - 1)), min(max(r, 0), (_e2 - 1))), 0);
+    return _e14.x;
+}
+
+float heightAt(float x, float z) {
+    float _e3 = halfSize();
+    float _e6 = gridSpacing();
+    vec2 f = ((vec2(x, z) + vec2(_e3)) / vec2(_e6));
+    ivec2 i = ivec2(floor(f));
+    vec2 t = (f - floor(f));
+    float _e15 = heightAtCell(i.x, i.y);
+    float _e20 = heightAtCell((i.x + 1), i.y);
+    float top = mix(_e15, _e20, t.x);
+    float _e27 = heightAtCell(i.x, (i.y + 1));
+    float _e34 = heightAtCell((i.x + 1), (i.y + 1));
+    float bottom = mix(_e27, _e34, t.x);
+    return mix(top, bottom, t.y);
+}
+
+float acrossPicture(float x_1, float z_1) {
+    mat4x4 _e4 = u_text.viewProj;
+    float _e5 = heightAt(x_1, z_1);
+    vec4 c_1 = (_e4 * vec4(x_1, _e5, z_1, 1.0));
+    return ((c_1.w > 0.0001) ? (c_1.x / c_1.w) : -1000000.0);
+}
+
+void main() {
+    uint v = uint(gl_VertexID);
+    vec4 middle = _p2vs_location0;
+    vec4 box = _p2vs_location1;
+    vec4 cell = _p2vs_location2;
+    vec4 paint = _p2vs_location3;
+    vec4 ends = _p2vs_location4;
+    GlyphOut out_ = GlyphOut(vec4(0.0), vec2(0.0), vec3(0.0), 0.0);
+    bool local = false;
+    bool local_1 = false;
+    out_.pos = vec4(2.0, 2.0, 2.0, 1.0);
+    out_.uv = vec2(0.0);
+    out_.edge = paint.xyz;
+    out_.fade = 0.0;
+    float em = abs(paint.w);
+    bool back = (paint.w < 0.0);
+    float _e27 = acrossPicture(ends.z, ends.w);
+    float _e30 = acrossPicture(ends.x, ends.y);
+    bool forward = (_e27 >= _e30);
+    float _e34 = u_text.em;
+    if (!((_e34 <= 0.0))) {
+        float _e42 = u_text.em;
+        local = (abs((em - _e42)) > 0.5);
+    } else {
+        local = true;
+    }
+    bool _e48 = local;
+    if (!(_e48)) {
+        local_1 = (forward == back);
+    } else {
+        local_1 = true;
+    }
+    bool _e54 = local_1;
+    if (_e54) {
+        GlyphOut _e55 = out_;
+        gl_Position = _e55.pos;
+        _vs2fs_location0 = _e55.uv;
+        _vs2fs_location1 = _e55.edge;
+        _vs2fs_location2 = _e55.fade;
+        return;
+    }
+    uint quad = (v / 6u);
+    uint k = (v % 6u);
+    vec2 corner = vec2[6](vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(0.0, 1.0), vec2(0.0, 1.0), vec2(1.0, 0.0), vec2(1.0, 1.0))[k];
+    vec2 f_1 = vec2(((float((quad % GRID_U)) + corner.x) / 4.0), ((float((quad / GRID_U)) + corner.y) / 2.0));
+    float u = mix(box.x, box.y, f_1.x);
+    float up = mix(box.z, box.w, f_1.y);
+    vec2 along = middle.zw;
+    vec2 left = vec2(along.y, -(along.x));
+    vec2 xz = (middle.xy + (((along * u) + (left * up)) * em));
+    float _e117 = heightAt(xz.x, xz.y);
+    float _e120 = u_text.lift;
+    vec3 world = vec3(xz.x, (_e117 + _e120), xz.y);
+    mat4x4 _e126 = u_text.viewProj;
+    vec4 c_2 = (_e126 * vec4(world, 1.0));
+    out_.pos = vec4(c_2.xy, (c_2.z - (0.001 * c_2.w)), c_2.w);
+    out_.uv = vec2(mix(cell.x, cell.z, f_1.x), mix(cell.w, cell.y, f_1.y));
+    float _e152 = u_text.fogNear;
+    float _e155 = u_text.fogFar;
+    vec3 _e158 = u_text.eye;
+    out_.fade = (1.0 - smoothstep(_e152, _e155, length((world - _e158))));
+    GlyphOut _e164 = out_;
+    gl_Position = _e164.pos;
+    _vs2fs_location0 = _e164.uv;
+    _vs2fs_location1 = _e164.edge;
+    _vs2fs_location2 = _e164.fade;
+    return;
+}
+"""
+        val GLYPH_FRAGMENT = """#version 300 es
+
+precision highp float;
+precision highp int;
+
+struct GroundTextParams {
+    mat4x4 viewProj;
+    vec3 eye;
+    float spacing;
+    float fogNear;
+    float fogFar;
+    float em;
+    float spreadPx;
+    float emPx;
+    float edgeEm;
+    float lift;
+    uint n;
+};
+struct GlyphOut {
+    vec4 pos;
+    vec2 uv;
+    vec3 edge;
+    float fade;
+};
+const uint GRID_U = 4u;
+const uint GRID_V = 2u;
+
+layout(std140) uniform B_text { GroundTextParams u_text; };
+
+uniform highp sampler2D t_atlas;
+
+smooth in vec2 _vs2fs_location0;
+smooth in vec3 _vs2fs_location1;
+smooth in float _vs2fs_location2;
+layout(location = 0) out vec4 _fs2p_location0;
+
+void main() {
+    GlyphOut in_ = GlyphOut(gl_FragCoord, _vs2fs_location0, _vs2fs_location1, _vs2fs_location2);
+    vec4 _e4 = texture(t_atlas, vec2(in_.uv));
+    float _e12 = u_text.spreadPx;
+    float d = (((_e4.x - 0.5) * 2.0) * _e12);
+    float _e14 = fwidth(d);
+    float aa = (max(_e14, 0.0001) * 0.75);
+    float _e21 = u_text.edgeEm;
+    float _e24 = u_text.emPx;
+    float edge = (_e21 * _e24);
+    float fill = smoothstep(-(aa), aa, d);
+    float outline = smoothstep((-(edge) - aa), (-(edge) + aa), d);
+    float alpha = (outline * in_.fade);
+    if ((alpha <= 0.002)) {
+        discard;
+    }
+    _fs2p_location0 = vec4(mix(in_.edge, vec3(1.0), fill), alpha);
+    return;
+}
+"""
+        const val BLOCK_TEXT = "B_text"
+        const val TEXTURE_HEIGHTS = "t_heights"
+        const val TEXTURE_ATLAS = "t_atlas"
+        /** `GroundTextParams` as the shaders read it. */
+        class GroundTextParams {
+            val floats = FloatArray(28)
+            fun viewProj(v: FloatArray) = v.copyInto(floats, 0, 0, 16)
+            fun eye(v: FloatArray) = v.copyInto(floats, 16, 0, 3)
+            var spacing: Float
+                get() = floats[19]
+                set(v) { floats[19] = v }
+            var fogNear: Float
+                get() = floats[20]
+                set(v) { floats[20] = v }
+            var fogFar: Float
+                get() = floats[21]
+                set(v) { floats[21] = v }
+            var em: Float
+                get() = floats[22]
+                set(v) { floats[22] = v }
+            var spreadPx: Float
+                get() = floats[23]
+                set(v) { floats[23] = v }
+            var emPx: Float
+                get() = floats[24]
+                set(v) { floats[24] = v }
+            var edgeEm: Float
+                get() = floats[25]
+                set(v) { floats[25] = v }
+            var lift: Float
+                get() = floats[26]
+                set(v) { floats[26] = v }
+            var n: Int
+                get() = floats[27].toRawBits()
+                set(v) { floats[27] = Float.fromBits(v) }
+        }
+    }
 }

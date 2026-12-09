@@ -2264,3 +2264,185 @@ export class FinishParams {
   }
 }
 
+export const GROUND_TEXT_LAYOUT: readonly ShaderBinding[] = [
+  { binding: 0, name: 'text', kind: 'uniform' },
+  { binding: 1, name: 'heights', kind: 'unfilterable' },
+  { binding: 2, name: 'atlas', kind: 'texture' },
+  { binding: 3, name: 'linearRepeatMip', kind: 'sampler' },
+];
+
+export const GROUND_TEXT_WGSL = /* wgsl */ `
+// The pistes' names on the snow (the core's scene/ground_names.rs): a glyph an instance, draped on the land
+// as a small grid (GRID_U × GRID_V quads, 6 vertices each), its letter from the atlas's distance field,
+// white on an edge in its piste's colour, fading into the fog with the land. Each name is there twice,
+// reading each way, and at each size: an instance shows only at the frame's size (\`em\`) and only the way
+// that reads left to right on the picture; the rest fold away off the picture.
+//
+// An instance is 5 vec4 (attributes 0 to 4): its middle on the line and the way along (x, z, tx, tz); its
+// box round that, ems (u0, u1 along, v0, v1 up); its cell in the atlas (s0, t0, s1, t1); its edge's colour
+// and its em in metres (negative: the way back); the name's ends on the line (ax, az, bx, bz).
+
+struct GroundTextParams {
+  viewProj: mat4x4f,
+  eye: vec3f,
+  spacing: f32, // metres between height points
+  fogNear: f32,
+  fogFar: f32,
+  em: f32, // the size shown, metres an em; 0 for none
+  spreadPx: f32, // atlas pixels from a glyph's edge to the field's 0 or 1
+  emPx: f32, // atlas pixels an em
+  edgeEm: f32, // how wide the edge round each letter is, ems
+  lift: f32, // metres over the snow
+  n: u32, // height points a side
+}
+
+@group(0) @binding(0) var<uniform> text: GroundTextParams;
+@group(0) @binding(1) var heights: texture_2d<f32>;
+@group(0) @binding(2) var atlas: texture_2d<f32>;
+@group(0) @binding(3) var linearRepeatMip: sampler;
+
+fn gridSpacing() -> f32 {
+  return text.spacing;
+}
+fn gridN() -> i32 {
+  return i32(text.n);
+}
+
+// The land's heights: an n × n grid (row = south, column = east), centred on the world's origin, a
+// texel a point in an r32float texture. The program that includes this declares \`heights\`,
+// \`gridSpacing()\` (metres between points) and \`gridN()\` (points a side), from its uniforms: a phone's
+// GPU can take a texture's size a lookup at a time, four times a height, more than a uniform's read.
+
+fn halfSize() -> f32 {
+  return f32(gridN() - 1) * gridSpacing() * 0.5;
+}
+
+fn heightAtCell(c: i32, r: i32) -> f32 {
+  let n = gridN();
+  return textureLoad(heights, vec2i(clamp(c, 0, n - 1), clamp(r, 0, n - 1)), 0).x;
+}
+
+/// Bilinear height at a world x, z.
+fn heightAt(x: f32, z: f32) -> f32 {
+  let f = (vec2f(x, z) + halfSize()) / gridSpacing();
+  let i = vec2i(floor(f));
+  let t = f - floor(f);
+  let top = mix(heightAtCell(i.x, i.y), heightAtCell(i.x + 1, i.y), t.x);
+  let bottom = mix(heightAtCell(i.x, i.y + 1), heightAtCell(i.x + 1, i.y + 1), t.x);
+  return mix(top, bottom, t.y);
+}
+
+const GRID_U = 4u;
+const GRID_V = 2u;
+
+struct GlyphOut {
+  @builtin(position) pos: vec4f,
+  @location(0) uv: vec2f,
+  @location(1) edge: vec3f,
+  @location(2) fade: f32,
+}
+
+/// Where a point on the snow is on the picture, left to right (clip x over w); far left behind the camera.
+fn acrossPicture(x: f32, z: f32) -> f32 {
+  let c = text.viewProj * vec4f(x, heightAt(x, z), z, 1.0);
+  return select(-1e6, c.x / c.w, c.w > 0.0001);
+}
+
+@vertex
+fn glyphVertex(
+  @builtin(vertex_index) v: u32,
+  @location(0) middle: vec4f,
+  @location(1) box: vec4f,
+  @location(2) cell: vec4f,
+  @location(3) paint: vec4f,
+  @location(4) ends: vec4f,
+) -> GlyphOut {
+  var out: GlyphOut;
+  out.pos = vec4f(2.0, 2.0, 2.0, 1.0);
+  out.uv = vec2f(0.0);
+  out.edge = paint.rgb;
+  out.fade = 0.0;
+  let em = abs(paint.w);
+  let back = paint.w < 0.0;
+  // Only the size shown, and only the way that reads left to right: the name's end right of its start.
+  let forward = acrossPicture(ends.z, ends.w) >= acrossPicture(ends.x, ends.y);
+  if (text.em <= 0.0 || abs(em - text.em) > 0.5 || forward == back) {
+    return out;
+  }
+  // This vertex's corner of its quad of the grid, 0 to 1 across the glyph's box.
+  let quad = v / 6u;
+  let k = v % 6u;
+  let corner = array<vec2f, 6>(vec2f(0.0, 0.0), vec2f(1.0, 0.0), vec2f(0.0, 1.0), vec2f(0.0, 1.0), vec2f(1.0, 0.0), vec2f(1.0, 1.0))[k];
+  let f = vec2f((f32(quad % GRID_U) + corner.x) / f32(GRID_U), (f32(quad / GRID_U) + corner.y) / f32(GRID_V));
+  let u = mix(box.x, box.y, f.x);
+  let up = mix(box.z, box.w, f.y);
+  // Along the way it reads, and up to its left as seen from above (x east, z south: (tz, -tx)).
+  let along = middle.zw;
+  let left = vec2f(along.y, -along.x);
+  let xz = middle.xy + (along * u + left * up) * em;
+  let world = vec3f(xz.x, heightAt(xz.x, xz.y) + text.lift, xz.y);
+  let c = text.viewProj * vec4f(world, 1.0);
+  // Pulled a little toward the camera, to win over the land it lies on.
+  out.pos = vec4f(c.xy, c.z - 0.001 * c.w, c.w);
+  // The atlas's rows go down: the box's top (f.y 1) is the cell's top (t0).
+  out.uv = vec2f(mix(cell.x, cell.z, f.x), mix(cell.w, cell.y, f.y));
+  out.fade = 1.0 - smoothstep(text.fogNear, text.fogFar, length(world - text.eye));
+  return out;
+}
+
+@fragment
+fn glyphFragment(in: GlyphOut) -> @location(0) vec4f {
+  // Atlas pixels from the letter's edge, positive inside, and how many of them a screen pixel spans.
+  let d = (textureSample(atlas, linearRepeatMip, in.uv).r - 0.5) * 2.0 * text.spreadPx;
+  let aa = max(fwidth(d), 0.0001) * 0.75;
+  let edge = text.edgeEm * text.emPx;
+  let fill = smoothstep(-aa, aa, d);
+  let outline = smoothstep(-edge - aa, -edge + aa, d);
+  let alpha = outline * in.fade;
+  if (alpha <= 0.002) {
+    discard;
+  }
+  return vec4f(mix(in.edge, vec3f(1.0), fill), alpha);
+}
+`;
+
+/** `GroundTextParams` as the shaders read it. */
+export class GroundTextParams {
+  readonly data = new ArrayBuffer(112);
+  private readonly f = new Float32Array(this.data);
+  private readonly u = new Uint32Array(this.data);
+  set viewProj(v: ArrayLike<number>) {
+    this.f.set(Array.from(v).slice(0, 16), 0);
+  }
+  set eye(v: ArrayLike<number>) {
+    for (let k = 0; k < 3; k++) this.f[16 + k] = v[k]!;
+  }
+  set spacing(v: number) {
+    this.f[19] = v;
+  }
+  set fogNear(v: number) {
+    this.f[20] = v;
+  }
+  set fogFar(v: number) {
+    this.f[21] = v;
+  }
+  set em(v: number) {
+    this.f[22] = v;
+  }
+  set spreadPx(v: number) {
+    this.f[23] = v;
+  }
+  set emPx(v: number) {
+    this.f[24] = v;
+  }
+  set edgeEm(v: number) {
+    this.f[25] = v;
+  }
+  set lift(v: number) {
+    this.f[26] = v;
+  }
+  set n(v: number) {
+    this.u[27] = v;
+  }
+}
+

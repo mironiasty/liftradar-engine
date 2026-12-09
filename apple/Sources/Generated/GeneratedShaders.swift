@@ -2064,4 +2064,259 @@ fragment realFinishFragmentOutput realFinishFragment(
             var vignette: Float { get { floats[0] } set { floats[0] = newValue } }
         }
     }
+    enum GroundText {
+        /// Metal's slots: buffers and textures (samplers are inline).
+        enum Slot {
+            static let text = 0
+            static let heights = 0
+            static let atlas = 1
+        }
+        static let source = #"""
+// language: metal2.4
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using metal::uint;
+
+struct GroundTextParams {
+    metal::float4x4 viewProj;
+    metal::packed_float3 eye;
+    float spacing;
+    float fogNear;
+    float fogFar;
+    float em;
+    float spreadPx;
+    float emPx;
+    float edgeEm;
+    float lift;
+    uint n;
+};
+struct GlyphOut {
+    metal::float4 pos;
+    metal::float2 uv;
+    char _pad2[8];
+    metal::packed_float3 edge;
+    float fade;
+};
+struct type_11 {
+    metal::float2 inner[6];
+};
+constant uint GRID_U = 4u;
+constant uint GRID_V = 2u;
+
+float gridSpacing(
+    constant GroundTextParams& text
+) {
+    float _e2 = text.spacing;
+    return _e2;
+}
+
+int gridN(
+    constant GroundTextParams& text
+) {
+    uint _e2 = text.n;
+    return static_cast<int>(_e2);
+}
+
+float halfSize(
+    constant GroundTextParams& text
+) {
+    int _e0 = gridN(text);
+    float _e4 = gridSpacing(text);
+    return (static_cast<float>(as_type<int>(as_type<uint>(_e0) - as_type<uint>(1))) * _e4) * 0.5;
+}
+
+float heightAtCell(
+    int c,
+    int r,
+    constant GroundTextParams& text,
+    metal::texture2d<float, metal::access::sample> heights
+) {
+    int _e2 = gridN(text);
+    metal::float4 _e14 = heights.read(metal::uint2(metal::int2(metal::clamp(c, 0, as_type<int>(as_type<uint>(_e2) - as_type<uint>(1))), metal::clamp(r, 0, as_type<int>(as_type<uint>(_e2) - as_type<uint>(1))))), 0);
+    return _e14.x;
+}
+
+metal::int2 naga_f2i32(metal::float2 value) {
+    return static_cast<metal::int2>(metal::clamp(value, -2147483600.0, 2147483500.0));
+}
+
+float heightAt(
+    float x,
+    float z,
+    constant GroundTextParams& text,
+    metal::texture2d<float, metal::access::sample> heights
+) {
+    float _e3 = halfSize(text);
+    float _e6 = gridSpacing(text);
+    metal::float2 f = (metal::float2(x, z) + metal::float2(_e3)) / metal::float2(_e6);
+    metal::int2 i = naga_f2i32(metal::floor(f));
+    metal::float2 t = f - metal::floor(f);
+    float _e15 = heightAtCell(i.x, i.y, text, heights);
+    float _e20 = heightAtCell(as_type<int>(as_type<uint>(i.x) + as_type<uint>(1)), i.y, text, heights);
+    float top = metal::mix(_e15, _e20, t.x);
+    float _e27 = heightAtCell(i.x, as_type<int>(as_type<uint>(i.y) + as_type<uint>(1)), text, heights);
+    float _e34 = heightAtCell(as_type<int>(as_type<uint>(i.x) + as_type<uint>(1)), as_type<int>(as_type<uint>(i.y) + as_type<uint>(1)), text, heights);
+    float bottom = metal::mix(_e27, _e34, t.x);
+    return metal::mix(top, bottom, t.y);
+}
+
+float acrossPicture(
+    float x_1,
+    float z_1,
+    constant GroundTextParams& text,
+    metal::texture2d<float, metal::access::sample> heights
+) {
+    metal::float4x4 _e4 = text.viewProj;
+    float _e5 = heightAt(x_1, z_1, text, heights);
+    metal::float4 c_1 = _e4 * metal::float4(x_1, _e5, z_1, 1.0);
+    return (c_1.w > 0.0001) ? (c_1.x / c_1.w) : -1000000.0;
+}
+uint naga_div(uint lhs, uint rhs) {
+    return lhs / metal::select(rhs, 1u, rhs == 0u);
+}
+
+uint naga_mod(uint lhs, uint rhs) {
+    return lhs % metal::select(rhs, 1u, rhs == 0u);
+}
+
+
+struct glyphVertexInput {
+    metal::float4 middle [[attribute(0)]];
+    metal::float4 box [[attribute(1)]];
+    metal::float4 cell [[attribute(2)]];
+    metal::float4 paint [[attribute(3)]];
+    metal::float4 ends [[attribute(4)]];
+};
+struct glyphVertexOutput {
+    metal::float4 pos [[position]];
+    metal::float2 uv [[user(loc0), center_perspective]];
+    metal::float3 edge [[user(loc1), center_perspective]];
+    float fade [[user(loc2), center_perspective]];
+};
+vertex glyphVertexOutput glyphVertex(
+  glyphVertexInput varyings [[stage_in]]
+, uint v [[vertex_id]]
+, constant GroundTextParams& text [[buffer(0)]]
+, metal::texture2d<float, metal::access::sample> heights [[texture(0)]]
+) {
+    const auto middle = varyings.middle;
+    const auto box = varyings.box;
+    const auto cell = varyings.cell;
+    const auto paint = varyings.paint;
+    const auto ends = varyings.ends;
+    GlyphOut out = {};
+    bool local = {};
+    bool local_1 = {};
+    out.pos = metal::float4(2.0, 2.0, 2.0, 1.0);
+    out.uv = metal::float2(0.0);
+    out.edge = paint.xyz;
+    out.fade = 0.0;
+    float em = metal::abs(paint.w);
+    bool back = paint.w < 0.0;
+    float _e27 = acrossPicture(ends.z, ends.w, text, heights);
+    float _e30 = acrossPicture(ends.x, ends.y, text, heights);
+    bool forward = _e27 >= _e30;
+    float _e34 = text.em;
+    if (!((_e34 <= 0.0))) {
+        float _e42 = text.em;
+        local = metal::abs(em - _e42) > 0.5;
+    } else {
+        local = true;
+    }
+    bool _e48 = local;
+    if (!(_e48)) {
+        local_1 = forward == back;
+    } else {
+        local_1 = true;
+    }
+    bool _e54 = local_1;
+    if (_e54) {
+        GlyphOut _e55 = out;
+        const auto _tmp = _e55;
+        return glyphVertexOutput { _tmp.pos, _tmp.uv, _tmp.edge, _tmp.fade };
+    }
+    uint quad_ = naga_div(v, 6u);
+    uint k = naga_mod(v, 6u);
+    metal::float2 corner = type_11 {{metal::float2(0.0, 0.0), metal::float2(1.0, 0.0), metal::float2(0.0, 1.0), metal::float2(0.0, 1.0), metal::float2(1.0, 0.0), metal::float2(1.0, 1.0)}}.inner[k];
+    metal::float2 f_1 = metal::float2((static_cast<float>(naga_mod(quad_, GRID_U)) + type_11 {{metal::float2(0.0, 0.0), metal::float2(1.0, 0.0), metal::float2(0.0, 1.0), metal::float2(0.0, 1.0), metal::float2(1.0, 0.0), metal::float2(1.0, 1.0)}}.inner[k].x) / 4.0, (static_cast<float>(naga_div(quad_, GRID_U)) + type_11 {{metal::float2(0.0, 0.0), metal::float2(1.0, 0.0), metal::float2(0.0, 1.0), metal::float2(0.0, 1.0), metal::float2(1.0, 0.0), metal::float2(1.0, 1.0)}}.inner[k].y) / 2.0);
+    float u = metal::mix(box.x, box.y, f_1.x);
+    float up = metal::mix(box.z, box.w, f_1.y);
+    metal::float2 along = middle.zw;
+    metal::float2 left = metal::float2(along.y, -(along.x));
+    metal::float2 xz = middle.xy + (((along * u) + (left * up)) * em);
+    float _e117 = heightAt(xz.x, xz.y, text, heights);
+    float _e120 = text.lift;
+    metal::float3 world = metal::float3(xz.x, _e117 + _e120, xz.y);
+    metal::float4x4 _e126 = text.viewProj;
+    metal::float4 c_2 = _e126 * metal::float4(world, 1.0);
+    out.pos = metal::float4(c_2.xy, c_2.z - (0.001 * c_2.w), c_2.w);
+    out.uv = metal::float2(metal::mix(cell.x, cell.z, f_1.x), metal::mix(cell.w, cell.y, f_1.y));
+    float _e152 = text.fogNear;
+    float _e155 = text.fogFar;
+    metal::float3 _e158 = text.eye;
+    out.fade = 1.0 - metal::smoothstep(_e152, _e155, metal::length(world - _e158));
+    GlyphOut _e164 = out;
+    const auto _tmp_1 = _e164;
+    return glyphVertexOutput { _tmp_1.pos, _tmp_1.uv, _tmp_1.edge, _tmp_1.fade };
+}
+
+
+struct glyphFragmentInput {
+    metal::float2 uv [[user(loc0), center_perspective]];
+    metal::float3 edge [[user(loc1), center_perspective]];
+    float fade [[user(loc2), center_perspective]];
+};
+struct glyphFragmentOutput {
+    metal::float4 member_1 [[color(0)]];
+};
+fragment glyphFragmentOutput glyphFragment(
+  glyphFragmentInput varyings_1 [[stage_in]]
+, metal::float4 pos [[position]]
+, constant GroundTextParams& text [[buffer(0)]]
+, metal::texture2d<float, metal::access::sample> atlas [[texture(1)]]
+) {
+    constexpr metal::sampler linearRepeatMip(
+        metal::s_address::repeat,
+        metal::t_address::repeat,
+        metal::r_address::repeat,
+        metal::mag_filter::linear,
+        metal::min_filter::linear,
+        metal::mip_filter::linear,
+        metal::coord::normalized
+    );
+    const GlyphOut in = { pos, varyings_1.uv, {}, varyings_1.edge, varyings_1.fade };
+    metal::float4 _e4 = atlas.sample(linearRepeatMip, in.uv);
+    float _e12 = text.spreadPx;
+    float d = ((_e4.x - 0.5) * 2.0) * _e12;
+    float _e14 = metal::fwidth(d);
+    float aa = metal::max(_e14, 0.0001) * 0.75;
+    float _e21 = text.edgeEm;
+    float _e24 = text.emPx;
+    float edge = _e21 * _e24;
+    float fill = metal::smoothstep(-(aa), aa, d);
+    float outline = metal::smoothstep(-(edge) - aa, -(edge) + aa, d);
+    float alpha = outline * in.fade;
+    if (alpha <= 0.002) {
+        metal::discard_fragment();
+    }
+    return glyphFragmentOutput { metal::float4(metal::mix(in.edge, metal::float3(1.0), fill), alpha) };
+}
+"""#
+        /// `GroundTextParams` as the shaders read it.
+        struct GroundTextParams: UniformFloats {
+            var floats = [Float](repeating: 0, count: 28)
+            var viewProj: simd_float4x4 { get { matrix(0) } set { put(newValue, 0) } }
+            var eye: SIMD3<Float> { get { vector(16) } set { put(newValue, 16) } }
+            var spacing: Float { get { floats[19] } set { floats[19] = newValue } }
+            var fogNear: Float { get { floats[20] } set { floats[20] = newValue } }
+            var fogFar: Float { get { floats[21] } set { floats[21] = newValue } }
+            var em: Float { get { floats[22] } set { floats[22] = newValue } }
+            var spreadPx: Float { get { floats[23] } set { floats[23] = newValue } }
+            var emPx: Float { get { floats[24] } set { floats[24] = newValue } }
+            var edgeEm: Float { get { floats[25] } set { floats[25] = newValue } }
+            var lift: Float { get { floats[26] } set { floats[26] = newValue } }
+            var n: UInt32 { get { floats[27].bitPattern } set { floats[27] = Float(bitPattern: newValue) } }
+        }
+    }
 }

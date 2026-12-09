@@ -10,7 +10,7 @@ use std::f64::consts::PI;
 use std::sync::Mutex;
 
 mod ground_names;
-use ground_names::GroundName;
+use ground_names::{GlyphAtlas, GroundText};
 use trailrider_core::camera::{FOLLOW_PITCH, FOVY, Rig, View, WIDE_PITCH, best_resort_view, fit_distance, view_projection};
 use trailrider_core::heights::{HeightGrid, raise_flat_land};
 use trailrider_core::lift_scene::{LiftStyle, Lifts, STATION_OPEN, STATION_UNKNOWN, Station};
@@ -175,10 +175,10 @@ pub struct Frame {
     /// A resort on its own: the names to write over the land this frame (places', and lifts' and pistes'
     /// where `set_labels` turned them on, by the zoom), none on a day.
     pub labels: Vec<ScreenLabel>,
-    /// A resort on its own, close enough: the pistes' names written on the snow along them, glyph by glyph
-    /// (ground_names.rs); a piste whose name is here has no pill in `labels`. None on a day, and till the
-    /// phone has measured the names' characters (`set_glyph_advances`): it writes them.
-    pub ground_names: Vec<GroundName>,
+    /// A resort on its own, close enough: the size of the pistes' names on the snow to draw (`ground_text`'s
+    /// glyphs of this em, metres; ground_names.rs); a piste whose name is on the snow at it has no pill in
+    /// `labels`. 0 on a day, further, or till the phone has asked for them.
+    pub ground_em: f32,
     /// A resort on its own: how many times what's marked (a picked lift or piste) has changed; when it isn't
     /// what it was the frame before, `picked_cables` and `picked_piste` say what's marked now. 0 on a day.
     pub marked: u32,
@@ -305,9 +305,9 @@ struct Live {
     /// (`orbit_look_at`, `orbit_locate`).
     you: Option<You>,
     fly: Option<Fly>,
-    /// How wide each character of the pistes' names is, in ems of the phone's font (`set_glyph_advances`),
-    /// for writing them on the snow.
-    advances: std::collections::HashMap<char, f64>,
+    /// For each of the resort's labels, at which sizes its name is on the snow (ground_names' bits), once the
+    /// phone has asked for them (`ground_text`); empty till then.
+    ground: Vec<u8>,
 }
 
 /// Where the camera is gliding to: a point on the land (x, z), and, for `orbit_locate`, how far off and
@@ -658,7 +658,7 @@ impl Scene {
                 hour: look::number(&["resort", "hour"]),
                 layers: PLACES_ONLY,
                 picked: None,
-                advances: std::collections::HashMap::new(),
+                ground: Vec::new(),
                 marked: 0,
                 you: None,
                 fly: None,
@@ -1359,7 +1359,7 @@ impl Scene {
                 live.hold.at(&self.places, sample, playing, clip_now * 1000.0)
             },
             labels: Vec::new(),
-            ground_names: Vec::new(),
+            ground_em: 0.0,
             marked: 0,
             still: false,
             you: None,
@@ -1561,11 +1561,14 @@ impl Scene {
         out
     }
 
-    /// How wide each of `characters` is (`advances`, in the same order: ems of the font the phone writes
-    /// the names on the snow in), for laying the pistes' names out along them. A character it isn't told
-    /// of is taken as 0.6 em.
-    pub fn set_glyph_advances(&self, characters: String, advances: Vec<f32>) {
-        self.live().advances = characters.chars().zip(advances).map(|(c, a)| (c, f64::from(a))).collect();
+    /// A resort on its own: its pistes' names on the snow, from the phone's font's glyphs (`atlas`, of
+    /// `piste_name_characters`), to upload once and draw with ground_text.wgsl at the frames' `ground_em`.
+    /// From the next frame, the pistes written there have no pill. None on a day or with nothing to write.
+    pub fn ground_text(&self, atlas: GlyphAtlas) -> Option<GroundText> {
+        let r = self.resort.as_ref()?;
+        let (text, on_ground) = ground_names::ground_text(r, &atlas)?;
+        self.live().ground = on_ground;
+        Some(text)
     }
 
     /// A resort on its own: the sun as at this local hour today (11.5: half past eleven), from the next
@@ -2021,7 +2024,7 @@ impl Scene {
                 hour: look::number(&["resort", "hour"]),
                 layers: PLACES_ONLY,
                 picked: None,
-                advances: std::collections::HashMap::new(),
+                ground: Vec::new(),
                 marked: 0,
                 you: None,
                 fly: None,
@@ -2093,8 +2096,14 @@ impl Scene {
             (light.dir, light.color)
         });
         let view = live.cam;
-        let (ground_names, on_ground) =
-            if live.layers.pistes { ground_names::ground_names(r, &view, w, h, &live.advances) } else { (Vec::new(), Vec::new()) };
+        // The pistes' names on the snow at the size this zoom has, and which labels they stand for.
+        let ground_em = if live.layers.pistes && !live.ground.is_empty() {
+            ground_names::ground_em(view.distance * 2.0 * (FOVY / 2.0).tan() / h)
+        } else {
+            0.0
+        };
+        let bit = ground_names::em_bit(ground_em);
+        let on_ground: Vec<usize> = live.ground.iter().enumerate().filter(|(_, b)| *b & bit != 0).map(|(k, _)| k).collect();
         let still = live.glide.is_none() && live.fly.is_none() && (live.touched || r.turn == 0.0) && live.drawn == Some((view, w, h));
         live.drawn = Some((view, w, h));
         Frame {
@@ -2121,7 +2130,7 @@ impl Scene {
             playing: true,
             whereabout: -1,
             labels: screen_labels(r, &view, live.layers, w, h, live.wide_distance, &on_ground),
-            ground_names,
+            ground_em: ground_em as f32,
             marked: live.marked,
             still,
             you: live.you.map(|you| you_on_screen(r, &view, you, w, h)),

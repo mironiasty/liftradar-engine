@@ -78,6 +78,8 @@ class DayRenderer(
 
     private var empty = 0 // a vertex array with nothing in it, for shaders that make their own vertices
     private var heights = 0
+    /** A resort's pistes' names on the snow (SnowNames); none on a day. */
+    private var snowNames: SnowNames? = null
     /** The highest height in the grid, above which the shadows' rays can stop. */
     private var topHeight = 0f
     private var n = 0
@@ -205,6 +207,7 @@ class DayRenderer(
         heights = floatTexture(n, n, 1, direct(land.heights))
         topHeight = direct(land.heights).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().let { b -> (0 until b.limit()).maxOfOrNull { b[it] } ?: 0f }
         gridIndices = gridIndices(n)
+        snowNames = SnowNames.of(scene)
         lightSize = 2 * (n - 1)
         lightSun.forEach { it.fill(Float.NaN) }
         nextStrip = 0
@@ -418,6 +421,8 @@ class DayRenderer(
             glDrawArrays(GL_TRIANGLES, 0, 3)
             glDepthMask(true)
         }
+        // The pistes' names on the snow, over the land and under what stands on it.
+        if (!perf.skip("names")) snowNames?.draw(f.groundEm, viewProj, eye, f.fogNear, f.fogFar, heights, n, spacing)
 
         glDepthFunc(GL_LEQUAL)
         val t = Look.Realistic.Tuning

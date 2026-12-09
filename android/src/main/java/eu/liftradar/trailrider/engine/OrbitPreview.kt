@@ -31,9 +31,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
@@ -46,7 +43,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import eu.liftradar.trailrider.core.GroundName
 import eu.liftradar.trailrider.core.LabelKind
 import eu.liftradar.trailrider.core.Picked
 import eu.liftradar.trailrider.core.Scene
@@ -81,13 +77,6 @@ fun OrbitPreview(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val view = remember(scene) { arrayOfNulls<GLSurfaceView>(1) }
     var labels by remember(scene) { mutableStateOf(emptyList<ScreenLabel>()) }
-    var groundNames by remember(scene) { mutableStateOf(emptyList<GroundName>()) }
-    // The pistes' names' characters measured once, in the font they're written on the snow in.
-    remember(scene) {
-        val characters = scene.pisteNameCharacters()
-        val ems = characters.map { GROUND_PAINT.measureText(it.toString()) / GROUND_PAINT.textSize }
-        scene.setGlyphAdvances(characters, ems)
-    }
     var you by remember(scene) { mutableStateOf<YouOnScreen?>(null) }
     Box(modifier) {
         key(scene) {
@@ -100,7 +89,6 @@ fun OrbitPreview(
                         var drawn = false
                         val surface = this
                         var shown = emptyList<ScreenLabel>()
-                        var shownGround = emptyList<GroundName>()
                         var shownYou: YouOnScreen? = null
                         val redraw = Runnable { requestRender() }
                         setRenderer(DayRenderer(scene, density) { f ->
@@ -116,11 +104,6 @@ fun OrbitPreview(
                                 shown = f.labels
                                 val now = shown
                                 surface.post { labels = now }
-                            }
-                            if (f.groundNames != shownGround) {
-                                shownGround = f.groundNames
-                                val now = shownGround
-                                surface.post { groundNames = now }
                             }
                             if (f.you != shownYou) {
                                 shownYou = f.you
@@ -143,7 +126,6 @@ fun OrbitPreview(
                 },
             )
         }
-        GroundNames(groundNames)
         StationMarks(labels)
         PlaceLabels(labels)
         you?.let { YouDot(it) }
@@ -161,57 +143,6 @@ fun OrbitPreview(
         onDispose {
             lifecycle.removeObserver(observer)
             view[0]?.onPause()
-        }
-    }
-}
-
-/** The font the pistes' names are written on the snow in, at a size it's drawn at and scaled from. */
-private val GROUND_PAINT = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-    typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
-    textSize = 64f
-}
-
-/**
- * The pistes' names on the snow (Frame's groundNames), under the other names: each glyph drawn in the frame the core
- * gives it (an em along the piste, an em up across it, as the picture shows them there), so it lies on the slope,
- * white on an edge in its piste's colour on the signs, as a sign's.
- */
-@Composable
-private fun GroundNames(names: List<GroundName>) {
-    if (names.isEmpty()) return
-    val density = LocalDensity.current.density
-    val fill = remember { android.graphics.Paint(GROUND_PAINT).apply { color = android.graphics.Color.WHITE } }
-    val edge = remember {
-        android.graphics.Paint(GROUND_PAINT).apply {
-            style = android.graphics.Paint.Style.STROKE
-            strokeJoin = android.graphics.Paint.Join.ROUND
-            strokeWidth = GROUND_PAINT.textSize * 0.16f
-        }
-    }
-    val matrix = remember { android.graphics.Matrix() }
-    val values = remember { FloatArray(9) }
-    Canvas(Modifier.fillMaxSize()) {
-        drawIntoCanvas { canvas ->
-            val c = canvas.nativeCanvas
-            val k = density / GROUND_PAINT.textSize
-            for (name in names) {
-                edge.color = pisteSignColor(name.colour).toArgb()
-                for (g in name.glyphs) {
-                    // A point (u, v) of the glyph, v down in the font's pixels, at middle + u·along − v·up.
-                    values[0] = g.alongX * k; values[1] = -g.upX * k; values[2] = g.x * density
-                    values[3] = g.alongY * k; values[4] = -g.upY * k; values[5] = g.y * density
-                    values[6] = 0f; values[7] = 0f; values[8] = 1f
-                    matrix.setValues(values)
-                    c.save()
-                    c.concat(matrix)
-                    // Its middle at the origin: half its advance left, the baseline a third of an em below.
-                    val x = -fill.measureText(g.text) / 2f
-                    val y = GROUND_PAINT.textSize * 0.35f
-                    c.drawText(g.text, x, y, edge)
-                    c.drawText(g.text, x, y, fill)
-                    c.restore()
-                }
-            }
         }
     }
 }
