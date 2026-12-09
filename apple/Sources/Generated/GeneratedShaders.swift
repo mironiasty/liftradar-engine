@@ -1749,10 +1749,10 @@ metal::float3 realModelColor(
 metal::float3 turn(
     metal::float3 v,
     float yaw,
-    float pitch
+    float pitch_1
 ) {
-    float y = (v.y * metal::cos(pitch)) + (v.z * metal::sin(pitch));
-    float z = (v.z * metal::cos(pitch)) - (v.y * metal::sin(pitch));
+    float y = (v.y * metal::cos(pitch_1)) + (v.z * metal::sin(pitch_1));
+    float z = (v.z * metal::cos(pitch_1)) - (v.y * metal::sin(pitch_1));
     return metal::float3((v.x * metal::cos(yaw)) + (z * metal::sin(yaw)), y, (z * metal::cos(yaw)) - (v.x * metal::sin(yaw)));
 }
 
@@ -1816,41 +1816,48 @@ vertex meshVertexOutput meshVertex(
     const auto two = varyings.two;
     float size = {};
     float status = {};
+    float pitch = {};
     float glow = 0.0;
     ModelOut out = {};
     metal::float4 p = vertex_.position;
     size = two.z;
     status = two.w;
-    float _e10 = status;
-    if (_e10 > 9.5) {
+    pitch = two.x;
+    float _e12 = status;
+    if (_e12 > 9.5) {
         glow = 0.85;
-        float _e14 = status;
-        status = _e14 - 10.0;
-        metal::float4x4 _e19 = model.viewProj;
-        metal::float4 c = _e19 * metal::float4(one.xyz, 1.0);
-        float _e26 = model.unit;
-        float _e29 = model.viewPxY;
-        float _e33 = model.pxPerUnitDepth;
-        float pxPerUnit = ((_e26 * _e29) * _e33) / metal::max(c.w, 0.0001);
-        size = two.z * metal::max(1.0, two.y / ((2.0 * two.z) * pxPerUnit));
+        float _e16 = status;
+        status = _e16 - 10.0;
+        pitch = 0.0;
+        metal::float4x4 _e22 = model.viewProj;
+        metal::float4 c = _e22 * metal::float4(one.xyz, 1.0);
+        float _e29 = model.unit;
+        float _e32 = model.viewPxY;
+        float _e36 = model.pxPerUnitDepth;
+        float pxPerUnit = ((_e29 * _e32) * _e36) / metal::max(c.w, 0.0001);
+        float _e44 = model.unit;
+        float metresPerPx = _e44 / metal::max(pxPerUnit, 0.0001);
+        float away = metal::smoothstep(two.x * 0.8, two.x, metresPerPx);
+        size = (two.z * metal::max(1.0, two.y / ((2.0 * two.z) * pxPerUnit))) * away;
     }
-    float _e61 = model.grow;
-    float _e64 = size;
-    metal::float3 local_1 = (metal::float3(vertex_.position.x, vertex_.position.y - (vertex_.position.w * two.y), vertex_.position.z) + (vertex_.outward.xyz * _e61)) * _e64;
-    metal::float3 _e69 = turn(local_1, one.w, two.x);
-    float _e72 = model.unit;
-    metal::float3 world = one.xyz + (_e69 * _e72);
-    metal::float4x4 _e79 = model.viewProj;
-    out.pos = _e79 * metal::float4(world, 1.0);
-    metal::float3 _e88 = turn(vertex_.normal.xyz, one.w, two.x);
-    out.normal = _e88;
-    float _e91 = status;
-    metal::float3 _e92 = stationPaint(vertex_.paint, _e91);
-    out.color = _e92;
-    float _e94 = glow;
-    out.glow = _e94;
-    ModelOut _e95 = out;
-    const auto _tmp = _e95;
+    float _e76 = model.grow;
+    float _e79 = size;
+    metal::float3 local_1 = (metal::float3(vertex_.position.x, vertex_.position.y - (vertex_.position.w * two.y), vertex_.position.z) + (vertex_.outward.xyz * _e76)) * _e79;
+    float _e83 = pitch;
+    metal::float3 _e84 = turn(local_1, one.w, _e83);
+    float _e87 = model.unit;
+    metal::float3 world = one.xyz + (_e84 * _e87);
+    metal::float4x4 _e94 = model.viewProj;
+    out.pos = _e94 * metal::float4(world, 1.0);
+    metal::float3 _e103 = turn(vertex_.normal.xyz, one.w, two.x);
+    out.normal = _e103;
+    float _e106 = status;
+    metal::float3 _e107 = stationPaint(vertex_.paint, _e106);
+    out.color = _e107;
+    float _e109 = glow;
+    out.glow = _e109;
+    ModelOut _e110 = out;
+    const auto _tmp = _e110;
     return meshVertexOutput { _tmp.pos, _tmp.normal, _tmp.color, _tmp.glow };
 }
 

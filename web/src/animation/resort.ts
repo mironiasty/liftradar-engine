@@ -637,6 +637,8 @@ export function createResortViewer(canvas: HTMLCanvasElement, options: ResortVie
 const STATUS_BALL_RISE_M = 16;
 const STATUS_BALL_M = 3;
 const STATUS_BALL_PX = 14;
+/** Metres a pixel at the ball closer than which it shrinks away, gone at 4/5 of that, where the roofs show the status. */
+const STATUS_BALL_FROM = 5;
 
 /** Over each station whose lift's status is known, a ball in it (models.wgsl's stationPaint), `unit` metres a model unit. */
 function statusBalls(stations: { at: Vec3; status?: number }[], unit: number): Mark[] {
@@ -645,6 +647,7 @@ function statusBalls(stations: { at: Vec3; status?: number }[], unit: number): M
     .map(({ at, status }) => ({
       at: [at[0], at[1] + STATUS_BALL_RISE_M, at[2]] as Vec3,
       yaw: 0,
+      pitch: STATUS_BALL_FROM,
       model: 'statusBall',
       stretch: STATUS_BALL_PX,
       size: STATUS_BALL_M / unit,
