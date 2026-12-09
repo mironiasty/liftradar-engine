@@ -1949,6 +1949,7 @@ struct ModelOut {
     vec4 pos;
     vec3 normal;
     vec3 color;
+    float glow;
 };
 layout(std140) uniform B_model { ModelParams u_model; };
 
@@ -1960,6 +1961,7 @@ layout(location = 4) in vec4 _p2vs_location4;
 layout(location = 5) in vec4 _p2vs_location5;
 smooth out vec3 _vs2fs_location0;
 smooth out vec3 _vs2fs_location1;
+smooth out float _vs2fs_location2;
 
 vec3 turn(vec3 v, float yaw, float pitch) {
     float y = ((v.y * cos(pitch)) + (v.z * sin(pitch)));
@@ -1967,10 +1969,10 @@ vec3 turn(vec3 v, float yaw, float pitch) {
     return vec3(((v.x * cos(yaw)) + (z * sin(yaw))), y, ((z * cos(yaw)) - (v.x * sin(yaw))));
 }
 
-vec3 stationPaint(vec4 paint, float status) {
+vec3 stationPaint(vec4 paint, float status_1) {
     bool local = false;
     if (!((paint.w < 0.5))) {
-        local = (status < 0.5);
+        local = (status_1 < 0.5);
     } else {
         local = true;
     }
@@ -1978,30 +1980,53 @@ vec3 stationPaint(vec4 paint, float status) {
     if (_e11) {
         return paint.xyz;
     }
-    return ((status > 1.5) ? vec3(0.7254902, 0.10980392, 0.10980392) : vec3(0.08235294, 0.5019608, 0.23921569));
+    return ((status_1 > 1.5) ? vec3(0.7254902, 0.10980392, 0.10980392) : vec3(0.08235294, 0.5019608, 0.23921569));
 }
 
 void main() {
     Vertex vertex = Vertex(_p2vs_location0, _p2vs_location1, _p2vs_location2, _p2vs_location3);
     vec4 one = _p2vs_location4;
     vec4 two = _p2vs_location5;
-    ModelOut out_ = ModelOut(vec4(0.0), vec3(0.0), vec3(0.0));
+    float size = 0.0;
+    float status = 0.0;
+    float glow = 0.0;
+    ModelOut out_ = ModelOut(vec4(0.0), vec3(0.0), vec3(0.0), 0.0);
     vec4 p = vertex.position;
-    float _e16 = u_model.grow;
-    vec3 local_1 = ((vec3(p.x, (p.y - (p.w * two.y)), p.z) + (vertex.outward.xyz * _e16)) * two.z);
-    vec3 _e24 = turn(local_1, one.w, two.x);
-    float _e27 = u_model.unit;
-    vec3 world = (one.xyz + (_e24 * _e27));
-    mat4x4 _e34 = u_model.viewProj;
-    out_.pos = (_e34 * vec4(world, 1.0));
-    vec3 _e43 = turn(vertex.normal.xyz, one.w, two.x);
-    out_.normal = _e43;
-    vec3 _e47 = stationPaint(vertex.paint, two.w);
-    out_.color = _e47;
-    ModelOut _e48 = out_;
-    gl_Position = _e48.pos;
-    _vs2fs_location0 = _e48.normal;
-    _vs2fs_location1 = _e48.color;
+    size = two.z;
+    status = two.w;
+    float _e10 = status;
+    if ((_e10 > 9.5)) {
+        glow = 0.85;
+        float _e14 = status;
+        status = (_e14 - 10.0);
+        mat4x4 _e19 = u_model.viewProj;
+        vec4 c = (_e19 * vec4(one.xyz, 1.0));
+        float _e26 = u_model.unit;
+        float _e29 = u_model.viewPxY;
+        float _e33 = u_model.pxPerUnitDepth;
+        float pxPerUnit = (((_e26 * _e29) * _e33) / max(c.w, 0.0001));
+        size = (two.z * max(1.0, (two.y / ((2.0 * two.z) * pxPerUnit))));
+    }
+    float _e61 = u_model.grow;
+    float _e64 = size;
+    vec3 local_1 = ((vec3(p.x, (p.y - (p.w * two.y)), p.z) + (vertex.outward.xyz * _e61)) * _e64);
+    vec3 _e69 = turn(local_1, one.w, two.x);
+    float _e72 = u_model.unit;
+    vec3 world = (one.xyz + (_e69 * _e72));
+    mat4x4 _e79 = u_model.viewProj;
+    out_.pos = (_e79 * vec4(world, 1.0));
+    vec3 _e88 = turn(vertex.normal.xyz, one.w, two.x);
+    out_.normal = _e88;
+    float _e91 = status;
+    vec3 _e92 = stationPaint(vertex.paint, _e91);
+    out_.color = _e92;
+    float _e94 = glow;
+    out_.glow = _e94;
+    ModelOut _e95 = out_;
+    gl_Position = _e95.pos;
+    _vs2fs_location0 = _e95.normal;
+    _vs2fs_location1 = _e95.color;
+    _vs2fs_location2 = _e95.glow;
     return;
 }
 """
@@ -2040,6 +2065,7 @@ struct ModelOut {
     vec4 pos;
     vec3 normal;
     vec3 color;
+    float glow;
 };
 layout(std140) uniform B_model { ModelParams u_model; };
 
@@ -2053,6 +2079,7 @@ layout(location = 4) in vec4 _p2vs_location4;
 layout(location = 5) in vec4 _p2vs_location5;
 smooth out vec3 _vs2fs_location0;
 smooth out vec3 _vs2fs_location1;
+smooth out float _vs2fs_location2;
 
 vec3 turnYaw(vec3 v, float yaw) {
     return vec3(((v.x * cos(yaw)) + (v.z * sin(yaw))), v.y, ((v.z * cos(yaw)) - (v.x * sin(yaw))));
@@ -2072,7 +2099,7 @@ void main() {
     vec4 one = _p2vs_location4;
     vec4 jacket = _p2vs_location5;
     uint inst = (uint(gl_InstanceID) + naga_vs_first_instance);
-    ModelOut out_ = ModelOut(vec4(0.0), vec3(0.0), vec3(0.0));
+    ModelOut out_ = ModelOut(vec4(0.0), vec3(0.0), vec3(0.0), 0.0);
     mat4x4 _e9 = bone(inst, uint((vertex.normal.w + 0.5)));
     mat4x4 _e12 = u_model.viewProj;
     vec4 c = (_e12 * vec4(one.xyz, 1.0));
@@ -2096,10 +2123,12 @@ void main() {
     vec3 _e92 = turnYaw((_e9 * vec4(vertex.normal.xyz, 0.0)).xyz, one.w);
     out_.normal = _e92;
     out_.color = ((vertex.paint.w > 0.5) ? jacket.xyz : vertex.paint.xyz);
-    ModelOut _e102 = out_;
-    gl_Position = _e102.pos;
-    _vs2fs_location0 = _e102.normal;
-    _vs2fs_location1 = _e102.color;
+    out_.glow = 0.0;
+    ModelOut _e104 = out_;
+    gl_Position = _e104.pos;
+    _vs2fs_location0 = _e104.normal;
+    _vs2fs_location1 = _e104.color;
+    _vs2fs_location2 = _e104.glow;
     return;
 }
 """
@@ -2130,11 +2159,13 @@ struct ModelOut {
     vec4 pos;
     vec3 normal;
     vec3 color;
+    float glow;
 };
 layout(std140) uniform B_model { ModelParams u_model; };
 
 smooth in vec3 _vs2fs_location0;
 smooth in vec3 _vs2fs_location1;
+smooth in float _vs2fs_location2;
 layout(location = 0) out vec4 _fs2p_location0;
 
 vec3 aces(vec3 x) {
@@ -2174,7 +2205,7 @@ vec3 realModelColor(vec3 color, vec3 normal, vec3 sunDir, vec3 sunColor, float e
 }
 
 void main() {
-    ModelOut in_ = ModelOut(gl_FragCoord, _vs2fs_location0, _vs2fs_location1);
+    ModelOut in_ = ModelOut(gl_FragCoord, _vs2fs_location0, _vs2fs_location1, _vs2fs_location2);
     uint _e3 = u_model.flat_;
     if ((_e3 == 1u)) {
         vec3 _e8 = u_model.flatColor;
@@ -2190,16 +2221,17 @@ void main() {
         float _e32 = u_model.sunStrength;
         float _e35 = u_model.skyStrength;
         vec3 _e36 = realModelColor(in_.color, in_.normal, _e20, _e23, _e26, _e29, _e32, _e35);
-        _fs2p_location0 = vec4(_e36, 1.0);
+        _fs2p_location0 = vec4(mix(_e36, max(_e36, in_.color), in_.glow), 1.0);
         return;
     }
-    vec3 _e43 = u_model.sunDir;
-    float sun_1 = dot(normalize(in_.normal), _e43);
-    vec3 _e47 = u_model.sunColor;
-    vec3 lit = (vec3(0.74, 0.77, 0.87) + (_e47 * 0.3));
+    vec3 _e47 = u_model.sunDir;
+    float sun_1 = dot(normalize(in_.normal), _e47);
+    vec3 _e51 = u_model.sunColor;
+    vec3 lit = (vec3(0.74, 0.77, 0.87) + (_e51 * 0.3));
     float band = smoothstep(0.02, 0.1, sun_1);
     float bright = (1.0 + (0.07 * smoothstep(0.62, 0.7, sun_1)));
-    _fs2p_location0 = vec4(((in_.color * mix(vec3(0.74, 0.77, 0.87), lit, band)) * bright), 1.0);
+    vec3 shaded = ((in_.color * mix(vec3(0.74, 0.77, 0.87), lit, band)) * bright);
+    _fs2p_location0 = vec4(mix(shaded, max(shaded, in_.color), in_.glow), 1.0);
     return;
 }
 """

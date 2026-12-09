@@ -1690,7 +1690,8 @@ struct Vertex {
 struct ModelOut {
     metal::float4 pos;
     metal::float3 normal;
-    metal::float3 color;
+    metal::packed_float3 color;
+    float glow;
 };
 
 metal::float3 aces(
@@ -1764,11 +1765,11 @@ metal::float3 turnYaw(
 
 metal::float3 stationPaint(
     metal::float4 paint,
-    float status
+    float status_1
 ) {
     bool local = {};
     if (!((paint.w < 0.5))) {
-        local = status < 0.5;
+        local = status_1 < 0.5;
     } else {
         local = true;
     }
@@ -1776,7 +1777,7 @@ metal::float3 stationPaint(
     if (_e11) {
         return paint.xyz;
     }
-    return (status > 1.5) ? metal::float3(0.7254902, 0.10980392, 0.10980392) : metal::float3(0.08235294, 0.5019608, 0.23921569);
+    return (status_1 > 1.5) ? metal::float3(0.7254902, 0.10980392, 0.10980392) : metal::float3(0.08235294, 0.5019608, 0.23921569);
 }
 
 metal::float4x4 bone(
@@ -1804,6 +1805,7 @@ struct meshVertexOutput {
     metal::float4 pos [[position]];
     metal::float3 normal [[user(loc0), center_perspective]];
     metal::float3 color [[user(loc1), center_perspective]];
+    float glow [[user(loc2), center_perspective]];
 };
 vertex meshVertexOutput meshVertex(
   meshVertexInput varyings [[stage_in]]
@@ -1812,22 +1814,44 @@ vertex meshVertexOutput meshVertex(
     const Vertex vertex_ = { varyings.position, varyings.normal_1, varyings.paint_1, varyings.outward };
     const auto one = varyings.one;
     const auto two = varyings.two;
+    float size = {};
+    float status = {};
+    float glow = 0.0;
     ModelOut out = {};
     metal::float4 p = vertex_.position;
-    float _e16 = model.grow;
-    metal::float3 local_1 = (metal::float3(vertex_.position.x, vertex_.position.y - (vertex_.position.w * two.y), vertex_.position.z) + (vertex_.outward.xyz * _e16)) * two.z;
-    metal::float3 _e24 = turn(local_1, one.w, two.x);
-    float _e27 = model.unit;
-    metal::float3 world = one.xyz + (_e24 * _e27);
-    metal::float4x4 _e34 = model.viewProj;
-    out.pos = _e34 * metal::float4(world, 1.0);
-    metal::float3 _e43 = turn(vertex_.normal.xyz, one.w, two.x);
-    out.normal = _e43;
-    metal::float3 _e47 = stationPaint(vertex_.paint, two.w);
-    out.color = _e47;
-    ModelOut _e48 = out;
-    const auto _tmp = _e48;
-    return meshVertexOutput { _tmp.pos, _tmp.normal, _tmp.color };
+    size = two.z;
+    status = two.w;
+    float _e10 = status;
+    if (_e10 > 9.5) {
+        glow = 0.85;
+        float _e14 = status;
+        status = _e14 - 10.0;
+        metal::float4x4 _e19 = model.viewProj;
+        metal::float4 c = _e19 * metal::float4(one.xyz, 1.0);
+        float _e26 = model.unit;
+        float _e29 = model.viewPxY;
+        float _e33 = model.pxPerUnitDepth;
+        float pxPerUnit = ((_e26 * _e29) * _e33) / metal::max(c.w, 0.0001);
+        size = two.z * metal::max(1.0, two.y / ((2.0 * two.z) * pxPerUnit));
+    }
+    float _e61 = model.grow;
+    float _e64 = size;
+    metal::float3 local_1 = (metal::float3(vertex_.position.x, vertex_.position.y - (vertex_.position.w * two.y), vertex_.position.z) + (vertex_.outward.xyz * _e61)) * _e64;
+    metal::float3 _e69 = turn(local_1, one.w, two.x);
+    float _e72 = model.unit;
+    metal::float3 world = one.xyz + (_e69 * _e72);
+    metal::float4x4 _e79 = model.viewProj;
+    out.pos = _e79 * metal::float4(world, 1.0);
+    metal::float3 _e88 = turn(vertex_.normal.xyz, one.w, two.x);
+    out.normal = _e88;
+    float _e91 = status;
+    metal::float3 _e92 = stationPaint(vertex_.paint, _e91);
+    out.color = _e92;
+    float _e94 = glow;
+    out.glow = _e94;
+    ModelOut _e95 = out;
+    const auto _tmp = _e95;
+    return meshVertexOutput { _tmp.pos, _tmp.normal, _tmp.color, _tmp.glow };
 }
 
 uint naga_f2u32(float value) {
@@ -1847,6 +1871,7 @@ struct figureVertexOutput {
     metal::float4 pos [[position]];
     metal::float3 normal [[user(loc0), center_perspective]];
     metal::float3 color [[user(loc1), center_perspective]];
+    float glow [[user(loc2), center_perspective]];
 };
 vertex figureVertexOutput figureVertex(
   figureVertexInput varyings_1 [[stage_in]]
@@ -1860,14 +1885,14 @@ vertex figureVertexOutput figureVertex(
     ModelOut out_1 = {};
     metal::float4x4 _e9 = bone(inst, naga_f2u32(vertex_1.normal.w + 0.5), bones);
     metal::float4x4 _e12 = model.viewProj;
-    metal::float4 c = _e12 * metal::float4(one_1.xyz, 1.0);
+    metal::float4 c_1 = _e12 * metal::float4(one_1.xyz, 1.0);
     float _e19 = model.unit;
     float _e22 = model.viewPxY;
     float _e26 = model.pxPerUnitDepth;
-    float pxPerUnit = ((_e19 * _e22) * _e26) / metal::max(c.w, 0.0001);
+    float pxPerUnit_1 = ((_e19 * _e22) * _e26) / metal::max(c_1.w, 0.0001);
     float _e34 = model.height;
-    float grow = metal::max(1.0, 16.0 / (_e34 * pxPerUnit));
-    float unitsPerPx = 1.0 / (pxPerUnit * grow);
+    float grow = metal::max(1.0, 16.0 / (_e34 * pxPerUnit_1));
+    float unitsPerPx = 1.0 / (pxPerUnit_1 * grow);
     metal::float3 posed = (_e9 * metal::float4(vertex_1.position.xyz, 1.0)).xyz * 0.65;
     metal::float3 outward = (_e9 * metal::float4(vertex_1.outward.xyz, 0.0)).xyz;
     float _e59 = model.grow;
@@ -1881,15 +1906,17 @@ vertex figureVertexOutput figureVertex(
     metal::float3 _e92 = turnYaw((_e9 * metal::float4(vertex_1.normal.xyz, 0.0)).xyz, one_1.w);
     out_1.normal = _e92;
     out_1.color = (vertex_1.paint.w > 0.5) ? jacket.xyz : vertex_1.paint.xyz;
-    ModelOut _e102 = out_1;
-    const auto _tmp_1 = _e102;
-    return figureVertexOutput { _tmp_1.pos, _tmp_1.normal, _tmp_1.color };
+    out_1.glow = 0.0;
+    ModelOut _e104 = out_1;
+    const auto _tmp_1 = _e104;
+    return figureVertexOutput { _tmp_1.pos, _tmp_1.normal, _tmp_1.color, _tmp_1.glow };
 }
 
 
 struct modelFragmentInput {
     metal::float3 normal_1 [[user(loc0), center_perspective]];
     metal::float3 color_1 [[user(loc1), center_perspective]];
+    float glow_1 [[user(loc2), center_perspective]];
 };
 struct modelFragmentOutput {
     metal::float4 member_2 [[color(0)]];
@@ -1899,7 +1926,7 @@ fragment modelFragmentOutput modelFragment(
 , metal::float4 pos [[position]]
 , constant ModelParams& model [[buffer(0)]]
 ) {
-    const ModelOut in = { pos, varyings_2.normal_1, varyings_2.color_1 };
+    const ModelOut in = { pos, varyings_2.normal_1, varyings_2.color_1, varyings_2.glow_1 };
     uint _e3 = model.flat;
     if (_e3 == 1u) {
         metal::float3 _e8 = model.flatColor;
@@ -1914,15 +1941,16 @@ fragment modelFragmentOutput modelFragment(
         float _e32 = model.sunStrength;
         float _e35 = model.skyStrength;
         metal::float3 _e36 = realModelColor(in.color, in.normal, _e20, _e23, _e26, _e29, _e32, _e35);
-        return modelFragmentOutput { metal::float4(_e36, 1.0) };
+        return modelFragmentOutput { metal::float4(metal::mix(_e36, metal::max(_e36, in.color), in.glow), 1.0) };
     }
-    metal::float3 _e43 = model.sunDir;
-    float sun_1 = metal::dot(metal::normalize(in.normal), _e43);
-    metal::float3 _e47 = model.sunColor;
-    metal::float3 lit = metal::float3(0.74, 0.77, 0.87) + (_e47 * 0.3);
+    metal::float3 _e47 = model.sunDir;
+    float sun_1 = metal::dot(metal::normalize(in.normal), _e47);
+    metal::float3 _e51 = model.sunColor;
+    metal::float3 lit = metal::float3(0.74, 0.77, 0.87) + (_e51 * 0.3);
     float band = metal::smoothstep(0.02, 0.1, sun_1);
     float bright = 1.0 + (0.07 * metal::smoothstep(0.62, 0.7, sun_1));
-    return modelFragmentOutput { metal::float4((in.color * metal::mix(metal::float3(0.74, 0.77, 0.87), lit, band)) * bright, 1.0) };
+    metal::float3 shaded = (in.color * metal::mix(metal::float3(0.74, 0.77, 0.87), lit, band)) * bright;
+    return modelFragmentOutput { metal::float4(metal::mix(shaded, metal::max(shaded, in.color), in.glow), 1.0) };
 }
 """#
         /// `ModelParams` as the shaders read it.

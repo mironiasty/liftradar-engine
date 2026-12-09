@@ -115,7 +115,8 @@ export type ModelName =
   | 'realCarpetRib'
   | 'realCarpetGallery'
   | 'realLiftExit'
-  | 'realTunnelPortal';
+  | 'realTunnelPortal'
+  | 'statusBall';
 
 /** How tall a tree or house is in its own units; an instance's size scales it. */
 export const PROP_SIZE = core.propSize();

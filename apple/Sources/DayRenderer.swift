@@ -445,6 +445,8 @@ final class DayRenderer: NSObject, MTKViewDelegate {
         modelU.sunStrength = Float(Look.Realistic.Tuning.sunStrength)
         modelU.skyStrength = Float(Look.Realistic.Tuning.skyStrength)
         modelU.pxPerUnitDepth = Float(0.5 / tan(Double.pi / 8))
+        // For the models that keep a size on screen (a station's status ball), as the figures.
+        modelU.viewPxY = Float(points.height)
         pass.setRenderPipelineState(modelPipeline)
         // Trees and houses, then the lifts that stand still: those in view.
         let camera = View(f.viewProj, height: Float(h))

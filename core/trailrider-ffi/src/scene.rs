@@ -13,7 +13,7 @@ mod ground_names;
 use ground_names::{GlyphAtlas, GroundText};
 use trailrider_core::camera::{FOLLOW_PITCH, FOVY, Rig, View, WIDE_PITCH, best_resort_view, fit_distance, view_projection};
 use trailrider_core::heights::{HeightGrid, raise_flat_land};
-use trailrider_core::lift_scene::{LiftStyle, Lifts, STATION_OPEN, STATION_UNKNOWN, Station};
+use trailrider_core::lift_scene::{LiftStyle, Lifts, STATION_UNKNOWN, Station};
 use trailrider_core::look::{cartoon_unit, model_palette, rgb};
 use trailrider_core::models::{self, FigurePose, PROP_SIZE};
 use trailrider_core::motion::{CYCLE_RATE, HOLD_S, Motion, Pace, Shot, ShotTuning};
@@ -892,6 +892,11 @@ const STATION_MARKS_ZOOM: f64 = 3.0;
 const LABEL_STEPS: u32 = 40;
 /// A station's mark this far over it, clear of its roof (the web's RISE_M.station).
 const STATION_RISE_M: f64 = 14.0;
+/// A station's status ball: how far its foot is over the station's, its radius, metres, and how many CSS pixels
+/// across it is at least, from afar (models.wgsl).
+const STATUS_BALL_RISE_M: f64 = 16.0;
+const STATUS_BALL_M: f64 = 3.0;
+const STATUS_BALL_PX: f64 = 14.0;
 /// Half the room a station's mark takes, which the names keep off (it's drawn 12 across).
 const STATION_HALF_PX: f64 = 7.0;
 /// At most this many names at once.
@@ -1793,6 +1798,13 @@ impl Scene {
             let kit = lift_look(station.kind, station.variant, world);
             let mesh = if station.middle { kit.middle_station } else { kit.station };
             put(mesh, false, station_instance(station));
+            // Over a station whose lift's status is known, a ball in it, seen from afar too.
+            if station.status != STATION_UNKNOWN {
+                let at = [station.at[0], station.at[1] + STATUS_BALL_RISE_M, station.at[2]];
+                let mut ball = instance(at, 0.0, 0.0, STATUS_BALL_PX, STATUS_BALL_M / lift_m);
+                ball[7] = 10.0 + f32::from(station.status);
+                put("statusBall", false, ball);
+            }
         }
         // Where a lift goes on past the land's edge, and the pistes' tunnels' portals.
         for mark in &lifts.marks {
@@ -1939,21 +1951,6 @@ impl Scene {
                 colour: Some(piste.colour),
                 open: None,
                 line: piste_lines[k].as_ref().map(|_| k),
-            });
-        }
-        // Each station of a lift whose status the details files give, its mark.
-        for station in lifts.stations.iter().filter(|s| s.status != STATION_UNKNOWN) {
-            let open = Some(station.status == STATION_OPEN);
-            labels.push(MapLabel {
-                kind: LabelKind::Station,
-                name: String::new(),
-                at: station.at,
-                rank: 0.0,
-                reach: 2.0,
-                lift_type: None,
-                colour: None,
-                open,
-                line: None,
             });
         }
         let pick_lifts = view.lifts.iter().map(|l| l.facts.clone()).zip(view.lift_info.iter().cloned()).collect();
