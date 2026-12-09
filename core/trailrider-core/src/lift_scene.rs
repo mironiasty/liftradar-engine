@@ -465,9 +465,16 @@ struct Lift {
     /// How far its cable runs while a shuttle's cars wait at each end.
     wait: f64,
     tunnel: bool,
+    /// Known not to run (Line::open): its cable stands still, unless someone rides it.
+    stopped: bool,
 }
 
 impl Lift {
+    /// How fast its cable runs with nobody on it: calmly at its speed, or not at all where it's known not to run.
+    fn idle_speed(&self, sizes: &LiftSizes) -> f64 {
+        if self.stopped { 0.0 } else { self.speed * sizes.idle_rate }
+    }
+
     /// The point under its line f of the way up.
     fn point(&self, f: f64) -> Point {
         match &self.path {
@@ -697,8 +704,7 @@ impl Lifts {
         stations.retain(|st| land.holds(st.at));
         pylons.retain(|p| land.holds(p.foot));
         let progress = progress_of(&rides, &lifts, s);
-        let cables =
-            lifts.iter().map(|l| Cable { run: 0.0, velocity: l.speed * sizes.idle_rate, rider: None, slot: 0.0, error: 0.0 }).collect();
+        let cables = lifts.iter().map(|l| Cable { run: 0.0, velocity: l.idle_speed(&sizes), rider: None, slot: 0.0, error: 0.0 }).collect();
         Lifts {
             sizes,
             ground,
@@ -787,7 +793,8 @@ impl Lifts {
     /// speed, so its chairs never strobe; while you ride it the whole cable goes at your speed, with you
     /// on one of its chairs: you can't overtake chairs on your own cable.
     fn move_cable(&mut self, index: usize, dt: f64, riders: &[(RiderAt, usize)], watched: usize) {
-        let Lift { length, speed, chair_gap, .. } = self.lifts[index];
+        let Lift { length, chair_gap, .. } = self.lifts[index];
+        let idle = self.lifts[index].idle_speed(&self.sizes);
         let cable = &mut self.cables[index];
         let on: Vec<&(RiderAt, usize)> = riders.iter().filter(|(r, _)| r.lift == Some(index)).collect();
         let rider = on.iter().find(|(_, person)| *person == watched).or(on.first());
@@ -806,7 +813,7 @@ impl Lifts {
             }
         } else {
             cable.rider = None;
-            cable.velocity += (speed * self.sizes.idle_rate - cable.velocity) * (1.0 - (-dt / QUICK_LIFT_RELEASE_S).exp());
+            cable.velocity += (idle - cable.velocity) * (1.0 - (-dt / QUICK_LIFT_RELEASE_S).exp());
             cable.run += cable.velocity * dt;
         }
     }
@@ -1554,6 +1561,7 @@ fn lift_on(line: &Line, rides: &[Ride], place: &Place) -> (Lift, f64) {
         knots: Vec::new(),
         wait,
         tunnel: line.tunnel,
+        stopped: line.open == Some(false),
     };
     if lift.kind == LiftKind::Tram {
         lift.knots = tram_knots(&lift, place);
@@ -1751,6 +1759,7 @@ mod tests {
             knots: Vec::new(),
             wait,
             tunnel: false,
+            stopped: false,
         }
     }
 

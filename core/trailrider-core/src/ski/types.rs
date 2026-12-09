@@ -355,8 +355,12 @@ pub struct ResortLift {
     /// and those of the twins and pieces drawn as it (two gondolas side by side are drawn as one).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub items: Vec<String>,
-    /// Running (true: any of its items runs) or not (false: all of them are known not to), as its
-    /// resort's details file says (ResortView::set_details); none where it doesn't say.
+    /// The liftradar resorts, `<country>/<id>`, it and the twins and pieces drawn as it belong to (the tiles'
+    /// `lr`), for whether its resort is closed (ResortView::set_status). Only the core's: `open` says it.
+    #[serde(skip)]
+    pub resorts: Vec<String>,
+    /// Running (true: any of its items runs) or not (false: all of them are known not to, or every resort it
+    /// belongs to is closed), as ResortView::set_status has it; none where nothing says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub open: Option<bool>,
 }

@@ -104,8 +104,15 @@ impl ResortView {
     /// Each lift's status from liftradar's details files (the resort's, and those of its linked area's
     /// members, whose lifts it may show too), by the item the tiles link it to: open runs, closed and
     /// preparation don't. A status it doesn't know, a lift no file lists and a file it can't read say
-    /// nothing. Called again, it starts anew from the files given.
+    /// nothing. Called again, it starts anew from the files given. As `set_status` with no resort closed.
     pub fn set_details(&mut self, files: &[String]) {
+        self.set_status(files, &[]);
+    }
+
+    /// As `set_details`, and every lift of the resorts `closed` (`<country>/<id>`: those liftradar says are
+    /// closed) is closed too, whatever their files say: a lift is closed when every resort it belongs to
+    /// is. A lift of no resort the tiles name goes by its files alone.
+    pub fn set_status(&mut self, files: &[String], closed: &[String]) {
         let mut open = std::collections::HashMap::new();
         for file in files {
             let Ok(details) = serde_json::from_str::<Details>(file) else { continue };
@@ -119,6 +126,10 @@ impl ResortView {
             }
         }
         for lift in &mut self.lifts {
+            if !lift.resorts.is_empty() && lift.resorts.iter().all(|r| closed.contains(r)) {
+                lift.open = Some(false);
+                continue;
+            }
             let said: Vec<bool> = lift.items.iter().filter_map(|item| open.get(item).copied()).collect();
             lift.open = if said.contains(&true) {
                 Some(true)
@@ -181,6 +192,7 @@ mod tests {
             path: Vec::new(),
             facts: LiftFacts::default(),
             items: items.iter().map(|&i| i.to_owned()).collect(),
+            resorts: Vec::new(),
             open: None,
         }
     }
@@ -219,5 +231,25 @@ mod tests {
         // Again without files: nothing is known any more.
         v.set_details(&[]);
         assert!(v.lifts.iter().all(|l| l.open.is_none()));
+    }
+
+    #[test]
+    fn every_lift_of_a_closed_resort_is_closed_whatever_its_file_says() {
+        let details = r#"{"country": "it", "id": "kronplatz", "lifts": [{"id": "L_1", "status": "open"}]}"#;
+        let of = |items: &[&str], resorts: &[&str]| ResortLift { resorts: resorts.iter().map(|&r| r.to_owned()).collect(), ..lift(items) };
+        let mut v = view(vec![
+            of(&["it/kronplatz/L_1"], &["it/kronplatz"]),
+            of(&[], &["it/kronplatz"]),
+            // Shared with a resort that isn't closed: its file says.
+            of(&["it/kronplatz/L_1"], &["it/kronplatz", "it/gitschberg"]),
+            of(&[], &[]),
+        ]);
+        v.set_status(&[details.into()], &["it/kronplatz".into()]);
+        let open: Vec<Option<bool>> = v.lifts.iter().map(|l| l.open).collect();
+        assert_eq!(open, [Some(false), Some(false), Some(true), None]);
+        // None closed: as set_details.
+        v.set_status(&[details.into()], &[]);
+        let open: Vec<Option<bool>> = v.lifts.iter().map(|l| l.open).collect();
+        assert_eq!(open, [Some(true), None, Some(true), None]);
     }
 }

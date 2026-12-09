@@ -741,7 +741,8 @@ const VILLAGE_FILL: u32 = 0xFFF6_F0E6;
 
 /// The names to write this frame (as the web's mapLabels.ts), of the layers that are on, at the zoom the
 /// camera is at: the places' always, every lift's closer than LABEL_ZOOM_LIFTS metres a pixel, every
-/// piste's closer than LABEL_ZOOM_PISTES. Those in front of the camera and on the picture, not behind the
+/// piste's closer than LABEL_ZOOM_PISTES; the stations' marks only further than STATION_MARKS_ZOOM, where
+/// their roofs, in the same colours, are too small to tell. Those in front of the camera and on the picture, not behind the
 /// land, nor too far (a place's by its size, a lift's or a piste's a few times the camera's distance);
 /// the places first, then the lifts (the longer first), then the pistes, each nearer first. A place's
 /// name is left out where it would cover one already written; a lift's or a piste's is moved up or down
@@ -755,7 +756,7 @@ fn screen_labels(r: &ResortFrame, view: &View, layers: LabelLayers, w: f64, h: f
         LabelKind::Place => layers.places,
         LabelKind::Lift => layers.lifts && metres_per_px < LABEL_ZOOM_LIFTS,
         LabelKind::Piste => layers.pistes && metres_per_px < LABEL_ZOOM_PISTES,
-        LabelKind::Station => true,
+        LabelKind::Station => metres_per_px >= STATION_MARKS_ZOOM,
     };
     let m = view_projection(view, w / h);
     let eye = eye_of(view);
@@ -865,6 +866,9 @@ const PLACES_ONLY: LabelLayers = LabelLayers { places: true, lifts: false, piste
 /// name, and every piste's, is written (the web's LABEL_ZOOM).
 const LABEL_ZOOM_LIFTS: f64 = 12.0;
 const LABEL_ZOOM_PISTES: f64 = 5.0;
+/// The zoom closer than which the stations' marks are left out: their roofs show their lift's status
+/// (the web's STATION_MARKS_ZOOM).
+const STATION_MARKS_ZOOM: f64 = 3.0;
 /// Steps of the way to the eye tested against the land.
 const LABEL_STEPS: u32 = 40;
 /// A station's mark this far over it, clear of its roof (the web's RISE_M.station).

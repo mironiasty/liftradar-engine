@@ -8,8 +8,8 @@
 // they show, all of them do. A name isn't repeated close by.
 // A trial (liftradar's lift and piste names on the 3D map): only the web has it yet.
 // Each station of a lift whose status the details files give has its mark too ('station', no name): a
-// green dot or a red ring with ×, at every zoom, first (under the names), never moved or left out for them:
-// the names move off them instead.
+// green dot or a red ring with ×, first (under the names), never moved or left out for them: the names move
+// off them instead. Only from afar (STATION_MARKS_ZOOM): closer, the stations' roofs show it in the same colours.
 
 import type { PisteColour } from '../animation-api';
 import { FOVY, projectToScreen } from './orbit.ts';
@@ -25,6 +25,8 @@ export const PLACES_ONLY: LabelLayers = { places: true, lifts: false, pistes: fa
 /** The zoom (metres a CSS pixel, at the camera's target) closer than which every lift's name, and every piste's, is written. */
 export type LabelZoom = { lifts: number; pistes: number };
 export const LABEL_ZOOM: LabelZoom = { lifts: 12, pistes: 5 };
+/** The zoom (metres a CSS pixel) closer than which the stations' marks are left out: their roofs show their lift's status. */
+export const STATION_MARKS_ZOOM = 3;
 
 /** A name to write, where it stands in the scene. */
 export type MapLabel = {
@@ -148,7 +150,7 @@ export function screenLabels(
     place: layers.places,
     lift: layers.lifts && metresPerPx < zoom.lifts,
     piste: layers.pistes && metresPerPx < zoom.pistes,
-    station: true,
+    station: metresPerPx >= STATION_MARKS_ZOOM,
   };
   // How far the camera's target is: metresPerPx × the canvas's height across, seen at FOVY.
   const distance = (metresPerPx * h) / (2 * Math.tan(FOVY / 2));

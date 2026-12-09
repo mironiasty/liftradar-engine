@@ -219,8 +219,11 @@ fn draw_terminal_of(s: Shapes, z0: f64, z1: f64, wheels: &[f64], gap: f64) {
     s.bx([bx0 - 0.5, -3.0, bz0 - 0.5], [bx1 + 0.5, 0.2, bz1 + 0.5], "liftConcrete", 0.6);
     s.bx([bx0, 0.0, bz0], [bx1, 3.2, bz1], "liftCanopy", 0.4);
     s.bx([bx0 + 0.1, 3.2, bz0 + 0.1], [bx1 - 0.1, 8.2, bz1 - 0.1], "liftGlass", 0.3);
+    // Its roof, as the canopy, in its lift's status.
+    s.tint(true);
     s.bx([bx0 - 0.6, 8.2, bz0 - 0.6], [bx1 + 0.6, 9.4, bz1 + 0.6], "liftCanopy", 0.4);
     s.bx([bx0, 9.4, bz0], [bx1, 10.0, bz1], "snow", 0.4);
+    s.tint(false);
 }
 
 pub fn chair() -> Mesh {
@@ -311,11 +314,16 @@ fn draw_rope_end(s: Shapes, motor: bool) {
         "liftDark",
         20,
     );
+    // Its top, and the motor's hut's roof (the snow on it too), in its lift's status, as a terminal's canopy.
+    s.tint(true);
     s.lathe([0.0, y - 0.6, 0.0], [0.0, 1.0, 0.0], &[[0.0, 0.0], [0.8, 0.0], [0.8, 0.9], [0.0, 0.9]], "liftSteel", 10);
+    s.tint(false);
     if motor {
         s.bx([-3.0, 0.0, -9.0], [3.0, 5.0, -4.0], "liftCanopy", 0.3);
+        s.tint(true);
         s.bx_tilt([-3.4, 5.0, -9.4], [3.4, 5.8, -3.6], "liftDark", 0.2, 0.08);
         s.bx([-3.0, 5.6, -9.0], [3.0, 6.0, -4.0], "snow", 0.2);
+        s.tint(false);
     }
 }
 pub fn rope_station() -> Mesh {
@@ -382,10 +390,15 @@ fn draw_carpet_end(s: Shapes, controls: bool) {
     let half = 3.2;
     s.prism(&[[-half, 0.0], [half, 0.0], [half, 0.05], [-half, 0.05]], -6.0, 0.0, "liftSteel");
     s.bx_tilt([-half, 0.0, -6.0], [half, CARPET_HEIGHT, 0.4], "liftSteel", 0.1, -CARPET_HEIGHT.atan2(6.0));
+    // It has no roof: the band at the belt's end and the controls' box are in its lift's status instead.
+    s.tint(true);
     s.bx([-half + 0.4, CARPET_HEIGHT - 0.1, -1.0], [half - 0.4, CARPET_HEIGHT + 0.05, 0.4], "liftAccent", 0.05);
+    s.tint(false);
     if controls {
         s.rod_n([half + 1.6, 0.0, -2.0], [half + 1.6, 6.0, -2.0], 0.35, "liftSteel", 0.35, 8);
+        s.tint(true);
         s.bx([half + 0.9, 5.0, -2.6], [half + 2.3, 7.2, -1.4], "liftAccent", 0.2);
+        s.tint(false);
     }
 }
 pub fn carpet_station() -> Mesh {
@@ -576,8 +589,11 @@ fn draw_tram_station(s: Shapes) {
         s.bx([side * half - 1.2, -3.0, -14.0], [side * half + 1.2, y + 10.0, 14.0], "liftConcrete", 0.5);
     }
     s.bx([-half, -3.0, -14.0], [half, y - 33.4, 12.0], "liftConcrete", 0.4);
+    // The roof, and the snow on it, in its lift's status.
+    s.tint(true);
     s.bx([-half - 1.5, y + 10.0, -46.0], [half + 1.5, y + 13.0, 16.0], "liftCanopy", 0.6);
     s.bx([-half, y + 13.0, -44.0], [half, y + 14.0, 14.0], "snow", 0.6);
+    s.tint(false);
     // The ropes' anchors at the back of the bay.
     for side in [-1.0, 1.0] {
         s.bx([side * gap - 2.0, y - 3.0, -15.0], [side * gap + 2.0, y + 2.0, -13.0], "liftDark", 0.3);
@@ -650,10 +666,13 @@ fn draw_rail_station(s: Shapes) {
         }
     }
     s.bx([10.4, 1.4, -21.0], [10.8, 15.0, 15.0], "liftGlass", 0.2);
+    // The hall's roof and the building's, and the snow on them, in its lift's status.
+    s.tint(true);
     s.bx_tilt([-13.0, 16.0, -24.0], [13.0, 17.6, 17.0], "liftCanopy", 0.5, 0.03);
     s.bx([-12.0, 17.4, -23.0], [12.0, 18.2, 16.0], "snow", 0.4);
     s.bx([-14.0, 20.0, -47.0], [14.0, 21.6, -21.0], "liftCanopy", 0.5);
     s.bx([-13.0, 21.6, -46.0], [13.0, 22.4, -22.0], "snow", 0.4);
+    s.tint(false);
 }
 pub fn rail_station() -> Mesh {
     build(draw_rail_station)
