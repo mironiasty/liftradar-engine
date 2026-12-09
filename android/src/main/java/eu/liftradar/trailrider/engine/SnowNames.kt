@@ -58,7 +58,18 @@ internal class SnowNames private constructor(
      * The names at sizes `ems` (metres an em) as much as `fades` says, the pistes' and the lifts' as much as `kinds` says,
      * on the land in `heights` (n points a side, `spacing` apart).
      */
-    fun draw(ems: List<Float>, fades: List<Float>, kinds: List<Float>, viewProj: FloatArray, eye: FloatArray, fogNear: Float, fogFar: Float, heights: Int, n: Int, spacing: Float) {
+    fun draw(
+        ems: List<Float>,
+        fades: List<Float>,
+        kinds: List<Float>,
+        viewProj: FloatArray,
+        eye: FloatArray,
+        fogNear: Float,
+        fogFar: Float,
+        heights: Int,
+        n: Int,
+        spacing: Float,
+    ) {
         if (fades.none { it > 0f }) return
         params.viewProj(viewProj)
         params.eye(eye)
