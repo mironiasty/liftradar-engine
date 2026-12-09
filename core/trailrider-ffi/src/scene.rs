@@ -418,7 +418,8 @@ struct MapLabel {
     colour: Option<PisteColour>,
     /// A station's: its lift runs or doesn't.
     open: Option<bool>,
-    /// A piste's: which of ResortFrame's piste_lines it's on, for its name written on the snow along it.
+    /// A piste's: which of ResortFrame's piste_lines it's on; a lift's, which of its lift_lines: for its name
+    /// written on the snow along it.
     line: Option<usize>,
 }
 
@@ -1550,11 +1551,11 @@ impl Scene {
         self.live().layers = layers;
     }
 
-    /// A resort on its own: every character of its pistes' names, once each, for the phone to measure
-    /// (`set_glyph_advances`). Empty on a day.
+    /// A resort on its own: every character of its pistes' and lifts' names, once each, for the phone's atlas
+    /// (`ground_text`). Empty on a day.
     pub fn piste_name_characters(&self) -> String {
         let mut out = String::new();
-        for label in self.resort.iter().flat_map(|r| &r.labels).filter(|l| l.kind == LabelKind::Piste) {
+        for label in self.resort.iter().flat_map(|r| &r.labels).filter(|l| matches!(l.kind, LabelKind::Piste | LabelKind::Lift)) {
             for c in label.name.chars() {
                 if !out.contains(c) {
                     out.push(c);
@@ -1564,7 +1565,7 @@ impl Scene {
         out
     }
 
-    /// A resort on its own: its pistes' names on the snow, from the phone's font's glyphs (`atlas`, of
+    /// A resort on its own: its pistes' and lifts' names on the snow, from the phone's font's glyphs (`atlas`, of
     /// `piste_name_characters`), to upload once and draw with ground_text.wgsl as the frames' `ground_fades` say.
     /// From the next frame, the pistes written there have no pill. None on a day or with nothing to write.
     pub fn ground_text(&self, atlas: GlyphAtlas) -> Option<GroundText> {
@@ -1902,7 +1903,7 @@ impl Scene {
             name.as_ref().filter(|n| !n.is_empty()).or(reference.as_ref().filter(|n| !n.is_empty())).cloned()
         };
         let mut labels = place_labels;
-        for ((lift, info), line) in view.lifts.iter().zip(&view.lift_info).zip(&lift_lines) {
+        for (k, ((lift, info), line)) in view.lifts.iter().zip(&view.lift_info).zip(&lift_lines).enumerate() {
             let (Some(name), Some(at)) = (named(&info.name, &info.reference), midway(line)) else { continue };
             let lift_type = lift.facts.lift_type.clone();
             labels.push(MapLabel {
@@ -1914,7 +1915,7 @@ impl Scene {
                 lift_type,
                 colour: None,
                 open: None,
-                line: None,
+                line: Some(k),
             });
         }
         for (k, (piste, info)) in view.pistes.iter().zip(&view.piste_info).enumerate() {

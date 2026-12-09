@@ -2382,6 +2382,7 @@ struct GlyphOut {
     vec2 uv;
     vec3 edge;
     float fade;
+    vec3 fill;
 };
 const uint GRID_U = 4u;
 const uint GRID_V = 2u;
@@ -2395,9 +2396,11 @@ layout(location = 1) in vec4 _p2vs_location1;
 layout(location = 2) in vec4 _p2vs_location2;
 layout(location = 3) in vec4 _p2vs_location3;
 layout(location = 4) in vec4 _p2vs_location4;
+layout(location = 5) in vec4 _p2vs_location5;
 smooth out vec2 _vs2fs_location0;
 smooth out vec3 _vs2fs_location1;
 smooth out float _vs2fs_location2;
+smooth out vec3 _vs2fs_location3;
 
 float gridSpacing() {
     float _e2 = u_text.spacing;
@@ -2450,33 +2453,37 @@ void main() {
     vec4 cell = _p2vs_location2;
     vec4 paint = _p2vs_location3;
     vec4 ends = _p2vs_location4;
-    GlyphOut out_ = GlyphOut(vec4(0.0), vec2(0.0), vec3(0.0), 0.0);
+    vec4 ink = _p2vs_location5;
+    GlyphOut out_ = GlyphOut(vec4(0.0), vec2(0.0), vec3(0.0), 0.0, vec3(0.0));
     out_.pos = vec4(2.0, 2.0, 2.0, 1.0);
     out_.uv = vec2(0.0);
     out_.edge = paint.xyz;
+    out_.fill = ink.xyz;
     out_.fade = 0.0;
     float em = abs(paint.w);
     bool back = (paint.w < 0.0);
-    vec4 _e27 = u_text.fades;
-    vec4 _e34 = u_text.ems;
-    float size = dot(_e27, mix(vec4(0.0), vec4(1.0), lessThan(abs((_e34 - vec4(em))), vec4(0.5))));
+    vec4 _e30 = u_text.fades;
+    vec4 _e37 = u_text.ems;
+    float size = dot(_e30, mix(vec4(0.0), vec4(1.0), lessThan(abs((_e37 - vec4(em))), vec4(0.5))));
     if ((size <= 0.001)) {
-        GlyphOut _e45 = out_;
-        gl_Position = _e45.pos;
-        _vs2fs_location0 = _e45.uv;
-        _vs2fs_location1 = _e45.edge;
-        _vs2fs_location2 = _e45.fade;
+        GlyphOut _e48 = out_;
+        gl_Position = _e48.pos;
+        _vs2fs_location0 = _e48.uv;
+        _vs2fs_location1 = _e48.edge;
+        _vs2fs_location2 = _e48.fade;
+        _vs2fs_location3 = _e48.fill;
         return;
     }
-    float _e48 = acrossPicture(ends.z, ends.w);
-    float _e51 = acrossPicture(ends.x, ends.y);
-    bool forward = (_e48 >= _e51);
+    float _e51 = acrossPicture(ends.z, ends.w);
+    float _e54 = acrossPicture(ends.x, ends.y);
+    bool forward = (_e51 >= _e54);
     if ((forward == back)) {
-        GlyphOut _e54 = out_;
-        gl_Position = _e54.pos;
-        _vs2fs_location0 = _e54.uv;
-        _vs2fs_location1 = _e54.edge;
-        _vs2fs_location2 = _e54.fade;
+        GlyphOut _e57 = out_;
+        gl_Position = _e57.pos;
+        _vs2fs_location0 = _e57.uv;
+        _vs2fs_location1 = _e57.edge;
+        _vs2fs_location2 = _e57.fade;
+        _vs2fs_location3 = _e57.fill;
         return;
     }
     uint quad = (v / 6u);
@@ -2488,22 +2495,23 @@ void main() {
     vec2 along = middle.zw;
     vec2 left = vec2(along.y, -(along.x));
     vec2 xz = (middle.xy + (((along * u) + (left * up)) * em));
-    float _e116 = heightAt(xz.x, xz.y);
-    float _e119 = u_text.lift;
-    vec3 world = vec3(xz.x, (_e116 + _e119), xz.y);
-    mat4x4 _e125 = u_text.viewProj;
-    vec4 c_2 = (_e125 * vec4(world, 1.0));
+    float _e119 = heightAt(xz.x, xz.y);
+    float _e122 = u_text.lift;
+    vec3 world = vec3(xz.x, (_e119 + _e122), xz.y);
+    mat4x4 _e128 = u_text.viewProj;
+    vec4 c_2 = (_e128 * vec4(world, 1.0));
     out_.pos = vec4(c_2.xy, (c_2.z - (0.001 * c_2.w)), c_2.w);
     out_.uv = vec2(mix(cell.x, cell.z, f_1.x), mix(cell.w, cell.y, f_1.y));
-    float _e151 = u_text.fogNear;
-    float _e154 = u_text.fogFar;
-    vec3 _e157 = u_text.eye;
-    out_.fade = (size * (1.0 - smoothstep(_e151, _e154, length((world - _e157)))));
-    GlyphOut _e164 = out_;
-    gl_Position = _e164.pos;
-    _vs2fs_location0 = _e164.uv;
-    _vs2fs_location1 = _e164.edge;
-    _vs2fs_location2 = _e164.fade;
+    float _e154 = u_text.fogNear;
+    float _e157 = u_text.fogFar;
+    vec3 _e160 = u_text.eye;
+    out_.fade = (size * (1.0 - smoothstep(_e154, _e157, length((world - _e160)))));
+    GlyphOut _e167 = out_;
+    gl_Position = _e167.pos;
+    _vs2fs_location0 = _e167.uv;
+    _vs2fs_location1 = _e167.edge;
+    _vs2fs_location2 = _e167.fade;
+    _vs2fs_location3 = _e167.fill;
     return;
 }
 """
@@ -2531,6 +2539,7 @@ struct GlyphOut {
     vec2 uv;
     vec3 edge;
     float fade;
+    vec3 fill;
 };
 const uint GRID_U = 4u;
 const uint GRID_V = 2u;
@@ -2542,10 +2551,11 @@ uniform highp sampler2D t_atlas;
 smooth in vec2 _vs2fs_location0;
 smooth in vec3 _vs2fs_location1;
 smooth in float _vs2fs_location2;
+smooth in vec3 _vs2fs_location3;
 layout(location = 0) out vec4 _fs2p_location0;
 
 void main() {
-    GlyphOut in_ = GlyphOut(gl_FragCoord, _vs2fs_location0, _vs2fs_location1, _vs2fs_location2);
+    GlyphOut in_ = GlyphOut(gl_FragCoord, _vs2fs_location0, _vs2fs_location1, _vs2fs_location2, _vs2fs_location3);
     vec4 _e4 = texture(t_atlas, vec2(in_.uv));
     float _e12 = u_text.spreadPx;
     float d = (((_e4.x - 0.5) * 2.0) * _e12);
@@ -2554,13 +2564,13 @@ void main() {
     float _e21 = u_text.edgeEm;
     float _e24 = u_text.emPx;
     float edge = (_e21 * _e24);
-    float fill = smoothstep(-(aa), aa, d);
+    float inside = smoothstep(-(aa), aa, d);
     float outline = smoothstep((-(edge) - aa), (-(edge) + aa), d);
     float alpha = (outline * in_.fade);
     if ((alpha <= 0.002)) {
         discard;
     }
-    _fs2p_location0 = vec4(mix(in_.edge, vec3(1.0), fill), alpha);
+    _fs2p_location0 = vec4(mix(in_.edge, in_.fill, inside), alpha);
     return;
 }
 """

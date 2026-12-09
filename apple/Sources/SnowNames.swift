@@ -3,7 +3,7 @@ import Metal
 import simd
 import UIKit
 
-/// The pistes' names on the snow (shared/shaders/ground_text.wgsl; the core's scene/ground_names.rs), as Android's
+/// The pistes' and lifts' names on the snow (shared/shaders/ground_text.wgsl; the core's scene/ground_names.rs), as Android's
 /// SnowNames.kt and the web's snowNames.ts draw them: the names' characters drawn once in the system's bold font into
 /// an atlas, handed to the core, which lays the names out along their pistes; drawn each frame at the sizes the frame
 /// says (Frame's groundEms, groundFades), with the land, after it.
@@ -24,8 +24,8 @@ final class SnowNames {
     private static let liftM: Float = 0.6
     /// A glyph's vertices: its 4 × 2 grid of quads (ground_text.wgsl's GRID_U, GRID_V).
     private static let vertices = 4 * 2 * 6
-    /// A glyph's floats (the core's GLYPH_FLOATS): 5 vec4.
-    private static let glyphBytes = 20 * 4
+    /// A glyph's floats (the core's GLYPH_FLOATS): 6 vec4.
+    private static let glyphBytes = 24 * 4
 
     private init(pipeline: MTLRenderPipelineState, glyphs: MTLBuffer, count: Int, atlas: MTLTexture, spreadPx: Float, emPx: Float) {
         self.pipeline = pipeline
@@ -44,7 +44,7 @@ final class SnowNames {
         do {
             let library = try device.makeLibrary(source: GeneratedShaders.GroundText.source, options: nil)
             let attributes = MTLVertexDescriptor()
-            for k in 0..<5 {
+            for k in 0..<6 {
                 attributes.attributes[k].format = .float4
                 attributes.attributes[k].offset = k * 16
                 attributes.attributes[k].bufferIndex = slot

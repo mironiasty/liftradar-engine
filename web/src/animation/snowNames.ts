@@ -1,4 +1,4 @@
-// The pistes' names on the snow (shared/shaders/ground_text.wgsl; core/trailrider-core/src/ground_text.rs), as
+// The pistes' and lifts' names on the snow (shared/shaders/ground_text.wgsl; core/trailrider-core/src/ground_text.rs), as
 // the apps draw them (the Android engine's SnowNames.kt): the names' characters drawn once in the browser's bold
 // font into an atlas, handed to the core, which lays the names out along their pistes; drawn each frame with the
 // land, at the sizes the core's groundShown gives for the zoom.
@@ -16,11 +16,11 @@ const EDGE_EM = 0.11;
 const LIFT_M = 0.6;
 /** A glyph's vertices: its 4 × 2 grid of quads (ground_text.wgsl's GRID_U, GRID_V). */
 const VERTICES = 4 * 2 * 6;
-/** A glyph's floats (the core's GLYPH_FLOATS): 5 vec4. */
-const GLYPH_FLOATS = 20;
+/** A glyph's floats (the core's GLYPH_FLOATS): 6 vec4. */
+const GLYPH_FLOATS = 24;
 
-/** A piste's name to write: its colour on the signs, its line on the snow (scene x, z, metres). */
-export type SnowName = { name: string; colour?: PisteColour | undefined; line: [number, number][] };
+/** A piste's or lift's name to write: a piste's colour on the signs, whether it's a lift's, its line on the snow (scene x, z, metres). */
+export type SnowName = { name: string; colour?: PisteColour | undefined; lift?: boolean; line: [number, number][] };
 
 /** The names laid out: the distance field (a byte a pixel), the glyphs, and each name's sizes (a bit each). */
 export type SnowText = {
@@ -72,7 +72,7 @@ export function layOutSnowNames(names: SnowName[]): SnowText | null {
     padPx: PAD_PX,
   };
   const laid = core.groundText(
-    JSON.stringify(names.map((n) => ({ name: n.name, colour: n.colour ?? null, line: n.line }))),
+    JSON.stringify(names.map((n) => ({ name: n.name, colour: n.colour ?? null, lift: n.lift ?? false, line: n.line }))),
     JSON.stringify(atlas),
     alpha,
   );
@@ -114,7 +114,7 @@ export type SnowFrame = {
 export function createSnowNamesLayer(device: GPUDevice, colorFormat: GPUTextureFormat, depthFormat: GPUTextureFormat, samples: number) {
   const module = device.createShaderModule({ code: GROUND_TEXT_WGSL });
   const layout = bindGroupLayout(device, GROUND_TEXT_LAYOUT);
-  const attributes: GPUVertexAttribute[] = Array.from({ length: 5 }, (_, k) => ({
+  const attributes: GPUVertexAttribute[] = Array.from({ length: 6 }, (_, k) => ({
     shaderLocation: k,
     offset: k * 16,
     format: 'float32x4',

@@ -23,10 +23,18 @@ pub struct Atlas<'a> {
     pub alpha: &'a [u8],
 }
 
-/// A piste's name to write: its colour on the signs and its line on the snow (scene x, z, metres).
-pub struct PisteName<'a> {
+/// A name to write and how: a piste's in white on an edge in its colour on the signs, along its line; a lift's
+/// dark on a white edge, beside its line (the cable is in the air over it).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Paint {
+    Piste(Option<PisteColour>),
+    Lift,
+}
+
+/// A name to write, how, and its line on the snow (scene x, z, metres): a piste's middle, a lift's stations.
+pub struct GroundName<'a> {
     pub name: &'a str,
-    pub colour: Option<PisteColour>,
+    pub paint: Paint,
     pub line: &'a [[f64; 2]],
 }
 
@@ -44,8 +52,9 @@ pub struct Laid {
 
 /// A glyph's floats: its middle on the line and the way along (x, z, tx, tz); its box round that, ems
 /// (u0, u1 along, v0, v1 up from the line); its cell in the atlas (s0, t0 top left, s1, t1); its edge's
-/// colour and its em, metres, negative for the way back; the name's ends on the line (x, z each).
-pub const GLYPH_FLOATS: usize = 20;
+/// colour and its em, metres, negative for the way back; the name's ends on the line (x, z each); its
+/// fill's colour and a 0.
+pub const GLYPH_FLOATS: usize = 24;
 
 /// An em of the names on the snow, metres: each name laid out at each.
 pub const EMS_M: [f64; 3] = [18.0, 36.0, 72.0];
@@ -62,6 +71,15 @@ const MOST_TURN: f64 = 1.0;
 const MIDDLE_EM: f64 = 0.35;
 /// The same name isn't written again closer than this many of its ems (a piste in pieces).
 const REPEAT_EMS: f64 = 30.0;
+/// A lift's name stands this many ems to the side of its line, clear of the cable over it.
+const LIFT_SIDE_EMS: f64 = 1.0;
+/// How far a name keeps from another, ems from the line it's on: two names closer than twice this overlap.
+const CLEAR_EMS: f64 = 0.75;
+/// A name in the way of one written before slides along its line this many tries each way, then isn't
+/// written at that size.
+const SLIDES: usize = 6;
+/// A lift's name's fill (its edge is white).
+const LIFT_FILL: u32 = 0x2B2F36;
 
 /// How much each of EMS_M shows at `metres_per_px` (at the camera's target), 0 to 1: a size fades in as its
 /// em grows to MIN_PX + FADE_PX on the picture, and out as the next smaller one fades in.
@@ -77,8 +95,11 @@ pub fn shown(metres_per_px: f64) -> [f64; 3] {
     out
 }
 
-/// Every name laid out from `atlas`; none when there's nothing to write.
-pub fn lay_out(names: &[PisteName], atlas: &Atlas) -> Option<Laid> {
+/// Every name laid out from `atlas`; none when there's nothing to write. The lifts' first, then the pistes', each
+/// in the middle of its line or, where one written before is in the way, slid along it to where it's clear. The
+/// biggest size first (it has the least room), and each smaller one where the bigger went if it's clear there,
+/// so the two crossfade in place.
+pub fn lay_out(names: &[GroundName], atlas: &Atlas) -> Option<Laid> {
     let chars: Vec<char> = atlas.characters.chars().collect();
     let (columns, cw, ch) = (atlas.columns.max(1) as usize, atlas.cell_w as usize, atlas.cell_h as usize);
     let rows = chars.len().div_ceil(columns);
@@ -91,44 +112,80 @@ pub fn lay_out(names: &[PisteName], atlas: &Atlas) -> Option<Laid> {
     let (pad, baseline) = (f64::from(atlas.pad_px), f64::from(atlas.baseline_px));
     let cell = |c: char| chars.iter().position(|&k| k == c);
     let advance = |c: char| cell(c).and_then(|i| atlas.advances.get(i)).map_or(0.6, |&a| f64::from(a)) + TRACKING;
+    let mut order: Vec<usize> = (0..names.len()).collect();
+    order.sort_by_key(|&k| names[k].paint != Paint::Lift);
     let mut glyphs: Vec<f64> = Vec::new();
     let mut written = vec![0u8; names.len()];
-    for (t, &em_m) in EMS_M.iter().enumerate() {
+    // Where each name's middle went at the size before, as a share of its line's length.
+    let mut went: Vec<Option<f64>> = vec![None; names.len()];
+    for (t, &em_m) in EMS_M.iter().enumerate().rev() {
         let mut done: Vec<(&str, [f64; 2])> = Vec::new();
-        for (k, piste) in names.iter().enumerate() {
-            let Some(path) = Path::of(piste.line) else { continue };
-            let long = piste.name.chars().map(advance).sum::<f64>() * em_m;
-            if piste.name.trim().is_empty() || path.length < long * ROOM {
+        // Where the names written at this size are: points along each, an em apart.
+        let mut taken: Vec<[f64; 2]> = Vec::new();
+        let clear = 2.0 * CLEAR_EMS * em_m;
+        for &k in &order {
+            let name = &names[k];
+            // The lines the name is written along, each way it reads: a piste's own; a lift's to the side below the
+            // letters each way, so the way shown (left to right on the picture) is on the camera's side of the line,
+            // where the cable over it, seen from the camera, never is.
+            let (path, path_back) = match name.paint {
+                Paint::Lift => {
+                    let side = LIFT_SIDE_EMS * em_m;
+                    (Path::of(&beside(name.line, -side)), Path::of(&beside(name.line, side)))
+                }
+                Paint::Piste(_) => (Path::of(name.line), Path::of(name.line)),
+            };
+            let (Some(path), Some(path_back)) = (path, path_back) else { continue };
+            let long = name.name.chars().map(advance).sum::<f64>() * em_m;
+            if name.name.trim().is_empty() || path.length < long * ROOM {
                 continue;
             }
-            let (from, to) = ((path.length - long) / 2.0, (path.length + long) / 2.0);
-            if path.turn(from, to) > MOST_TURN {
+            // The middle, then a step either way at a time, as far as leaves room at the ends.
+            let room = (path.length - long * ROOM) / 2.0;
+            let step = room / SLIDES as f64;
+            let slid = (0..=2 * SLIDES).map(|i| path.length / 2.0 + if i % 2 == 0 { 1.0 } else { -1.0 } * (i.div_ceil(2) as f64) * step);
+            let before = went[k].map(|f| (f * path.length).clamp(long * ROOM / 2.0, path.length - long * ROOM / 2.0));
+            let spots = before.into_iter().chain(slid);
+            let points = |from: f64| -> Vec<[f64; 2]> {
+                let n = (long / em_m).ceil().max(1.0) as usize;
+                (0..=n).flat_map(|j| [&path, &path_back].map(|p| p.at(from + long * j as f64 / n as f64))).collect()
+            };
+            let free = |from: f64| {
+                path.turn(from, from + long) <= MOST_TURN
+                    && points(from).iter().all(|p| taken.iter().all(|q| (p[0] - q[0]).hypot(p[1] - q[1]) >= clear))
+            };
+            let Some(from) = spots.map(|mid| mid - long / 2.0).find(|&from| free(from)) else { continue };
+            let to = from + long;
+            let middle = path.at(from + long / 2.0);
+            if done.iter().any(|&(n, at)| n == name.name && (at[0] - middle[0]).hypot(at[1] - middle[1]) < REPEAT_EMS * em_m) {
                 continue;
             }
-            let middle = path.at(path.length / 2.0);
-            if done.iter().any(|&(n, at)| n == piste.name && (at[0] - middle[0]).hypot(at[1] - middle[1]) < REPEAT_EMS * em_m) {
-                continue;
-            }
-            done.push((piste.name, middle));
+            done.push((name.name, middle));
+            taken.extend(points(from));
+            went[k] = Some((from + long / 2.0) / path.length);
             written[k] |= 1 << t;
             let (a, b) = (path.at(from), path.at(to));
-            let edge = sign_colour(piste.colour);
+            let (edge, fill) = match name.paint {
+                Paint::Piste(colour) => (sign_colour(colour), [1.0; 3]),
+                Paint::Lift => ([1.0; 3], rgb(LIFT_FILL)),
+            };
             for back in [false, true] {
                 let mut gone = 0.0;
-                for c in piste.name.chars() {
+                for c in name.name.chars() {
                     let em = advance(c);
                     let along = from + (gone + em / 2.0) * em_m;
                     gone += em;
                     let Some(i) = cell(c).filter(|_| !c.is_whitespace()) else { continue };
-                    let s = if back { path.length - along } else { along };
+                    let s = if back { from + to - along } else { along };
+                    let line = if back { &path_back } else { &path };
                     // The way along, smoothed over an em, the way it reads.
-                    let (p0, p1) = (path.at(s - em_m / 2.0), path.at(s + em_m / 2.0));
+                    let (p0, p1) = (line.at(s - em_m / 2.0), line.at(s + em_m / 2.0));
                     let (dx, dz) = if back { (p0[0] - p1[0], p0[1] - p1[1]) } else { (p1[0] - p0[0], p1[1] - p0[1]) };
                     let len = dx.hypot(dz);
                     if len <= f64::EPSILON {
                         continue;
                     }
-                    let at = path.at(s);
+                    let at = line.at(s);
                     // Its box round its middle, ems: the cell, from the origin's pad and the baseline.
                     let adv_px = (em - TRACKING) * em_px;
                     let u0 = (-pad - adv_px / 2.0) / em_px;
@@ -141,6 +198,7 @@ pub fn lay_out(names: &[PisteName], atlas: &Atlas) -> Option<Laid> {
                     let em_signed = if back { -em_m } else { em_m };
                     glyphs.extend([at[0], at[1], dx / len, dz / len, u0, u1, v0, v1, s0, t0, s1, t1]);
                     glyphs.extend([edge[0], edge[1], edge[2], em_signed, a[0], a[1], b[0], b[1]]);
+                    glyphs.extend([fill[0], fill[1], fill[2], 0.0]);
                 }
             }
         }
@@ -160,14 +218,38 @@ pub fn lay_out(names: &[PisteName], atlas: &Atlas) -> Option<Laid> {
 
 /// A piste's colour on the signs, 0 to 1 (the phones' pisteSignColor), for its name's edge.
 fn sign_colour(colour: Option<PisteColour>) -> [f64; 3] {
-    let hex: u32 = match colour {
+    rgb(match colour {
         Some(PisteColour::Green) => 0x2E9E3F,
         Some(PisteColour::Blue) => 0x1F6FD1,
         Some(PisteColour::Red) => 0xD62828,
         Some(PisteColour::Orange) => 0xEF8A00,
         _ => 0x111111,
-    };
+    })
+}
+
+/// 0xRRGGBB, 0 to 1 each.
+fn rgb(hex: u32) -> [f64; 3] {
     [(hex >> 16) & 0xFF, (hex >> 8) & 0xFF, hex & 0xFF].map(|c| f64::from(c) / 255.0)
+}
+
+/// `line` moved `by` metres to its left (looking along it), each point along its legs' mean sideways.
+fn beside(line: &[[f64; 2]], by: f64) -> Vec<[f64; 2]> {
+    let left = |a: [f64; 2], b: [f64; 2]| {
+        let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+        let len = dx.hypot(dz).max(f64::EPSILON);
+        [dz / len, -dx / len]
+    };
+    (0..line.len())
+        .map(|k| {
+            let legs: Vec<[f64; 2]> = [k.checked_sub(1).map(|j| left(line[j], line[k])), line.get(k + 1).map(|&b| left(line[k], b))]
+                .into_iter()
+                .flatten()
+                .collect();
+            let (sx, sz) = legs.iter().fold((0.0, 0.0), |(x, z), l| (x + l[0], z + l[1]));
+            let len = sx.hypot(sz);
+            if len <= f64::EPSILON { line[k] } else { [line[k][0] + sx / len * by, line[k][1] + sz / len * by] }
+        })
+        .collect()
 }
 
 /// A coverage image as a distance field, a byte a pixel: 0.5 (128) on the edge, up inside, down outside,
@@ -349,12 +431,82 @@ mod tests {
         };
         let long = [[0.0, 0.0], [2000.0, 0.0]];
         let short = [[0.0, 100.0], [20.0, 100.0]];
-        let names =
-            [PisteName { name: "AB", colour: Some(PisteColour::Red), line: &long }, PisteName { name: "AB", colour: None, line: &short }];
+        let names = [
+            GroundName { name: "AB", paint: Paint::Piste(Some(PisteColour::Red)), line: &long },
+            GroundName { name: "AB", paint: Paint::Piste(None), line: &short },
+        ];
         let laid = lay_out(&names, &atlas).expect("something written");
         assert_eq!(laid.written, [0b111, 0]);
         // Two glyphs, both ways, three sizes.
         assert_eq!(laid.glyphs.len(), 2 * 2 * 3 * GLYPH_FLOATS);
         assert_eq!((laid.width, laid.height, laid.field.len()), (20, 10, 200));
+    }
+
+    /// Two letters, half an em each, white in 10-pixel cells.
+    fn two_letters(alpha: &[u8]) -> Atlas<'_> {
+        Atlas {
+            characters: "AB",
+            advances: &[0.5, 0.5],
+            columns: 2,
+            cell_w: 10,
+            cell_h: 10,
+            em_px: 8.0,
+            baseline_px: 8.0,
+            pad_px: 1.0,
+            alpha,
+        }
+    }
+
+    /// The middles of the glyphs written at em `em_m` the way that reads forward, by their fill.
+    fn middles(laid: &Laid, em_m: f64) -> Vec<([f64; 2], [f32; 3])> {
+        laid.glyphs
+            .chunks(GLYPH_FLOATS)
+            .filter(|g| f64::from(g[15]) == em_m)
+            .map(|g| ([f64::from(g[0]), f64::from(g[1])], [g[20], g[21], g[22]]))
+            .collect()
+    }
+
+    #[test]
+    fn a_name_in_the_way_of_one_written_before_slides_along_its_line() {
+        let alpha = vec![255u8; 2 * 10 * 10];
+        let atlas = two_letters(&alpha);
+        // A lift up the x axis, and a piste crossing it at its middle.
+        let lift = [[-1000.0, 0.0], [1000.0, 0.0]];
+        let piste = [[0.0, -1000.0], [0.0, 1000.0]];
+        let names = [
+            GroundName { name: "BA", paint: Paint::Piste(Some(PisteColour::Blue)), line: &piste },
+            GroundName { name: "AB", paint: Paint::Lift, line: &lift },
+        ];
+        let laid = lay_out(&names, &atlas).expect("something written");
+        assert_eq!(laid.written, [0b111, 0b111]);
+        for em in EMS_M {
+            let glyphs = middles(&laid, em);
+            // The lift's, first: dark, in the middle of its line, beside it.
+            let (lifts, pistes): (Vec<_>, Vec<_>) = glyphs.iter().partition(|(_, fill)| fill[0] < 0.5);
+            assert!(lifts.iter().all(|(p, _)| p[0].abs() < em && (p[1].abs() - LIFT_SIDE_EMS * em).abs() < 1e-3), "{lifts:?}");
+            // The piste's, clear of it.
+            assert!(pistes.iter().all(|(p, _)| p[1].abs() >= 2.0 * CLEAR_EMS * em - 1e-6), "{em}: {pistes:?}");
+        }
+        // Slid the same way at every size, so the sizes crossfade in place.
+        let middle = |em: f64| {
+            let pistes: Vec<f64> = middles(&laid, em).iter().filter(|(_, fill)| fill[0] > 0.5).map(|(p, _)| p[1]).collect();
+            pistes.iter().sum::<f64>() / pistes.len() as f64
+        };
+        assert!((middle(EMS_M[0]) - middle(EMS_M[2])).abs() < 1.0, "{} {}", middle(EMS_M[0]), middle(EMS_M[2]));
+    }
+
+    #[test]
+    fn a_name_with_nowhere_clear_is_not_written() {
+        let alpha = vec![255u8; 2 * 10 * 10];
+        let atlas = two_letters(&alpha);
+        // Two pistes on the same line, just room for one name at the biggest size.
+        let line = [[0.0, 0.0], [100.0, 0.0]];
+        let names = [
+            GroundName { name: "AB", paint: Paint::Piste(None), line: &line },
+            GroundName { name: "BA", paint: Paint::Piste(None), line: &line },
+        ];
+        let laid = lay_out(&names, &atlas).expect("something written");
+        assert_eq!(laid.written[0] & 0b100, 0b100);
+        assert_eq!(laid.written[1] & 0b100, 0);
     }
 }

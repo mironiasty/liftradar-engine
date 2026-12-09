@@ -471,7 +471,16 @@ export function createResortViewer(canvas: HTMLCanvasElement, options: ResortVie
       const name = info?.name || info?.ref;
       const at = midway(shapes.lifts[k]!);
       if (!name || !at) return;
-      labels.push({ kind: 'lift', name, at, rank: info.lengthM / 1000, reach: 2, ...(lift.type ? { liftType: lift.type } : {}) });
+      const label: MapLabel = {
+        kind: 'lift',
+        name,
+        at,
+        rank: info.lengthM / 1000,
+        reach: 2,
+        ...(lift.type ? { liftType: lift.type } : {}),
+      };
+      labels.push(label);
+      snowNames.push({ name, lift: true, line: shapes.lifts[k]!.map((p): [number, number] => [p[0], p[2]]), label });
     });
     pistes.forEach((piste, k) => {
       const info = resort.pisteInfo[k];

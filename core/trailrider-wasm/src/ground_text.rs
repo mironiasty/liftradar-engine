@@ -5,15 +5,18 @@
 
 use crate::boundary::from_json;
 use serde::Deserialize;
-use trailrider_core::ground_text::{self, Atlas, PisteName};
+use trailrider_core::ground_text::{self, Atlas, GroundName, Paint};
 use trailrider_core::ski::PisteColour;
 use wasm_bindgen::prelude::*;
 
-/// A piste's name: its colour on the signs and its line on the snow (scene x, z, metres).
+/// A piste's or lift's name: a piste's colour on the signs, whether it's a lift's, and its line on the snow
+/// (scene x, z, metres: a piste's middle, a lift's stations).
 #[derive(Deserialize)]
 struct NameIn {
     name: String,
     colour: Option<PisteColour>,
+    #[serde(default)]
+    lift: bool,
     line: Vec<[f64; 2]>,
 }
 
@@ -68,7 +71,10 @@ pub fn ground_text(names: &str, atlas: &str, alpha: &[u8]) -> Result<Option<Grou
         pad_px: a.pad_px,
         alpha,
     };
-    let names: Vec<PisteName> = names.iter().map(|n| PisteName { name: &n.name, colour: n.colour, line: &n.line }).collect();
+    let names: Vec<GroundName> = names
+        .iter()
+        .map(|n| GroundName { name: &n.name, paint: if n.lift { Paint::Lift } else { Paint::Piste(n.colour) }, line: &n.line })
+        .collect();
     Ok(ground_text::lay_out(&names, &font).map(|laid| GroundText {
         width: laid.width,
         height: laid.height,
