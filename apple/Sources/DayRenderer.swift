@@ -92,6 +92,8 @@ final class DayRenderer: NSObject, MTKViewDelegate {
     /// The meshes that stand still, their instances kept, so those in view are drawn.
     private var layers: [(near: Mesh, far: Mesh, sizing: Sizing, instances: [Float])] = []
     private let gridIndices: MTLBuffer
+    /// A resort's pistes' names on the snow; nil on a day.
+    private let snowNames: SnowNames?
     /// The sun each strip of the light map was last drawn under, and the strip to draw next.
     private var lightSun = [SIMD3<Float>](repeating: SIMD3(.nan, .nan, .nan), count: DayRenderer.shadowStrips)
     private var nextStrip = 0
@@ -220,6 +222,7 @@ final class DayRenderer: NSObject, MTKViewDelegate {
         heightsTexture = Self.floatTexture(device, land.heights, side: n)
         topHeight = land.heights.withUnsafeBytes { $0.bindMemory(to: Float.self).max() ?? 0 }
         gridIndices = Self.gridIndices(device, n)
+        snowNames = SnowNames.of(scene, device: device, queue: queue, colorFormat: Self.colorFormat, samples: Self.samples, slot: Self.instanceSlot)
         let lightSize = 2 * (n - 1)
         light = Self.target(device, lightSize, lightSize)
         tracks = Self.target(device, Self.tracksSize, Self.tracksSize)
@@ -428,6 +431,9 @@ final class DayRenderer: NSObject, MTKViewDelegate {
             pass.setCullMode(.none)
             pass.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         }
+        // The pistes' names on the snow, over the land.
+        snowNames?.draw(pass, depth: depthKeep, ems: f.groundEms, fades: f.groundFades, viewProj: viewProj, eye: landU.eye,
+                        fogNear: f.fogNear, fogFar: f.fogFar, heights: heightsTexture, n: n, spacing: spacing, slot: Self.instanceSlot)
 
         var modelU = GeneratedShaders.Models.ModelParams()
         modelU.viewProj = viewProj
