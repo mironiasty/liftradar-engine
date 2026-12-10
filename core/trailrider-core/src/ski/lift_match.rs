@@ -344,6 +344,7 @@ fn standing(
             items,
             resorts,
             open: None,
+            preparation: false,
         };
         out.push((resort_lift, info));
     }

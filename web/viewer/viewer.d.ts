@@ -10,7 +10,8 @@ export interface MountOptions {
   base?: string;
   /**
    * liftradar's details files (`json/<country>/<id>.details.json`: the resort's and its linked area's
-   * members'), as text: a ball over each of a running lift's stations is green, a closed one's red. Unset: no balls.
+   * members'), as text: a ball over each of a running lift's stations is green, a closed one's red, and one's in
+   * preparation green pulsing paler, its chairs edging back and forth as on a trial run. Unset: no balls.
    */
   details?: string[];
   /**

@@ -445,6 +445,8 @@ final class DayRenderer: NSObject, MTKViewDelegate {
         modelU.sunStrength = Float(Look.Realistic.Tuning.sunStrength)
         modelU.skyStrength = Float(Look.Realistic.Tuning.skyStrength)
         modelU.pxPerUnitDepth = Float(0.5 / tan(Double.pi / 8))
+        // What pulses (a station in preparation), on the land's clock.
+        modelU.seconds = Float(time.truncatingRemainder(dividingBy: 3600))
         // For the models that keep a size on screen (a station's status ball), as the figures.
         modelU.viewPxY = Float(points.height)
         pass.setRenderPipelineState(modelPipeline)

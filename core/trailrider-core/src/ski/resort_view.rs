@@ -93,6 +93,14 @@ struct Details {
     lifts: Vec<DetailsLift>,
 }
 
+/// A lift's status in a details file, as far as it's known.
+#[derive(Clone, Copy, PartialEq)]
+enum Said {
+    Open,
+    Preparation,
+    Closed,
+}
+
 #[derive(Deserialize)]
 struct DetailsLift {
     id: String,
@@ -102,9 +110,10 @@ struct DetailsLift {
 
 impl ResortView {
     /// Each lift's status from liftradar's details files (the resort's, and those of its linked area's
-    /// members, whose lifts it may show too), by the item the tiles link it to: open runs, closed and
-    /// preparation don't. A status it doesn't know, a lift no file lists and a file it can't read say
-    /// nothing. Called again, it starts anew from the files given. As `set_status` with no resort closed.
+    /// members, whose lifts it may show too), by the item the tiles link it to: open runs, closed doesn't,
+    /// and preparation counts as open (the way to a lift takes it) but is marked so (ResortLift::preparation)
+    /// where no item of the lift is open. A status it doesn't know, a lift no file lists and a file it can't
+    /// read say nothing. Called again, it starts anew from the files given. As `set_status` with no resort closed.
     pub fn set_details(&mut self, files: &[String]) {
         self.set_status(files, &[]);
     }
@@ -113,25 +122,30 @@ impl ResortView {
     /// closed) is closed too, whatever their files say: a lift is closed when every resort it belongs to
     /// is. A lift of no resort the tiles name goes by its files alone.
     pub fn set_status(&mut self, files: &[String], closed: &[String]) {
-        let mut open = std::collections::HashMap::new();
+        let mut state = std::collections::HashMap::new();
         for file in files {
             let Ok(details) = serde_json::from_str::<Details>(file) else { continue };
             for lift in details.lifts {
-                let running = match lift.status.as_deref() {
-                    Some("open") => true,
-                    Some("closed" | "preparation") => false,
+                let said = match lift.status.as_deref() {
+                    Some("open") => Said::Open,
+                    Some("preparation") => Said::Preparation,
+                    Some("closed") => Said::Closed,
                     _ => continue,
                 };
-                open.insert(format!("{}/{}/{}", details.country, details.id, lift.id), running);
+                state.insert(format!("{}/{}/{}", details.country, details.id, lift.id), said);
             }
         }
         for lift in &mut self.lifts {
+            lift.preparation = false;
             if !lift.resorts.is_empty() && lift.resorts.iter().all(|r| closed.contains(r)) {
                 lift.open = Some(false);
                 continue;
             }
-            let said: Vec<bool> = lift.items.iter().filter_map(|item| open.get(item).copied()).collect();
-            lift.open = if said.contains(&true) {
+            let said: Vec<Said> = lift.items.iter().filter_map(|item| state.get(item).copied()).collect();
+            lift.open = if said.contains(&Said::Open) {
+                Some(true)
+            } else if said.contains(&Said::Preparation) {
+                lift.preparation = true;
                 Some(true)
             } else if !said.is_empty() && said.len() == lift.items.len() {
                 Some(false)
@@ -194,6 +208,7 @@ mod tests {
             items: items.iter().map(|&i| i.to_owned()).collect(),
             resorts: Vec::new(),
             open: None,
+            preparation: false,
         }
     }
 
@@ -211,7 +226,7 @@ mod tests {
     }
 
     #[test]
-    fn a_lift_runs_when_any_of_its_items_does_and_is_closed_only_when_all_are() {
+    fn a_lift_runs_when_any_of_its_items_does_or_is_in_preparation_and_is_closed_only_when_all_are() {
         let details = r#"{"country": "at", "id": "hintertux", "lifts": [
             {"id": "L_1", "name": "Gletscherbus 1", "status": "open"},
             {"id": "L_2", "name": "8er Sommerberg", "status": "closed"},
@@ -227,10 +242,13 @@ mod tests {
         ]);
         v.set_details(&["not json".into(), details.into()]);
         let open: Vec<Option<bool>> = v.lifts.iter().map(|l| l.open).collect();
-        assert_eq!(open, [Some(true), Some(false), None, None, None]);
+        assert_eq!(open, [Some(true), Some(true), None, None, None]);
+        // Open as in preparation only where none of its items is open.
+        let preparation: Vec<bool> = v.lifts.iter().map(|l| l.preparation).collect();
+        assert_eq!(preparation, [false, true, false, false, false]);
         // Again without files: nothing is known any more.
         v.set_details(&[]);
-        assert!(v.lifts.iter().all(|l| l.open.is_none()));
+        assert!(v.lifts.iter().all(|l| l.open.is_none() && !l.preparation));
     }
 
     #[test]

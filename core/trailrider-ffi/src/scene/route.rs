@@ -20,6 +20,8 @@ pub struct RouteLift {
     pub lift_type: Option<String>,
     /// Runs (true), doesn't (false), or nothing says (the details files').
     pub open: Option<bool>,
+    /// Open only as in preparation (`open` true): a way takes it, but it may not run yet; say to check that it does.
+    pub preparation: bool,
     pub length_m: f64,
     pub rise_m: Option<f64>,
 }
@@ -81,6 +83,8 @@ pub struct RouteLeg {
     pub colour: Option<String>,
     /// A lift's: runs, doesn't, or nothing says.
     pub open: Option<bool>,
+    /// A lift's: open only as in preparation (`open` true): it may not run yet; say to check that it does.
+    pub preparation: bool,
     pub length_m: f64,
     /// Up (or down, negative), metres.
     pub climb_m: f64,
@@ -98,6 +102,8 @@ pub struct RouteWay {
     pub lifts: u32,
     /// The hardest colour skied; none with no piste.
     pub hardest: Option<String>,
+    /// Whether it rides a lift in preparation (a leg's `preparation`): say over it to check that those run.
+    pub preparation: bool,
 }
 
 /// Why there's no way.
@@ -210,7 +216,7 @@ fn route_of(r: &ResortFrame, ways: &[NetWay], route: &ski::Route) -> RouteWay {
     let mut piste_m = 0.0;
     let mut lifts = 0;
     let mut hardest: Option<PisteColour> = None;
-    let legs = route
+    let legs: Vec<RouteLeg> = route
         .legs
         .iter()
         .enumerate()
@@ -224,6 +230,7 @@ fn route_of(r: &ResortFrame, ways: &[NetWay], route: &ski::Route) -> RouteWay {
                 lift_type: None,
                 colour: None,
                 open: None,
+                preparation: false,
                 length_m: leg.length_m,
                 climb_m: leg.climb_m,
                 time_s: leg.time_s,
@@ -240,6 +247,7 @@ fn route_of(r: &ResortFrame, ways: &[NetWay], route: &ski::Route) -> RouteWay {
                         reference: info.reference.clone(),
                         lift_type: facts.lift_type.clone(),
                         open: r.lift_open[*lift],
+                        preparation: r.lift_preparation[*lift],
                         ..base
                     }
                 }
@@ -273,7 +281,16 @@ fn route_of(r: &ResortFrame, ways: &[NetWay], route: &ski::Route) -> RouteWay {
             }
         })
         .collect();
-    RouteWay { kind: kind_of(route.kind), legs, time_s: route.time_s, piste_m, lifts, hardest: hardest.map(|c| c.as_str().to_owned()) }
+    let preparation = legs.iter().any(|leg| leg.preparation);
+    RouteWay {
+        kind: kind_of(route.kind),
+        legs,
+        time_s: route.time_s,
+        piste_m,
+        lifts,
+        hardest: hardest.map(|c| c.as_str().to_owned()),
+        preparation,
+    }
 }
 
 /// The shown way's pistes as a mask over the land, as `picked_piste`'s: each piste leg's line, a little
@@ -343,6 +360,7 @@ impl Scene {
                 reference: info.reference.clone(),
                 lift_type: facts.lift_type.clone(),
                 open: r.lift_open[k],
+                preparation: r.lift_preparation[k],
                 length_m: info.length_m,
                 rise_m: info.rise_m,
             })

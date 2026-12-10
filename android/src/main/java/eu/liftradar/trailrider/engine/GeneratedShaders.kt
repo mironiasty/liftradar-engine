@@ -1938,6 +1938,7 @@ struct ModelParams {
     float height;
     float inkPx;
     float pxPerUnitDepth;
+    float seconds;
 };
 struct Vertex {
     vec4 position;
@@ -1979,6 +1980,11 @@ vec3 stationPaint(vec4 paint, float status_1) {
     bool _e11 = local;
     if (_e11) {
         return paint.xyz;
+    }
+    if ((status_1 > 2.5)) {
+        float _e17 = u_model.seconds;
+        float pale = (0.5 + (0.5 * sin(((_e17 * 6.2831855) / 2.4))));
+        return mix(vec3(0.08235294, 0.5019608, 0.23921569), vec3(1.0), (0.55 * pale));
     }
     return ((status_1 > 1.5) ? vec3(0.7254902, 0.10980392, 0.10980392) : vec3(0.08235294, 0.5019608, 0.23921569));
 }
@@ -2061,6 +2067,7 @@ struct ModelParams {
     float height;
     float inkPx;
     float pxPerUnitDepth;
+    float seconds;
 };
 struct Vertex {
     vec4 position;
@@ -2161,6 +2168,7 @@ struct ModelParams {
     float height;
     float inkPx;
     float pxPerUnitDepth;
+    float seconds;
 };
 struct ModelOut {
     vec4 pos;
@@ -2287,6 +2295,9 @@ void main() {
             var pxPerUnitDepth: Float
                 get() = floats[36]
                 set(v) { floats[36] = v }
+            var seconds: Float
+                get() = floats[37]
+                set(v) { floats[37] = v }
         }
     }
     object Finish {

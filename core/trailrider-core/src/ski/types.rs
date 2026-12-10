@@ -363,6 +363,10 @@ pub struct ResortLift {
     /// belongs to is closed), as ResortView::set_status has it; none where nothing says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub open: Option<bool>,
+    /// Open only as in preparation (none of its items is open, and one is in preparation): `open` is true, as
+    /// a way to a lift takes it, but it may not run yet. Its balls pulse, its chairs edge back and forth.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub preparation: bool,
 }
 
 /// What the map says of a lift for a page to show when it's picked (a resort seen on its own):

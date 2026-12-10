@@ -391,9 +391,11 @@ struct ResortFrame {
     piste_rings: Vec<Option<Vec<[f64; 3]>>>,
     lifts: Vec<(LiftFacts, LiftInfo)>,
     pistes: Vec<(PisteColour, PisteInfo)>,
-    /// Each lift's kind and whether it runs (ResortView::set_status), for the ways to a lift.
+    /// Each lift's kind, whether it runs and whether only as in preparation (ResortView::set_status), for the
+    /// ways to a lift.
     lift_kinds: Vec<LiftKind>,
     lift_open: Vec<Option<bool>>,
+    lift_preparation: Vec<bool>,
     /// The lifts and pistes as a network for the ways to a lift (ski::route), made at the first one asked
     /// for, with the piste each of its ways is.
     network: std::sync::OnceLock<(trailrider_core::ski::Network, Vec<usize>)>,
@@ -2003,6 +2005,7 @@ impl Scene {
             pistes: pick_pistes,
             lift_kinds: view.lifts.iter().map(|l| l.kind).collect(),
             lift_open: view.lifts.iter().map(|l| l.open).collect(),
+            lift_preparation: view.lifts.iter().map(|l| l.preparation).collect(),
             network: std::sync::OnceLock::new(),
             labels,
             framed,
