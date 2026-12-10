@@ -27,6 +27,8 @@ const LIFT_MPS: f64 = 5.0; // a chairlift's usual speed, for a lift whose rides 
 const QUICK_CHAIR_RATE: f64 = 28.0; // a lift nobody is on runs this many times its speed: calmer than the rides, never strobing
 const QUICK_LIFT_JOIN_S: f64 = 0.15; // a lift you board shifts this fast to bring a chair under you, then runs at your speed
 const QUICK_LIFT_RELEASE_S: f64 = 0.4; // ...and slows back to the idle speed this fast when you get off
+const TRIAL_PERIOD_S: f64 = 10.0; // a lift in preparation edges forward and back once in this many seconds, pausing between,
+const TRIAL_PHASE: f64 = 1.7; // ...each lift this much (radians) later round than the one before, not all in step
 /// Straight pieces per cable, so it can clear the ground in between (the scene's LIFT_PIECES).
 pub const LIFT_PIECES: usize = 24;
 const SHUTTLE_WAIT_S: f64 = 40.0; // a tramway's or funicular's cars wait this long at each end, at its speed
@@ -259,22 +261,27 @@ pub struct Station {
     /// Of a lift ridden that day: the wide view frames it. The resort's other lifts it doesn't.
     #[serde(skip)]
     pub ridden: bool,
-    /// Its lift's status, painting its canopy: STATION_UNKNOWN, STATION_OPEN or STATION_CLOSED.
+    /// Its lift's status, painting its canopy: STATION_UNKNOWN, STATION_OPEN, STATION_CLOSED or STATION_PREPARATION.
     #[serde(default, skip_serializing_if = "is_first")]
     pub status: u8,
 }
 
-/// A station's status (Station::status): its lift's not known, running, or not.
+/// A station's status (Station::status): its lift's not known, running, not, or in preparation (it may run
+/// soon, or already: green, pulsing).
 pub const STATION_UNKNOWN: u8 = 0;
 pub const STATION_OPEN: u8 = 1;
 pub const STATION_CLOSED: u8 = 2;
+pub const STATION_PREPARATION: u8 = 3;
 
-/// A station's status from its lifts' (one at an end, two in a middle station): open where any runs,
-/// closed where all are known closed, else not known.
-fn station_status(open: &[Option<bool>]) -> u8 {
-    if open.contains(&Some(true)) {
+/// A station's status from its lifts' (one at an end, two in a middle station), each `(open, preparation)`
+/// (Line::open, Line::preparation): open where any runs, in preparation where none does but one is in
+/// preparation, closed where all are known closed, else not known.
+fn station_status(lines: &[(Option<bool>, bool)]) -> u8 {
+    if lines.contains(&(Some(true), false)) {
         STATION_OPEN
-    } else if !open.is_empty() && open.iter().all(|o| *o == Some(false)) {
+    } else if lines.iter().any(|&(_, preparation)| preparation) {
+        STATION_PREPARATION
+    } else if !lines.is_empty() && lines.iter().all(|&(open, _)| open == Some(false)) {
         STATION_CLOSED
     } else {
         STATION_UNKNOWN
@@ -388,6 +395,8 @@ struct Line {
     resort: Option<usize>,
     /// Running or not, as that lift's resort says (ResortLift::open); none where it doesn't say.
     open: Option<bool>,
+    /// Open only as in preparation (ResortLift::preparation).
+    preparation: bool,
 }
 
 /// A line that bends, in local units: its points, and how far along it each is, 0 to 1.
@@ -467,12 +476,35 @@ struct Lift {
     tunnel: bool,
     /// Known not to run (Line::open): its cable stands still, unless someone rides it.
     stopped: bool,
+    /// In preparation (Line::preparation): its cable edges back and forth, as on a trial run, unless someone rides it.
+    trial: bool,
 }
 
 impl Lift {
     /// How fast its cable runs with nobody on it: calmly at its speed, or not at all where it's known not to run.
     fn idle_speed(&self, sizes: &LiftSizes) -> f64 {
         if self.stopped { 0.0 } else { self.speed * sizes.idle_rate }
+    }
+
+    /// As idle_speed, `clock` real seconds in, for the lift `index`: one in preparation goes forward, stops,
+    /// and comes back as far, as on a trial run (at its idle speed at most, a sine's cube: pausing at each end).
+    fn idle_speed_at(&self, sizes: &LiftSizes, index: usize, clock: f64) -> f64 {
+        let speed = self.idle_speed(sizes);
+        if !self.trial {
+            return speed;
+        }
+        speed * (clock * 2.0 * PI / TRIAL_PERIOD_S + index as f64 * TRIAL_PHASE).sin().powi(3)
+    }
+
+    /// How far its cable has run at first: a shuttle in preparation's cars out of the stations by twice as far
+    /// as its to and fro goes either way, so it's seen (a car waits in a station from 0 back); else 0.
+    fn trial_start(&self, sizes: &LiftSizes) -> f64 {
+        if !(self.trial && self.kind.shuttles()) {
+            return 0.0;
+        }
+        // The sine's cube over half a turn: 4/3 a radian, TRIAL_PERIOD_S / 2π seconds a radian.
+        let reach = self.idle_speed(sizes) * 4.0 / 3.0 * TRIAL_PERIOD_S / (2.0 * PI);
+        (2.0 * reach).min(self.length / 2.0)
     }
 
     /// The point under its line f of the way up.
@@ -596,6 +628,8 @@ pub struct Lifts {
     progress: Vec<Vec<f64>>,
     chairs: Vec<ChairSlot>,
     cables: Vec<Cable>,
+    /// Real seconds the chairs have been placed for (place_chairs' dt), for the lifts in preparation's to and fro.
+    clock: f64,
     /// Every station, middle ones first.
     pub stations: Vec<Station>,
     pub pylons: Vec<Pylon>,
@@ -704,7 +738,17 @@ impl Lifts {
         stations.retain(|st| land.holds(st.at));
         pylons.retain(|p| land.holds(p.foot));
         let progress = progress_of(&rides, &lifts, s);
-        let cables = lifts.iter().map(|l| Cable { run: 0.0, velocity: l.idle_speed(&sizes), rider: None, slot: 0.0, error: 0.0 }).collect();
+        let cables = lifts
+            .iter()
+            .enumerate()
+            .map(|(i, l)| Cable {
+                run: l.trial_start(&sizes),
+                velocity: l.idle_speed_at(&sizes, i, 0.0),
+                rider: None,
+                slot: 0.0,
+                error: 0.0,
+            })
+            .collect();
         Lifts {
             sizes,
             ground,
@@ -718,6 +762,7 @@ impl Lifts {
             progress,
             chairs,
             cables,
+            clock: 0.0,
             stations,
             pylons,
             cable_segments: segments,
@@ -794,7 +839,7 @@ impl Lifts {
     /// on one of its chairs: you can't overtake chairs on your own cable.
     fn move_cable(&mut self, index: usize, dt: f64, riders: &[(RiderAt, usize)], watched: usize) {
         let Lift { length, chair_gap, .. } = self.lifts[index];
-        let idle = self.lifts[index].idle_speed(&self.sizes);
+        let idle = self.lifts[index].idle_speed_at(&self.sizes, index, self.clock);
         let cable = &mut self.cables[index];
         let on: Vec<&(RiderAt, usize)> = riders.iter().filter(|(r, _)| r.lift == Some(index)).collect();
         let rider = on.iter().find(|(_, person)| *person == watched).or(on.first());
@@ -827,6 +872,7 @@ impl Lifts {
         } else {
             Vec::new()
         };
+        self.clock += dt.max(0.0);
         for index in 0..self.lifts.len() {
             self.move_cable(index, dt, &riders, watched);
         }
@@ -1302,6 +1348,7 @@ fn standing_lines(meta: &DayMeta, ridden: &[Line], land: &Land, centre: Point, g
                 tunnel: false,
                 resort: Some(index),
                 open: lift.open,
+                preparation: lift.preparation,
             }
         })
         .collect()
@@ -1352,6 +1399,7 @@ fn matched_line(rides: &[Ride], group: Vec<usize>, m: &RecognisedLift) -> Line {
         tunnel: false,
         resort: None,
         open: None,
+        preparation: false,
         group,
     }
 }
@@ -1388,6 +1436,7 @@ fn fitted_line(rides: &[Ride], group: Vec<usize>) -> Line {
         tunnel: false,
         resort: None,
         open: None,
+        preparation: false,
         group,
     }
 }
@@ -1426,7 +1475,7 @@ fn place_middle_stations(lines: &mut [Line], place: &Place) -> Vec<Station> {
             kind: lines[lower].kind,
             variant: lines[lower].variant,
             ridden: !lines[lower].group.is_empty() || !lines[upper].group.is_empty(),
-            status: station_status(&[lines[lower].open, lines[upper].open]),
+            status: station_status(&[(lines[lower].open, lines[lower].preparation), (lines[upper].open, lines[upper].preparation)]),
         });
     }
     stations
@@ -1464,7 +1513,7 @@ fn rig_lifts(lines: &[Line], rides: &mut [Ride], place: &Place, stations: &mut V
                 kind: line.kind,
                 variant: line.variant,
                 ridden: !line.group.is_empty(),
-                status: station_status(&[line.open]),
+                status: station_status(&[(line.open, line.preparation)]),
             });
         }
         if !line.middle_top {
@@ -1476,7 +1525,7 @@ fn rig_lifts(lines: &[Line], rides: &mut [Ride], place: &Place, stations: &mut V
                 kind: line.kind,
                 variant: line.variant,
                 ridden: !line.group.is_empty(),
-                status: station_status(&[line.open]),
+                status: station_status(&[(line.open, line.preparation)]),
             });
         }
         // A shuttle's cars, the first at 0 and the second at 0.5.
@@ -1562,6 +1611,7 @@ fn lift_on(line: &Line, rides: &[Ride], place: &Place) -> (Lift, f64) {
         wait,
         tunnel: line.tunnel,
         stopped: line.open == Some(false),
+        trial: line.preparation,
     };
     if lift.kind == LiftKind::Tram {
         lift.knots = tram_knots(&lift, place);
@@ -1732,11 +1782,17 @@ mod tests {
 
     #[test]
     fn a_station_is_open_where_any_lift_runs_and_closed_where_all_are_known_closed() {
-        assert_eq!(station_status(&[Some(true)]), STATION_OPEN);
-        assert_eq!(station_status(&[Some(false), Some(true)]), STATION_OPEN);
-        assert_eq!(station_status(&[Some(false), Some(false)]), STATION_CLOSED);
-        assert_eq!(station_status(&[Some(false), None]), STATION_UNKNOWN);
-        assert_eq!(station_status(&[None]), STATION_UNKNOWN);
+        let (open, closed, preparation, unknown) = ((Some(true), false), (Some(false), false), (Some(true), true), (None, false));
+        assert_eq!(station_status(&[open]), STATION_OPEN);
+        assert_eq!(station_status(&[closed, open]), STATION_OPEN);
+        assert_eq!(station_status(&[closed, closed]), STATION_CLOSED);
+        assert_eq!(station_status(&[closed, unknown]), STATION_UNKNOWN);
+        assert_eq!(station_status(&[unknown]), STATION_UNKNOWN);
+        // In preparation where none runs but one is in preparation.
+        assert_eq!(station_status(&[preparation]), STATION_PREPARATION);
+        assert_eq!(station_status(&[closed, preparation]), STATION_PREPARATION);
+        assert_eq!(station_status(&[preparation, unknown]), STATION_PREPARATION);
+        assert_eq!(station_status(&[preparation, open]), STATION_OPEN);
     }
 
     fn shuttle(length: f64, wait: f64) -> Lift {
@@ -1760,7 +1816,25 @@ mod tests {
             wait,
             tunnel: false,
             stopped: false,
+            trial: false,
         }
+    }
+
+    #[test]
+    fn a_lift_in_preparation_edges_back_and_forth_and_a_closed_one_stands_still() {
+        let sizes = LiftSizes::of(0.6, LiftStyle { follow_ground: true, pylon_m: None, idle_rate: Some(1.0), all_kinds: true });
+        let open = shuttle(1000.0, 0.0);
+        let trial = Lift { trial: true, ..shuttle(1000.0, 0.0) };
+        let closed = Lift { stopped: true, ..shuttle(1000.0, 0.0) };
+        assert_eq!(open.idle_speed_at(&sizes, 0, 3.0), 10.0);
+        assert_eq!(closed.idle_speed_at(&sizes, 0, 3.0), 0.0);
+        // Forward for half its period, back for the other half: no further on, at most at its idle speed.
+        let (steps, dt) = (1000, TRIAL_PERIOD_S / 1000.0);
+        let speeds: Vec<f64> = (0..steps).map(|k| trial.idle_speed_at(&sizes, 0, k as f64 * dt)).collect();
+        assert!(speeds[..steps / 2].iter().all(|&v| (0.0..=10.0).contains(&v)));
+        assert!(speeds[steps / 2 + 1..].iter().all(|&v| (-10.0..=0.0).contains(&v)));
+        assert!(speeds.iter().map(|v| v * dt).sum::<f64>().abs() < 1e-9);
+        assert!(speeds[..steps / 2].iter().sum::<f64>() * dt > 0.5 * 10.0);
     }
 
     #[test]
@@ -1823,6 +1897,7 @@ mod tests {
             tunnel: false,
             resort: None,
             open: None,
+            preparation: false,
         };
         let (lift, _) = lift_on(&line, &[], &place);
         let reach = carrier_reach(LiftKind::Gondola, 3) * sizes.px_m;

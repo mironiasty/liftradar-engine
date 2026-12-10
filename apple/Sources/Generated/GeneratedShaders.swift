@@ -1679,7 +1679,8 @@ struct ModelParams {
     float height;
     float inkPx;
     float pxPerUnitDepth;
-    char _pad16[12];
+    float seconds;
+    char _pad17[8];
 };
 struct Vertex {
     metal::float4 position;
@@ -1765,7 +1766,8 @@ metal::float3 turnYaw(
 
 metal::float3 stationPaint(
     metal::float4 paint,
-    float status_1
+    float status_1,
+    constant ModelParams& model
 ) {
     bool local = {};
     if (!((paint.w < 0.5))) {
@@ -1776,6 +1778,11 @@ metal::float3 stationPaint(
     bool _e11 = local;
     if (_e11) {
         return paint.xyz;
+    }
+    if (status_1 > 2.5) {
+        float _e17 = model.seconds;
+        float pale = 0.5 + (0.5 * metal::sin((_e17 * 6.2831855) / 2.4));
+        return metal::mix(metal::float3(0.08235294, 0.5019608, 0.23921569), metal::float3(1.0), 0.55 * pale);
     }
     return (status_1 > 1.5) ? metal::float3(0.7254902, 0.10980392, 0.10980392) : metal::float3(0.08235294, 0.5019608, 0.23921569);
 }
@@ -1852,7 +1859,7 @@ vertex meshVertexOutput meshVertex(
     metal::float3 _e103 = turn(vertex_.normal.xyz, one.w, two.x);
     out.normal = _e103;
     float _e106 = status;
-    metal::float3 _e107 = stationPaint(vertex_.paint, _e106);
+    metal::float3 _e107 = stationPaint(vertex_.paint, _e106, model);
     out.color = _e107;
     float _e109 = glow;
     out.glow = _e109;
@@ -1979,6 +1986,7 @@ fragment modelFragmentOutput modelFragment(
             var height: Float { get { floats[34] } set { floats[34] = newValue } }
             var inkPx: Float { get { floats[35] } set { floats[35] = newValue } }
             var pxPerUnitDepth: Float { get { floats[36] } set { floats[36] = newValue } }
+            var seconds: Float { get { floats[37] } set { floats[37] = newValue } }
         }
     }
     enum Finish {

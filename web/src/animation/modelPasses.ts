@@ -114,6 +114,7 @@ export function createModelPasses(root: TgpuRoot, depthFormat: GPUTextureFormat,
         params.height = d.height ?? 1;
         params.inkPx = name === 'halo' ? HALO_PX : name === 'outline' ? INK_PX : 0;
         params.pxPerUnitDepth = PX_PER_UNIT_DEPTH;
+        params.seconds = (frame.time ?? 0) % 3600; // what pulses (models.wgsl), kept small for f32
         device.queue.writeBuffer(buffer, 0, params.data);
         const bind = binds.get(bones) ?? bindGroup(device, p.layout, MODELS_LAYOUT, { model: { buffer }, bones });
         binds.set(bones, bind);

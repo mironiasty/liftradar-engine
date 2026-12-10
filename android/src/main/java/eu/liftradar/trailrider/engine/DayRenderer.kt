@@ -435,6 +435,8 @@ class DayRenderer(
         modelParams.sunStrength = t.sunStrength.toFloat()
         modelParams.skyStrength = t.skyStrength.toFloat()
         modelParams.pxPerUnitDepth = PX_PER_UNIT_DEPTH
+        // What pulses (a station in preparation), on the land's clock.
+        modelParams.seconds = timeS % 3600f
         // For the models that keep a size on screen (a station's status ball), as the figures.
         modelParams.viewPxY = hDp
         model.use()

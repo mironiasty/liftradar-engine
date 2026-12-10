@@ -5,7 +5,8 @@
 //
 // A vertex is 4 vec4 (attributes 0 to 3): position + stretch, normal + bone, r g b + tint, outline
 // direction. A model's instance (4, 5): position + yaw, pitch + stretch + size + status (a lift station's:
-// 0 none, 1 open, 2 closed, painting its tinted parts, the canopy, in the 2D map's colours; 10 more for a station's
+// 0 none, 1 open, 2 closed, 3 in preparation (open's green, pulsing paler by `seconds`), painting its tinted parts,
+// the canopy, in the 2D map's colours; 10 more for a station's
 // status ball, its size its radius and its stretch how many CSS pixels across it is at least, grown round its
 // origin from afar: it has no stretching vertices; its pitch the metres a pixel closer than which it shrinks away,
 // gone at STATUS_BALL_GONE of that, where the roofs show the status). A figure's: position
@@ -31,6 +32,7 @@ struct ModelParams {
   height: f32, // a figure's height in scaled model units, for its smallest size on screen
   inkPx: f32, // CSS pixels a figure's outline is at least
   pxPerUnitDepth: f32, // 0.5 / tan(fovy / 2): pixels per unit at clip w 1, over the view's height
+  seconds: f32, // a clock, in seconds, for what pulses (a station in preparation); left at 0, it stands still, half paler
 }
 
 @group(0) @binding(0) var<uniform> model: ModelParams;
@@ -95,10 +97,19 @@ fn meshVertex(vertex: Vertex, @location(4) one: vec4f, @location(5) two: vec4f) 
 const STATUS_BALL_GLOW = 0.85;
 const STATUS_BALL_GONE = 0.8;
 
-/// A vertex's colour, or on a tinted one (a station's canopy) its lift's status: open or closed.
+/// How long a station in preparation takes to go paler and back, in seconds (the site's dot: 1.2 s each way), and
+/// how much paler it gets, towards white.
+const PREPARATION_PULSE_S = 2.4;
+const PREPARATION_PALE = 0.55;
+
+/// A vertex's colour, or on a tinted one (a station's canopy) its lift's status: open, closed, or in preparation.
 fn stationPaint(paint: vec4f, status: f32) -> vec3f {
   if (paint.w < 0.5 || status < 0.5) {
     return paint.xyz;
+  }
+  if (status > 2.5) {
+    let pale = 0.5 + 0.5 * sin(model.seconds * 6.2831853 / PREPARATION_PULSE_S);
+    return mix(LIFT_STATION_OPEN, vec3f(1.0), PREPARATION_PALE * pale);
   }
   return select(LIFT_STATION_OPEN, LIFT_STATION_CLOSED, status > 1.5);
 }
