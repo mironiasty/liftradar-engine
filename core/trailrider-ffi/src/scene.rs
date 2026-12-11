@@ -918,8 +918,8 @@ const STATION_RISE_M: f64 = 14.0;
 /// across it is at least, from afar, and the metres a pixel at it closer than which it shrinks away, gone at 4/5
 /// of that, where the roofs show the status (models.wgsl).
 const STATUS_BALL_RISE_M: f64 = 16.0;
-const STATUS_BALL_M: f64 = 3.0;
-const STATUS_BALL_PX: f64 = 14.0;
+const STATUS_BALL_M: f64 = 2.4;
+const STATUS_BALL_PX: f64 = 9.0;
 const STATUS_BALL_FROM: f64 = 5.0;
 /// Half the room a station's mark takes, which the names keep off (it's drawn 12 across).
 const STATION_HALF_PX: f64 = 7.0;

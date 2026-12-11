@@ -647,8 +647,8 @@ export function createResortViewer(canvas: HTMLCanvasElement, options: ResortVie
 /** A station's status ball (the core's scene.rs STATUS_BALL_*): its foot over the station's, its radius, metres, and
  * how many CSS pixels across it is at least, from afar (models.wgsl). */
 const STATUS_BALL_RISE_M = 16;
-const STATUS_BALL_M = 3;
-const STATUS_BALL_PX = 14;
+const STATUS_BALL_M = 2.4;
+const STATUS_BALL_PX = 9;
 /** Metres a pixel at the ball closer than which it shrinks away, gone at 4/5 of that, where the roofs show the status. */
 const STATUS_BALL_FROM = 5;
 
