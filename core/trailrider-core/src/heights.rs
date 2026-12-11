@@ -42,6 +42,18 @@ pub fn size_for(half_m: f64, ground_scale: f64) -> TerrainSize {
     TerrainSize { n, zoom, half: half_m / ground_scale }
 }
 
+impl TerrainSize {
+    /// The coarsest tiles, no finer than `zoom`, whose pixels are still no wider than the grid's step, for land
+    /// `unit_m` sample units a Mercator unit: finer tiles add nothing the grid keeps, only bytes to fetch (a resort
+    /// on the phones, ~20 m apart, needs zoom 13's ~13 m pixels in the Alps, not zoom 14's 4× as many).
+    pub fn coarsest(self, unit_m: f64) -> TerrainSize {
+        let step = 2.0 * self.half / (self.n as f64 - 1.0);
+        let wanted = (unit_m / (TILE_SIZE as f64 * step)).log2().ceil();
+        let zoom = if wanted.is_finite() { (wanted as i64).clamp(9, i64::from(self.zoom)) as u32 } else { self.zoom };
+        TerrainSize { zoom, ..self }
+    }
+}
+
 /// A grid of heights: `n` × `n`, row by row (row = local y, south; column = local x, east), its
 /// first point at (x0, y0) in the samples' units, `step` apart.
 #[derive(Clone, Debug, PartialEq)]
