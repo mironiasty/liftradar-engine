@@ -3,7 +3,7 @@
 //! the one shown marked on the land as a picked lift or piste is (`picked_cables`, `picked_piste`), the
 //! camera framing it.
 
-use super::{Fly, LABEL_STEPS, Live, PICKED_PX, PisteMap, PisteShape, ResortFrame, Scene, eye_of};
+use super::{Fly, LABEL_STEPS, Live, PICKED_PX, PisteMap, PisteShape, ResortFrame, Scene, eye_of, nearest_turn};
 use crate::look;
 use trailrider_core::camera::{View, fit_distance, view_projection};
 use trailrider_core::ski::{self, LegWhat, NetLift, NetWay, Network, PisteColour, RouteError, RouteStart};
@@ -175,6 +175,55 @@ fn kind_of(kind: ski::RouteKind) -> RouteKind {
 
 /// The whole way framed this much further back than it just fits.
 const WHOLE_ROOM: f64 = 1.15;
+/// A way whose spread across is more than this share of its spread along is about as wide as long: no
+/// turn makes it fit better, so the camera keeps its own.
+const ROUND_WAY: f64 = 0.6;
+/// A way rising or falling less than this along its length (metres a metre) is level: the camera then
+/// stands at its start.
+const LEVEL_WAY: f64 = 0.02;
+
+/// The camera's yaw (as `View`'s: its side of the target, `x` = sin, `z` = cos) that has a way's points,
+/// in order from its start, lie along the picture's height: along the line they spread most on, the
+/// camera at the lower end looking up the land (a slope is seen whole from below, not from over its
+/// brow), or at its start when the way is level. None when the way is about as wide as it is long.
+fn whole_way_yaw(points: &[[f64; 3]]) -> Option<f64> {
+    let n = points.len() as f64;
+    if points.len() < 2 {
+        return None;
+    }
+    let [cx, cy, cz] = points.iter().fold([0.0; 3], |s, p| [s[0] + p[0] / n, s[1] + p[1] / n, s[2] + p[2] / n]);
+    let (mut xx, mut zz, mut xz) = (0.0, 0.0, 0.0);
+    for p in points {
+        let (dx, dz) = (p[0] - cx, p[2] - cz);
+        xx += dx * dx;
+        zz += dz * dz;
+        xz += dx * dz;
+    }
+    // The spreads along and across the line the points spread most on (the covariance's eigenvalues).
+    let (mid, half) = ((xx + zz) / 2.0, ((xx - zz) / 2.0).hypot(xz));
+    let (along, across) = (mid + half, mid - half);
+    if along <= 0.0 || across > along * ROUND_WAY * ROUND_WAY {
+        return None;
+    }
+    let angle = 0.5 * (2.0 * xz).atan2(xx - zz);
+    let axis = [angle.cos(), angle.sin()];
+    // How the land rises along the line: the heights' slope over where each point is along it.
+    let (mut tt, mut ty) = (0.0, 0.0);
+    for p in points {
+        let t = (p[0] - cx) * axis[0] + (p[2] - cz) * axis[1];
+        tt += t * t;
+        ty += t * (p[1] - cy);
+    }
+    let rise = ty / tt;
+    let side = if rise.abs() >= LEVEL_WAY {
+        -rise.signum()
+    } else {
+        let (a, b) = (points[0], points[points.len() - 1]);
+        let start = (a[0] - b[0]) * axis[0] + (a[2] - b[2]) * axis[1];
+        if start >= 0.0 { 1.0 } else { -1.0 }
+    };
+    Some((side * axis[0]).atan2(side * axis[1]))
+}
 /// The flag at the way's end stands on the ground: its foot this far over it, so the snow doesn't hide it.
 const END_RISE_M: f64 = 1.0;
 
@@ -440,12 +489,14 @@ impl Scene {
             hi = [hi[0].max(p[0]), hi[1].max(p[2])];
         }
         let at = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0];
+        // The whole way also turned to lie along the picture's height, looking up the land; a leg as it is.
+        let yaw = if leg.is_none() { whole_way_yaw(&points).map(|yaw| nearest_turn(live.cam.yaw, yaw)) } else { None };
         let (w, h) = if live.size.0 > 0.0 { live.size } else { (400.0, 800.0) };
         // Fitted in what the card leaves of the picture (at least a third of it), then the target moved so
         // the way is in the middle of that: as a finger moving the land up by half what's hidden.
         let covered = covered.clamp(0.0, h * 2.0 / 3.0);
         let seen = h - covered;
-        let view = View { target: [at[0], r.ground(at[0], at[1]), at[1]], ..live.cam };
+        let view = View { target: [at[0], r.ground(at[0], at[1]), at[1]], yaw: yaw.unwrap_or(live.cam.yaw), ..live.cam };
         let first = live.first_distance;
         // Fitted to the whole picture, then back by as much as the card takes of its height (the camera's
         // angle is the picture's height, so a shorter picture can't be fitted as one of its own), and a
@@ -455,11 +506,38 @@ impl Scene {
         let closest = if leg.is_some() { 0.08 } else { 0.2 };
         let distance = if first > 0.0 { fitted.clamp(first * closest, first * 4.0) } else { fitted };
         let k = distance / h.max(1.0) * covered / 2.0;
-        let (sin, cos) = live.cam.yaw.sin_cos();
+        let (sin, cos) = view.yaw.sin_cos();
         let at = [at[0] + k * sin, at[1] + k * cos];
         live.touched = true;
         live.glide = None;
-        live.fly = Some(Fly { at, distance: Some(distance), yaw: None });
+        live.fly = Some(Fly { at, distance: Some(distance), yaw });
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::whole_way_yaw;
+    use std::f64::consts::{FRAC_PI_2, PI};
+
+    fn close(a: f64, b: f64) -> bool {
+        (a - b + PI).rem_euclid(2.0 * PI) - PI < 1e-9 && (b - a + PI).rem_euclid(2.0 * PI) - PI < 1e-9
+    }
+
+    #[test]
+    fn a_way_lies_along_the_picture_looking_up_the_land() {
+        // East up a slope (x rising, 10 m wide): the camera west of it, looking east, up.
+        let up_east: Vec<[f64; 3]> = (0..=10).map(|i| [f64::from(i) * 100.0, f64::from(i) * 30.0, f64::from(i % 2) * 10.0]).collect();
+        assert!(close(whole_way_yaw(&up_east).unwrap(), -FRAC_PI_2), "{:?}", whole_way_yaw(&up_east));
+        // The same way the other way round: still looking up the land.
+        let down_west: Vec<[f64; 3]> = up_east.iter().rev().copied().collect();
+        assert!(close(whole_way_yaw(&down_west).unwrap(), -FRAC_PI_2));
+        // Level, north to south (z falling): the camera at its start, north.
+        let level: Vec<[f64; 3]> = (0..=10).map(|i| [f64::from(i % 2) * 5.0, 1000.0, 500.0 - f64::from(i) * 100.0]).collect();
+        assert!(close(whole_way_yaw(&level).unwrap(), 0.0), "{:?}", whole_way_yaw(&level));
+        // About as wide as long, or a point: the camera keeps its turn.
+        let square = [[0.0, 0.0, 0.0], [100.0, 0.0, 0.0], [100.0, 0.0, 100.0], [0.0, 0.0, 100.0]];
+        assert_eq!(whole_way_yaw(&square), None);
+        assert_eq!(whole_way_yaw(&[[1.0, 2.0, 3.0]]), None);
     }
 }
