@@ -85,7 +85,8 @@ impl ResortLoader {
         let view = ski::resort_view(&data, &self.place, look().resort.margin_m)
             .ok_or_else(|| CoreError::Usage { detail: format!("no outline for {}", self.place.id) })?;
         let land = &view.land;
-        let size = size_for(land.half_m, land.ground_scale);
+        // On a phone, often on a mountain's signal: no finer tiles than the grid keeps.
+        let size = size_for(land.half_m, land.ground_scale).coarsest(land.unit_m);
         let [cx, cy] = land.centre;
         let builder = HeightGridBuilder::new(land.origin, land.unit_m, cx, cy, size.half, size.n, size.zoom);
         let found =

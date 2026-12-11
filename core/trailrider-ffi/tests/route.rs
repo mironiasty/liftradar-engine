@@ -214,3 +214,17 @@ fn kasprowy_from_goryczkowa_over_to_gasienicowa() {
     let quickest = answer.routes.first().expect("a way");
     assert!(quickest.piste_m > 500.0, "{quickest:?}");
 }
+
+/// A resort's land on the phones from no finer elevation tiles than its grid keeps: zoom 13 in the Alps (~13 m
+/// pixels for a ~20 m grid), a quarter of zoom 14's.
+#[test]
+fn a_resorts_land_from_the_tiles_its_grid_needs() {
+    let resorts = served_ski("https://tiles.liftradar.eu/ski/v1/resorts.geojson");
+    let loader = ResortLoader::new(resorts, "at/hintertux".to_owned()).expect("in the kept resorts.geojson");
+    let meta: serde_json::Value = serde_json::from_str(&served_ski("https://tiles.liftradar.eu/ski/v1/meta.json")).unwrap();
+    let tiles: Vec<String> = loader.ski_tile_urls("b".to_owned()).iter().map(|url| served_ski(url)).collect();
+    loader.prepare(meta["attribution"].as_str().unwrap().to_owned(), tiles).expect("its tiles");
+    let wanted = loader.height_tiles().expect("prepared");
+    assert!(wanted.iter().all(|t| t.zoom == 13), "{:?}", wanted.iter().map(|t| t.zoom).collect::<Vec<_>>());
+    assert!((4..=16).contains(&wanted.len()), "{} tiles", wanted.len());
+}
